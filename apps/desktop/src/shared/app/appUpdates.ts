@@ -1,0 +1,19 @@
+export type UpdateMode = "download" | "notify" | "manual";
+export type UpdateAction =
+  | { action: "read" | "check" | "download" | "reveal" | "cancel" }
+  | { action: "mode"; mode: UpdateMode };
+export type UpdateState = {
+  mode: UpdateMode;
+  phase:
+    | "disabled"
+    | "idle"
+    | "checking"
+    | "latest"
+    | "available"
+    | "downloading"
+    | "ready"
+    | "error";
+  checkedAt?: number;
+  version?: string;
+  progress?: number;
+};

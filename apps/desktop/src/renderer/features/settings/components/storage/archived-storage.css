@@ -1,0 +1,45 @@
+.archived-storage-group {
+  min-inline-size: 0;
+  margin: 1rem 0;
+  padding: 0;
+  border: none;
+}
+.archived-storage-group legend {
+  padding: 0 0 0.5rem;
+  font-weight: 600;
+}
+.archived-storage-group legend input {
+  margin-inline: 0 0.5rem;
+}
+.archived-storage-group bdi,
+.archived-storage-dialog li {
+  overflow-wrap: anywhere;
+}
+.archived-storage-dialog {
+  box-sizing: border-box;
+  inline-size: min(28rem, calc(100% - 2rem));
+  max-block-size: calc(100% - 2rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 1.25rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.875rem;
+  background-color: var(--surface-page);
+  color: var(--text-primary);
+  font: inherit;
+}
+.archived-storage-dialog::backdrop {
+  background: rgb(0 0 0 / 38%);
+}
+.archived-storage-dialog button:focus-visible,
+.archived-storage-group input:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .archived-storage-dialog {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+}

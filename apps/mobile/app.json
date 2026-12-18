@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "CodexBun",
+    "slug": "codexbun-companion",
+    "version": "0.1.8",
+    "icon": "../../asset/CodexBun-mobile.png",
+    "platforms": ["android"],
+    "android": {
+      "package": "dev.codexbun.companion",
+      "versionCode": 9,
+      "adaptiveIcon": {
+        "foregroundImage": "../../asset/CodexBun-adaptive.png",
+        "backgroundColor": "#F3F2EE"
+      },
+      "blockedPermissions": ["android.permission.RECORD_AUDIO"]
+    },
+    "plugins": [
+      "./native/withPlainAndroidSplash.cjs",
+      "./native/withWorkDatabase.cjs",
+      ["expo-camera", { "recordAudioAndroid": false }],
+      "expo-secure-store",
+      "expo-notifications",
+      "expo-background-task"
+    ]
+  }
+}

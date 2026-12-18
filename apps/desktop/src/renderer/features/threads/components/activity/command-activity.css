@@ -1,0 +1,307 @@
+/* Keep native disclosures and their open/close motion. */
+.chat-turn :is(details.command-activity, details.command-activity-item) {
+  :where(:root[data-motion="on"]) & {
+    @supports selector(details::details-content) and (interpolate-size: allow-keywords) and
+      (transition-behavior: allow-discrete) and (interactivity: inert) {
+      &::details-content {
+        block-size: auto;
+        contain: layout;
+        interpolate-size: allow-keywords;
+        overflow: clip;
+        transition:
+          block-size 150ms ease-out,
+          content-visibility 150ms allow-discrete;
+      }
+
+      &:not([open])::details-content {
+        block-size: 0;
+        interactivity: inert;
+      }
+    }
+  }
+}
+
+:where(:root[data-motion="on"]) {
+  .chat-turn .command-activity-chevron {
+    transition: transform var(--motion-disclosure) ease;
+  }
+}
+
+.command-activity {
+  min-inline-size: 0;
+  color: var(--text-muted);
+  font-size: var(--chat-reading-size, var(--chat-message-size, 0.9375rem));
+  line-height: 1.45;
+}
+.command-activity :is(.command-activity-summary, .command-activity-preview) {
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.1875rem 0.3125rem;
+  border-radius: 5px;
+  list-style: none;
+  background: transparent;
+  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+}
+.chat[data-established-thread]
+  .command-activity
+  :is(.command-activity-summary, .command-activity-preview) {
+  inline-size: fit-content;
+  max-inline-size: 100%;
+}
+.command-activity
+  :is(.command-activity-summary, .command-activity-preview)::-webkit-details-marker {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .command-activity :is(.command-activity-summary, .command-activity-preview):hover {
+    color: var(--text-transcript);
+  }
+}
+.command-activity :is(.command-activity-summary, .command-activity-preview):active {
+  color: var(--text-transcript);
+}
+.command-activity
+  :is(.command-activity-summary, .command-activity-preview):active
+  > :is(.command-activity-heading, .command-activity-preview-text) {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.command-activity summary:focus-visible {
+  outline: none;
+}
+.command-activity summary:focus-visible > .command-activity-chevron {
+  outline: 1px solid currentColor;
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.command-activity-transcript:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+  border-radius: 3px;
+}
+.command-activity-heading {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.5rem;
+  min-inline-size: 0;
+}
+.chat[data-established-thread] .command-activity-heading:not(:has(.command-activity-state)) {
+  flex-wrap: nowrap;
+}
+.command-activity-title {
+  max-inline-size: 100%;
+}
+.command-activity-icon,
+.command-activity-chevron {
+  flex: none;
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  stroke: currentColor;
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.command-activity-chevron {
+  inline-size: 0.6875rem;
+  block-size: 0.6875rem;
+}
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) and (forced-colors: none) {
+  .command-activity-body
+    > .command-activity-item:not([open], [data-command-state="failed"])
+    > .command-activity-preview:not(:hover, :focus-within)
+    > .command-activity-chevron,
+  .command-activity[data-running-single]:not([open])
+    > .command-activity-summary:not(:hover, :focus-within)
+    > .command-activity-chevron {
+    opacity: 0;
+  }
+}
+.command-activity-chevron:dir(rtl) {
+  transform: scaleX(-1);
+}
+.command-activity[open] > summary .command-activity-chevron,
+.command-activity-item[open] > summary .command-activity-chevron {
+  transform: rotate(90deg);
+}
+.command-activity-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1875rem;
+  margin-block-start: 0.3125rem;
+  margin-inline-start: 0.75rem;
+  padding-inline-start: 0.625rem;
+  border-inline-start: 1px solid var(--border-subtle);
+}
+.command-activity-item {
+  min-inline-size: 0;
+}
+.command-activity-preview-text {
+  flex: 1;
+}
+:is(.command-activity-title, .command-activity-preview-text) {
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.command-activity-state {
+  flex: none;
+  color: var(--text-muted);
+  font-weight: 400;
+  white-space: normal;
+}
+.command-activity-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  margin-block-start: 0.3125rem;
+  min-inline-size: 0;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.625rem;
+  background: color-mix(in srgb, var(--surface-page) 92%, var(--text-primary));
+}
+.command-activity-shell-title {
+  font-weight: 500;
+}
+.command-activity-transcript {
+  min-inline-size: 0;
+  max-block-size: 14rem;
+  overflow: auto;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
+.command-activity-line {
+  display: block;
+  margin-block-end: 0.5rem;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.command-activity-detail :is(p, pre, dl, dd) {
+  margin: 0;
+}
+.command-activity-transcript pre {
+  font: inherit;
+  white-space: pre;
+}
+.command-activity-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.5rem;
+}
+.command-activity-footer dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.125rem 0.5rem;
+  overflow-wrap: anywhere;
+}
+@media (forced-colors: active) {
+  .command-activity-body,
+  .command-activity-detail {
+    border-color: GrayText;
+  }
+  .command-activity summary:focus-visible > .command-activity-chevron,
+  .command-activity-transcript:focus-visible {
+    outline-color: Highlight;
+  }
+  .command-activity-state {
+    text-decoration: underline;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .command-activity
+      :is(.command-activity-summary, .command-activity-preview):hover
+      > :is(.command-activity-heading, .command-activity-preview-text) {
+      text-decoration: underline;
+      text-underline-offset: 0.15em;
+    }
+  }
+  .command-activity
+    :is(.command-activity-summary, .command-activity-preview):active
+    > :is(.command-activity-heading, .command-activity-preview-text) {
+    text-decoration-style: double;
+  }
+}
+
+.command-failure-shell {
+  grid-template-columns: minmax(0, 1fr);
+  line-height: 1.5;
+}
+.command-failure-shell .command-activity-line {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--code-font-size, inherit);
+  max-block-size: 6lh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.command-failure-output {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+.command-failure-output .command-activity-transcript {
+  max-block-size: 9rem;
+  overscroll-behavior: contain;
+  color: inherit;
+}
+.command-failure-copy {
+  display: grid;
+  place-items: center;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 0.25rem;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.command-failure-copy svg {
+  inline-size: 0.875rem;
+}
+@media (hover: hover) {
+  .command-failure-copy:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+}
+.command-failure-copy:active {
+  background: var(--rail-selected);
+}
+.command-copy-notice {
+  grid-column: 1 / -1;
+}
+.command-failure-footer {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.command-failure-cwd {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.command-failure-footer .command-failure-exit {
+  flex: none;
+  margin-inline-start: auto;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.25em;
+}
+@media (forced-colors: active) {
+  .command-failure-copy {
+    border-color: ButtonText;
+    color: ButtonText;
+  }
+  .command-failure-copy:focus-visible {
+    outline-color: Highlight;
+  }
+}

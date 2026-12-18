@@ -1,0 +1,14 @@
+const mode = new URL(process.argv.at(-1)).pathname;
+if (process.env.CODEXBUN_MOBILE_BRIDGE_KEY) process.exit(1);
+if (mode === "/limited") console.log("provisioning failed: status 429");
+else if (mode !== "/no-allocation") {
+  console.log("| https://fixture.trycloudflare.com |");
+  if (mode === "/reconnect") {
+    console.log("Registered tunnel connection connIndex=0");
+    console.log("Registered tunnel connection connIndex=1");
+    console.log("Unregistered tunnel connection connIndex=0");
+    console.log("Retrying connection in up to 2s connIndex=1");
+    console.log("Registered tunnel connection connIndex=0");
+  }
+}
+if (mode !== "/limited") setInterval(() => {}, 60000);

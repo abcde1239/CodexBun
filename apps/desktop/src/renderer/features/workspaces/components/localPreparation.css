@@ -1,0 +1,64 @@
+.local-preparation {
+  margin: 8px 16px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.local-preparation summary {
+  cursor: pointer;
+  padding-block: 3px;
+}
+.local-preparation p {
+  margin-block: 0.5rem;
+  color: var(--text-muted);
+}
+.local-preparation pre {
+  max-block-size: min(14rem, 27vh);
+  overflow: auto;
+  margin-block: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-composer);
+  white-space: pre-wrap;
+}
+.local-preparation button {
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .local-preparation :is(summary, button:enabled):hover {
+    background: var(--surface-hover);
+  }
+}
+.local-preparation :is(summary, button):active {
+  background: var(--surface-active);
+}
+.local-preparation button:disabled {
+  color: var(--text-muted);
+  background: transparent;
+  cursor: default;
+}
+.local-preparation :is(summary, pre, button):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .local-preparation {
+    border-color: CanvasText;
+  }
+  .local-preparation button:disabled {
+    color: GrayText;
+  }
+  .local-preparation :is(summary, pre, button):focus-visible {
+    outline-color: Highlight;
+  }
+}

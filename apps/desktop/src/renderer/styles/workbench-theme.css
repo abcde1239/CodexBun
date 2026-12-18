@@ -1,0 +1,242 @@
+@media (forced-colors: none) {
+  :root[data-theme-palette="paper-blue"] .shell,
+  .theme-wallpaper-surface[data-theme-palette="paper-blue"] {
+    --surface-page: light-dark(#fafbff, #171f30);
+    --rail-background: light-dark(#eef4fc, #1d2a3e);
+    --input-surface: light-dark(#f6f9ff, #223249);
+    --workbench-sidebar-divider: light-dark(#c3d8ef, #3e5472);
+    --workbench-sidebar-hover: light-dark(#e1efff, #263a54);
+    --workbench-sidebar-selected: light-dark(#d3e6fc, #304967);
+    --workbench-sidebar-new-thread: light-dark(#e5effc, #263a54);
+    --workbench-composer-border: light-dark(#8cadcf, #5c7da6);
+    --theme-send-fill: light-dark(#ad1749, #e5789e);
+    --theme-send-ink: light-dark(#fff, #201018);
+    --theme-send-hover: light-dark(#94113c, #f390b1);
+    --theme-send-pressed: light-dark(#7f1033, #ffa9c5);
+  }
+
+  :root[data-theme-palette="paper-blue"] .shell .composer-action.is-send {
+    --send-fill: var(--theme-send-fill);
+    --send-ink: var(--theme-send-ink);
+    --send-hover: var(--theme-send-hover);
+    --send-pressed: var(--theme-send-pressed);
+  }
+}
+
+@media (forced-colors: none) {
+  :root:not([data-reduce-transparency="true"]) {
+    &
+      :is(
+        .theme-wallpaper-surface .theme-wallpaper-rail,
+        &[data-workbench-theme="wallpaper"] :is(.sidebar, .navigation-rail)
+      ) {
+      background: color-mix(
+        in oklab,
+        var(--rail-background) var(--theme-sidebar-opacity, 100%),
+        transparent
+      );
+      backdrop-filter: var(--theme-sidebar-blur, none);
+      --sidebar-hover-fill: color-mix(
+        in srgb,
+        var(--workbench-sidebar-hover, var(--rail-hover)) var(--theme-list-row-opacity, 100%),
+        transparent
+      );
+      --sidebar-selected-fill: color-mix(
+        in srgb,
+        var(--workbench-sidebar-selected, var(--rail-selected)) var(--theme-list-row-opacity, 100%),
+        transparent
+      );
+    }
+    &
+      :is(
+        .theme-wallpaper-surface .theme-wallpaper-project-list,
+        &[data-workbench-theme="wallpaper"] .sidebar-workspace-list
+      ) {
+      background-color: color-mix(
+        in srgb,
+        var(--workbench-project-list-background, var(--rail-background))
+          var(--theme-project-list-opacity, 0%),
+        transparent
+      );
+      border-radius: 8px;
+    }
+    & .theme-wallpaper-surface .wallpaper-preview-selection {
+      background-color: var(--sidebar-selected-fill);
+    }
+  }
+}
+
+/* The wallpaper is painted behind the shell. Interactive elements retain full
+ * opacity, and approval cards use their own surface. */
+@media (forced-colors: none) {
+  :root:not([data-reduce-transparency="true"]) {
+    &
+      :is(
+        .theme-wallpaper-surface[data-picture],
+        &[data-theme-wallpaper]
+          .window-frame[data-navigation-rail="true"]:has(
+            > .shell:not([hidden]) :is(.home-workspace, .chat[data-empty-conversation])
+          ),
+        &[data-theme-wallpaper="all"]
+          .window-frame[data-navigation-rail="true"]:has(
+            > .shell:not([hidden]) .chat[data-established-thread]
+          ),
+        &[data-theme-wallpaper] .shell:has(.home-workspace, .chat[data-empty-conversation]),
+        &[data-theme-wallpaper="all"] .shell:has(.chat[data-established-thread])
+      ) {
+      --theme-picture-strength: var(--theme-picture-opacity);
+      --theme-overlay: color-mix(
+        in oklab,
+        var(--theme-overlay-color) var(--theme-overlay-opacity),
+        transparent
+      );
+      --theme-picture-fade: color-mix(
+        in oklab,
+        transparent var(--theme-picture-strength),
+        var(--surface-page)
+      );
+      background-color: var(--surface-page);
+      --theme-scene-image:
+        linear-gradient(var(--theme-overlay), var(--theme-overlay)),
+        linear-gradient(var(--theme-picture-fade), var(--theme-picture-fade)),
+        var(--theme-wallpaper);
+      background-image: var(--theme-scene-image);
+      background-position: center, center, var(--theme-picture-position);
+      background-size: auto, auto, var(--theme-picture-size);
+      background-repeat: no-repeat;
+    }
+    &
+      :is(
+        .theme-wallpaper-surface[data-picture="chat"],
+        &[data-theme-wallpaper="all"]
+          .window-frame[data-navigation-rail="true"]:has(
+            > .shell:not([hidden]) .chat[data-established-thread]
+          ):not(:has(.chat[data-empty-conversation])),
+        &[data-theme-wallpaper="all"]
+          .shell:has(.chat[data-established-thread]):not(:has(.chat[data-empty-conversation]))
+      ) {
+      --theme-picture-strength: var(--theme-chat-picture-opacity);
+    }
+    &[data-wallpaper-in-pane][data-theme-wallpaper] .home-workspace,
+    &[data-wallpaper-in-pane][data-theme-wallpaper]
+      .project-main-pane:has(.chat[data-empty-conversation]),
+    &[data-wallpaper-in-pane][data-theme-wallpaper="all"]
+      .project-main-pane:has(.chat[data-established-thread]),
+    & .theme-wallpaper-surface[data-wallpaper-in-pane][data-picture] .wallpaper-preview-main {
+      background-image: var(--theme-scene-image);
+      background-color: var(--surface-page);
+      background-repeat: no-repeat;
+      background-position: center, center, var(--theme-picture-position);
+      background-size: auto, auto, var(--theme-picture-size);
+    }
+    &
+      :is(
+        .theme-wallpaper-surface[data-picture] .theme-wallpaper-input,
+        &[data-theme-wallpaper]
+          .shell:has(.home-workspace, .chat[data-empty-conversation])
+          .composer-input-area,
+        &[data-theme-wallpaper="all"]
+          .shell:has(.chat[data-established-thread])
+          .composer-input-area
+      ) {
+      background: color-mix(
+        in oklab,
+        var(--input-surface) var(--theme-composer-opacity),
+        transparent
+      );
+      backdrop-filter: var(--theme-composer-blur);
+      border-radius: var(--theme-composer-radius, 20px);
+      box-shadow: var(--theme-composer-shadow, none);
+    }
+    &[data-theme-wallpaper] .shell:has(.chat[data-empty-conversation]) .project-surfaces,
+    &:not([data-wallpaper-in-pane])[data-theme-wallpaper]
+      .project-main-pane:has(.chat[data-empty-conversation]),
+    &[data-theme-wallpaper="all"] .shell:has(.chat[data-established-thread]) .project-surfaces,
+    &:not([data-wallpaper-in-pane])[data-theme-wallpaper="all"]
+      .project-main-pane:has(.chat[data-established-thread]) {
+      background: transparent;
+    }
+    &[data-theme-wallpaper] .shell :is(.home-hero, .project-welcome),
+    & .theme-wallpaper-surface[data-picture] .wallpaper-preview-reading,
+    &[data-theme-wallpaper="all"]
+      .chat[data-established-thread]:not([data-empty-conversation])::before {
+      --theme-reading-fill: color-mix(
+        in srgb,
+        var(--surface-page) var(--theme-reading-opacity, 100%),
+        transparent
+      );
+      background-color: var(--theme-reading-fill);
+      backdrop-filter: var(--theme-reading-blur, none);
+      border-radius: 10px;
+      box-shadow:
+        8px 0 var(--theme-reading-fill),
+        -8px 0 var(--theme-reading-fill);
+    }
+    /* One viewport-sized glass surface, never a texture as tall as the whole thread. */
+    &[data-theme-wallpaper="all"] .chat[data-established-thread]:not([data-empty-conversation]) {
+      --reading-gutter: clamp(12px, 2.5cqi, 24px);
+      &::before {
+        content: "";
+        grid-area: 1 / 1;
+        justify-self: center;
+        width: min(calc(100% - 12px), calc(var(--chat-column) + 2 * var(--reading-gutter)));
+        margin-block: 6px;
+        pointer-events: none;
+        box-shadow: none;
+        border-radius: 16px;
+      }
+      & > .chat-transcript {
+        position: relative;
+        margin-block: 6px;
+        padding-block: 0;
+        border-radius: 16px;
+      }
+      & > .chat-transcript > .chat-column {
+        box-sizing: border-box;
+        width: min(100%, calc(var(--chat-column) + 2 * var(--reading-gutter)));
+        padding: var(--reading-gutter);
+      }
+    }
+    &[data-theme-wallpaper] .project-main-pane:has(.chat[data-empty-conversation]) > .project-bar,
+    &[data-theme-wallpaper="all"]
+      .project-main-pane:has(.chat[data-established-thread])
+      > .project-bar,
+    & .theme-wallpaper-surface[data-picture] .wallpaper-preview-topbar {
+      background-color: color-mix(
+        in srgb,
+        var(--surface-topbar) var(--theme-topbar-opacity, 100%),
+        transparent
+      );
+      backdrop-filter: var(--theme-reading-blur, none);
+    }
+    &[data-theme-wallpaper] .composer-input-row textarea::placeholder {
+      color: var(--text-muted);
+    }
+    &[data-theme-wallpaper] .shell :is(.home-hero, .project-welcome) {
+      align-self: center;
+      inline-size: fit-content;
+      max-inline-size: 100%;
+      padding: 8px 12px;
+      box-shadow: none;
+    }
+    &[data-theme-wallpaper][data-hide-wallpaper-welcome]
+      .chat[data-empty-conversation]
+      .project-welcome,
+    &
+      .theme-wallpaper-surface[data-picture="home"][data-hide-wallpaper-welcome]
+      .wallpaper-preview-reading {
+      /* Keep the project greeting available to screen readers. */
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    &
+      .theme-wallpaper-surface[data-picture="home"][data-hide-wallpaper-welcome]
+      .wallpaper-preview-main {
+      align-content: end;
+    }
+  }
+}

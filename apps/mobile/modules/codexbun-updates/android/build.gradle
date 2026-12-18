@@ -1,0 +1,9 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'dev.codexbun.updates'
+version = '1.0.0'
+android { namespace 'dev.codexbun.updates' }
+dependencies { implementation 'androidx.core:core-ktx:1.17.0' }

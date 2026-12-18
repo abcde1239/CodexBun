@@ -1,0 +1,172 @@
+.chat-user-message {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  align-self: flex-end;
+  min-inline-size: 0;
+  max-inline-size: min(calc(100% - 1rem), max(70%, 15rem));
+  gap: 8px;
+}
+.chat-user-message > .chat-prompt {
+  max-inline-size: 100%;
+}
+.user-attachments,
+.user-attachment-files {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.user-attachment-images {
+  display: flex;
+  gap: 8px;
+  max-inline-size: 100%;
+  padding: 2px;
+  margin: -2px;
+  overflow-x: auto;
+}
+.user-attachment-images > .user-attachment-image {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  flex: 0 0 80px;
+  inline-size: 80px;
+  block-size: 80px;
+  padding: 1px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-card);
+  color: inherit;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+  cursor: zoom-in;
+}
+.user-attachment-image img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  border-radius: 6px;
+  object-fit: cover;
+}
+@media (hover: hover) {
+  .user-attachment-images > .user-attachment-image:hover:enabled {
+    border-color: var(--text-muted);
+  }
+}
+.user-attachment-image:active img {
+  opacity: 0.86;
+}
+.user-attachment-image:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.user-attachment-image:disabled {
+  cursor: default;
+}
+.user-file-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-card);
+  font-size: 0.8125rem;
+}
+.user-file-attachment bdi {
+  overflow-wrap: anywhere;
+}
+@media (forced-colors: active) {
+  .user-attachment-images > .user-attachment-image,
+  .user-file-attachment {
+    border-color: ButtonText;
+  }
+}
+
+button.user-file-attachment {
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+button.user-file-attachment:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  button.user-file-attachment:hover {
+    border-color: var(--text-muted);
+  }
+}
+.user-document-preview {
+  max-inline-size: min(70ch, 75vw);
+  max-block-size: 70dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+
+.user-attachments[data-layout="source"] {
+  inline-size: 100%;
+  gap: 0.25rem;
+}
+.user-attachments[data-layout="source"] :is(.user-attachment-images, .user-attachment-files) {
+  inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+.user-attachments[data-layout="source"] :is(.user-attachment-image, .user-file-attachment) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  inline-size: 100%;
+  min-block-size: 28px;
+  block-size: auto;
+  flex: auto;
+  padding: 2px 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.user-attachments[data-layout="source"] .user-source-image-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+}
+.user-source-image-mark img {
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  box-sizing: border-box;
+}
+.user-source-image-mark svg {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+.user-attachments[data-layout="source"] button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .user-attachments[data-layout="source"] button:not(:disabled):hover {
+    border-color: transparent;
+    color: var(--text-selected);
+  }
+}
+.user-attachments[data-layout="source"] button:enabled:active {
+  text-decoration: underline;
+}
+@media (forced-colors: active) {
+  .user-attachments[data-layout="source"] button:focus-visible {
+    outline-color: Highlight;
+  }
+}

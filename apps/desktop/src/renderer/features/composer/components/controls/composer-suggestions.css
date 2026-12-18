@@ -1,0 +1,137 @@
+.composer-input:has(> .composer-suggestions-panel) {
+  position: relative;
+}
+.composer-suggestions-panel {
+  --suggestions-surface: color-mix(in srgb, var(--input-surface) 78%, var(--rail-selected));
+  --suggestions-selected: var(--rail-selected);
+  position: absolute;
+  z-index: 11;
+  inset-inline: 0;
+  inset-block-end: calc(100% + 4px);
+  box-sizing: border-box;
+  max-block-size: min(25rem, var(--suggestion-room, 44dvh));
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: var(--suggestions-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
+  font-size: 0.875rem;
+}
+:root[data-theme="dark"] .composer-suggestions-panel {
+  --suggestions-surface: color-mix(in srgb, var(--input-surface) 75%, var(--surface-page));
+  --suggestions-selected: color-mix(in srgb, var(--suggestions-surface), var(--text-selected) 7.5%);
+}
+.composer-suggestions-heading,
+.composer-suggestions-status {
+  margin: 10px 12px 5px;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.composer-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  box-sizing: border-box;
+  min-block-size: 42px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.composer-suggestion :is(bdi, small) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.composer-suggestion bdi {
+  min-inline-size: 0;
+}
+.composer-suggestion > .computer-icon + bdi {
+  font-weight: 600;
+}
+@media (forced-colors: none) {
+  .composer-suggestion > .computer-icon {
+    box-sizing: content-box;
+    padding: 2px;
+    border-radius: 5px;
+    background: var(--accent);
+    color: var(--text-on-accent);
+  }
+}
+.composer-suggestion:has(small) bdi {
+  flex: 0 0 auto;
+  max-inline-size: 55%;
+}
+.composer-suggestion small {
+  color: var(--text-muted);
+  font: inherit;
+}
+.composer-suggestion :is(svg, .resource-brand-icon) {
+  inline-size: 20px;
+  block-size: 20px;
+  flex: none;
+}
+.composer-suggestion svg:not(:first-child) {
+  margin-inline-start: auto;
+}
+.composer-suggestion[aria-selected="true"] {
+  background: var(--suggestions-selected);
+}
+.composer-suggestion:not([aria-disabled="true"]):active {
+  background: var(--surface-hover);
+}
+.composer-suggestion[aria-disabled="true"] {
+  color: var(--text-muted);
+  cursor: default;
+}
+@media (hover: hover) {
+  .composer-suggestion[aria-selected="false"]:not([aria-disabled="true"]):hover {
+    background: var(--surface-hover);
+  }
+}
+@media (forced-colors: active) {
+  .composer-suggestions-panel {
+    border-color: CanvasText;
+    background: Canvas;
+  }
+  .composer-suggestion[aria-selected="true"] {
+    border-color: Highlight;
+    outline: 1px solid Highlight;
+    outline-offset: -2px;
+  }
+  .composer-suggestion[aria-disabled="true"] :is(bdi, small, svg) {
+    color: GrayText;
+  }
+}
+
+.composer-suggestions-panel[data-placement="below"] {
+  inset-block: calc(100% + 4px) auto;
+}
+.composer-suggestion small {
+  min-inline-size: 0;
+  font-size: 0.8125rem;
+}
+@media (forced-colors: none) {
+  .composer-suggestion:not([aria-disabled="true"]) > svg:first-child:not(.computer-icon) {
+    color: color-mix(in srgb, var(--item-tone, #4285ed) 80%, var(--text-primary));
+  }
+  .composer-suggestion:is(
+    [data-icon="skills"],
+    [data-icon="sketch"],
+    [data-icon="reasoning"],
+    [data-icon="theme-create"]
+  ) {
+    --item-tone: #9965ed;
+  }
+  .composer-suggestion:is([data-icon="apps"], [data-icon="review"], [data-icon="plan"]) {
+    --item-tone: #0fab87;
+  }
+  .composer-suggestion:is([data-icon="pet"], [data-icon="usage"]) {
+    --item-tone: #e69835;
+  }
+}

@@ -1,0 +1,199 @@
+:root {
+  --settings-field-height: 2.125rem;
+  --settings-field-radius: 0.5625rem;
+  --settings-field-padding: 0.75rem;
+  --settings-field-active: color-mix(in srgb, var(--surface-page) 89%, var(--text-primary));
+  --settings-field-bg: color-mix(in srgb, var(--surface-page) 96%, var(--text-primary));
+  --settings-field-hover: color-mix(in srgb, var(--surface-page) 93%, var(--text-primary));
+  --settings-field-edit: color-mix(in srgb, var(--surface-page) 98%, var(--text-primary));
+}
+
+.settings-text-field {
+  display: grid;
+  gap: 0.375rem;
+  min-inline-size: 0;
+}
+
+:is(.settings-center, .plugin-page, .marketplace-dialog)
+  :is(
+    input:where(
+      :not([type]),
+      [type="text"],
+      [type="url"],
+      [type="search"],
+      [type="number"],
+      [type="password"],
+      [type="email"],
+      [type="tel"]
+    ),
+    textarea
+  ),
+:is(.manage-extensions-search, .plugin-search) {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: var(--settings-field-min, var(--settings-field-height));
+  padding-block: var(--settings-field-block, 0.3125rem);
+  padding-inline: var(--settings-field-start, var(--settings-field-padding))
+    var(--settings-field-end, var(--settings-field-padding));
+  border: 1px solid var(--settings-field-border, var(--border-subtle));
+  border-radius: var(--settings-field-radius);
+  background: var(--settings-field-bg);
+  color: var(--text-primary);
+  font: 400 var(--settings-field-size, 0.875rem) / 1.4
+    var(--settings-field-family, var(--font-ui, system-ui));
+
+  @media (hover: hover) {
+    &:not(
+        :where(
+          :disabled,
+          [aria-disabled="true"],
+          [readonly],
+          .manage-extensions-search *,
+          .plugin-search *
+        )
+      ):hover {
+      border-color: var(--settings-field-border, var(--border-strong));
+      background: var(--settings-field-hover);
+    }
+  }
+
+  &:not(
+      :where(
+        :disabled,
+        [aria-disabled="true"],
+        [readonly],
+        .manage-extensions-search *,
+        .plugin-search *
+      )
+    ):is(:focus, :has(> input:focus)) {
+    border-color: var(--settings-field-border, var(--border-strong));
+    background: var(--settings-field-edit);
+  }
+
+  &:is(:disabled, [aria-disabled="true"], [readonly]) {
+    background: var(--settings-field-bg);
+    color: var(--text-muted);
+  }
+
+  &[aria-invalid="true"] {
+    --settings-field-border: var(--text-error);
+  }
+
+  @media (forced-colors: active) {
+    --settings-field-border: ButtonText;
+    background: Canvas;
+
+    &:is(:disabled, [aria-disabled="true"], [readonly]) {
+      --settings-field-border: GrayText;
+      color: GrayText;
+    }
+
+    &[aria-invalid="true"] {
+      --settings-field-border: MarkText;
+      border-style: dashed;
+    }
+  }
+}
+
+:is(.settings-center, .plugin-page) input[type="search"],
+:is(.manage-extensions-search, .plugin-search) {
+  border-radius: 100vmax;
+}
+
+:is(.manage-extensions-search, .plugin-search) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-block: 0;
+  color: var(--text-muted);
+}
+
+:is(.settings-center, .plugin-page) :is(.manage-extensions-search, .plugin-search) > input {
+  flex: 1;
+  inline-size: 0;
+  min-block-size: calc(var(--settings-field-height) - 2px);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+:is(.settings-center, .plugin-page)
+  :is(.manage-extensions-search, .plugin-search)
+  > input:focus-visible {
+  outline: none;
+}
+
+:is(.settings-center, .marketplace-dialog) textarea.settings-text-editor {
+  display: block;
+  inline-size: 100%;
+  min-block-size: var(--settings-editor-min, calc(3 * 1lh + 1.25rem + 2px));
+  max-block-size: max(14rem, var(--settings-editor-min, 0rem));
+  padding-block: 0.625rem;
+  field-sizing: content;
+  resize: none;
+  overflow: auto;
+}
+
+:is(.settings-center, .marketplace-dialog) .settings-code-editor {
+  font-family: var(--font-mono);
+  font-size: var(--code-font-size, 0.8125rem);
+  tab-size: 4;
+}
+
+.settings-path-input {
+  --settings-field-family: var(--font-mono);
+}
+
+.settings-editor-four-rows,
+.settings-editor-six-rows {
+  --settings-editor-min: calc(var(--settings-editor-rows) * 1lh + 1.25rem + 2px);
+}
+
+.settings-editor-four-rows {
+  --settings-editor-rows: 4;
+}
+
+.settings-editor-six-rows {
+  --settings-editor-rows: 6;
+}
+
+:is(.settings-center, .plugin-page, .marketplace-dialog) :is(input, textarea)::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.marketplace-dialog :is(input, textarea):focus-visible,
+[data-keyboard-focus] :is(.manage-extensions-search, .plugin-search):has(> input:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.settings-center-section
+  .settings-center-form-row
+  > :is(select.settings-select, input.settings-text-input) {
+  inline-size: var(--settings-row-field-width, min(13rem, 100%));
+}
+
+@container settings-content (inline-size < 25rem) {
+  .settings-center-section
+    .settings-center-form-row:has(> :is(select.settings-select, input.settings-text-input)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+
+  .settings-center-section
+    .settings-center-form-row
+    > :is(select.settings-select, input.settings-text-input) {
+    inline-size: 100%;
+  }
+}
+
+@media (forced-colors: active) {
+  .marketplace-dialog :is(input, textarea):focus-visible,
+  :is(.manage-extensions-search, .plugin-search):has(> input:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}

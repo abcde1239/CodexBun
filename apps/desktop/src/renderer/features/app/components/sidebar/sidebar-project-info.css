@@ -1,0 +1,163 @@
+.sidebar .sidebar-project-info-trigger {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 6px;
+  color: var(--text-muted);
+}
+
+@media (hover: hover) {
+  .sidebar .sidebar-project-info-trigger:hover {
+    background: var(--rail-hover);
+    color: var(--text-selected);
+  }
+}
+
+.sidebar .sidebar-project-info-trigger:is(:focus-visible, [aria-expanded="true"]) {
+  background: var(--rail-hover);
+  color: var(--text-selected);
+}
+
+.sidebar .sidebar-project-info-trigger:active {
+  background: var(--rail-selected);
+}
+
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .sidebar-project-info-row:not(:hover, :focus-within, [data-project-info-open])
+    .sidebar-project-info-trigger {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .sidebar-project-info-row[data-project-info-open] .sidebar-new-thread:enabled {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.sidebar .sidebar-project-info-trigger:focus-visible {
+  outline: 2px solid var(--focus-ring, Highlight);
+  outline-offset: -2px;
+}
+@media (any-pointer: coarse) {
+  .sidebar .sidebar-project-info-trigger,
+  .sidebar-project-info-row .sidebar-new-thread {
+    inline-size: 44px;
+    block-size: 44px;
+  }
+}
+
+@media (forced-colors: active) {
+  .sidebar .sidebar-project-info-trigger:focus-visible {
+    outline-color: Highlight;
+  }
+
+  @media (hover: hover) {
+    .sidebar .sidebar-project-info-trigger:hover:not(:active, :focus-visible) {
+      outline: 1px solid ButtonText;
+      outline-offset: -1px;
+    }
+  }
+
+  .sidebar .sidebar-project-info-trigger[aria-expanded="true"]:not(:active, :focus-visible) {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+
+  .sidebar .sidebar-project-info-trigger:active {
+    outline: 2px dashed Highlight;
+    outline-offset: -2px;
+  }
+}
+
+.sidebar-project-menu {
+  margin: 0;
+  inset: auto;
+  animation: none;
+}
+.sidebar-project-menu[hidden] {
+  display: none;
+}
+
+.sidebar-project-preview {
+  position: fixed;
+  z-index: 990;
+  inset: auto;
+  box-sizing: border-box;
+  inline-size: min(21rem, calc(100vw - 16px));
+  margin: 0;
+  padding: 5px 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-page);
+  color: var(--text-primary);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 16%);
+  font: 13px/1.45 var(--font-ui, system-ui);
+  overflow-wrap: anywhere;
+}
+:root[data-theme="dark"] .sidebar-project-preview {
+  background: #2c2c2c;
+}
+.sidebar-project-preview :is(.project-preview-heading, .project-preview-line, button) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+  min-block-size: 24px;
+}
+.sidebar-project-preview svg {
+  flex: none;
+  color: var(--text-muted);
+}
+.project-preview-heading strong {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.project-preview-folders {
+  margin-block: 4px;
+  padding-block: 4px;
+  border-block: 1px solid var(--border-subtle);
+}
+.sidebar-project-preview button {
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.sidebar-project-preview .project-preview-edit {
+  inline-size: 100%;
+}
+.sidebar-project-preview .project-preview-heading button {
+  justify-content: center;
+  inline-size: 26px;
+}
+.sidebar-project-preview button[aria-pressed="true"] svg {
+  color: var(--text-primary);
+  fill: currentColor;
+}
+@media (hover: hover) {
+  .sidebar-project-preview button:enabled:hover {
+    background: var(--rail-hover);
+  }
+}
+.sidebar-project-preview button:focus-visible {
+  outline: 2px solid var(--focus-ring, Highlight);
+  outline-offset: -2px;
+}
+.sidebar-project-preview button:enabled:active {
+  background: var(--rail-selected);
+}
+@media (forced-colors: active) {
+  .sidebar-project-preview {
+    border-color: CanvasText;
+  }
+  .sidebar-project-preview button:focus-visible {
+    outline-color: Highlight;
+  }
+}

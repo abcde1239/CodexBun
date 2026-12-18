@@ -1,0 +1,50 @@
+{
+  "name": "desktop",
+  "version": "0.0.6",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vp run sdk:prepare && vp dev",
+    "build": "vp run sdk:prepare && tsc -p tsconfig.json && vp build --base ./ && vp run bundle:mobile-server && vp run bundle:installer-inventory && vp run build:office",
+    "bundle:mobile-server": "bun --no-env-file build ../mobile-server/src/pairing/main.ts --target=bun --outfile=build/mobile-server/pair.js",
+    "bundle:installer-inventory": "bun --no-env-file build src/host/app/installer/installerInventory.ts --target=bun --outfile=build/installer-inventory.js",
+    "preview": "vp preview",
+    "package:dev": "vp run release:dev",
+    "package:windows": "vp run release:windows",
+    "build:notification": "node scripts/notification/build-notification.mjs",
+    "build:office": "node scripts/build-office.mjs",
+    "start:native": "vp run build && vp run build:notification && electrobun dev",
+    "sdk:prepare": "node scripts/prepare-sdk.mjs"
+  },
+  "dependencies": {
+    "@codexbun/mobile-protocol": "workspace:*",
+    "@codexbun/presentation": "workspace:*",
+    "@xterm/addon-fit": "catalog:",
+    "@xterm/xterm": "catalog:",
+    "fflate": "catalog:",
+    "highlight.js": "catalog:",
+    "lowlight": "catalog:",
+    "parse5": "8.1.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1",
+    "saxes": "catalog:",
+    "typescript-language-service": "catalog:",
+    "unpdf": "catalog:",
+    "yauzl": "catalog:",
+    "zustand": "catalog:"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "@types/mdast": "catalog:",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/yauzl": "catalog:",
+    "electrobun": "2.0.7",
+    "jsdom": "catalog:",
+    "typescript": "^7.0.2",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

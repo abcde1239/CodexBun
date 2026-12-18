@@ -1,0 +1,113 @@
+.composer-resource-picker:modal {
+  box-sizing: border-box;
+  inline-size: min(24rem, calc(100vw - 2rem));
+  max-block-size: calc(100dvh - 2rem);
+  overflow: auto;
+  padding: 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.875rem;
+  background: var(--surface-page);
+  color: var(--text-primary);
+  font: inherit;
+}
+.composer-resource-picker::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+.composer-resource-picker header,
+.composer-resource-picker [role="group"] {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.composer-resource-picker header {
+  justify-content: space-between;
+}
+.composer-resource-picker h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.composer-resource-picker p,
+.composer-resource-picker label {
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+.composer-resource-picker input {
+  display: block;
+  box-sizing: border-box;
+  inline-size: 100%;
+  margin-block: 0.35rem;
+  padding: 0.4rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.375rem;
+  background: var(--surface-page);
+  color: inherit;
+}
+.composer-resource-picker button {
+  min-block-size: 1.875rem;
+  padding: 0.25rem 0.55rem;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0.375rem;
+  cursor: pointer;
+}
+.composer-resource-picker button[aria-pressed="true"] {
+  background: var(--rail-selected);
+  border-color: currentColor;
+}
+.composer-resource-picker ul {
+  list-style: none;
+  padding: 0;
+  margin-block: 0.5rem 0;
+}
+.composer-resource-picker li button {
+  inline-size: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.composer-resource-picker :is(input, button):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  .composer-resource-picker button:hover:enabled {
+    background: var(--surface-hover);
+  }
+}
+.composer-resource-picker button:active:enabled {
+  text-decoration: underline;
+}
+.composer-resource-picker .composer-resource-picker-list-label {
+  padding-inline: 0.55rem;
+  margin-block: 0.75rem 0.25rem;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+.composer-resource-picker button:disabled {
+  color: var(--text-muted);
+  opacity: 0.65;
+  cursor: default;
+}
+.builtin-plugin-row {
+  padding-block: 0.65rem;
+  border-bottom: 1px solid var(--border-strong);
+}
+.builtin-plugin-row p {
+  margin: 0.2rem 0;
+}
+.builtin-plugin-row small {
+  color: var(--text-muted);
+}
+.composer-resource-picker .builtin-plugin-row button {
+  inline-size: auto;
+}
+.builtin-plugin-row code {
+  overflow-wrap: anywhere;
+}
+@media (forced-colors: active) {
+  .composer-resource-picker button:disabled {
+    color: GrayText;
+    opacity: 1;
+  }
+}

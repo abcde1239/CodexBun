@@ -1,0 +1,23 @@
+.loading-indicator {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+  vertical-align: middle;
+  color: var(--text-muted);
+}
+
+.loading-indicator-placeholder {
+  box-sizing: border-box;
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  border-radius: 0.25rem;
+  background: color-mix(in srgb, currentColor 36%, transparent);
+}
+
+@media (forced-colors: active) {
+  .loading-indicator-placeholder {
+    border: 1px solid GrayText;
+  }
+}

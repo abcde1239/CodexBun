@@ -1,0 +1,199 @@
+.chat-turn .chat-prompt-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  align-self: flex-end;
+  gap: 2px;
+  margin-block-start: -14px;
+  padding-block-start: 3px;
+  padding-inline-end: 4px;
+  color: var(--text-muted);
+  opacity: 0;
+}
+
+@media (hover: hover) {
+  .chat-user-prompt:hover + .chat-prompt-actions,
+  .chat-user-message:is(:hover, :focus-within) + .chat-prompt-actions,
+  .chat-prompt-actions:hover {
+    opacity: 1;
+  }
+}
+
+.chat-prompt-actions:is(:focus-within, :has([role="status"])) {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .chat-turn .chat-prompt-actions {
+    opacity: 1;
+  }
+}
+
+.chat-prompt-actions time {
+  margin-inline-end: 4px;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-turn .chat-prompt-actions button {
+  display: grid;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .chat-turn .chat-prompt-actions button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    color: var(--text-primary);
+    background: var(--surface-panel-hover);
+  }
+}
+
+.chat-turn .chat-prompt-actions button:active {
+  background: var(--surface-selected-hover);
+}
+
+.chat-prompt-actions svg {
+  inline-size: 16px;
+  block-size: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.45;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chat-user-editor {
+  display: grid;
+  gap: 0.5rem;
+  inline-size: 100%;
+  min-inline-size: 0;
+  box-sizing: border-box;
+  padding: 0.75rem;
+  border-radius: 1.35rem;
+  background: var(--surface-panel-hover);
+}
+
+.chat-user-editor textarea {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 3rem;
+  max-block-size: 50vh;
+  field-sizing: content;
+  padding: 0;
+  resize: none;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-transcript);
+  font: inherit;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.chat-user-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.chat-user-editor-actions button {
+  min-block-size: 30px;
+  padding: 0.25rem 0.625rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  background: transparent;
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.chat-user-editor-actions button[type="submit"] {
+  border-color: transparent;
+  color: var(--surface-page);
+  background: var(--text-primary);
+}
+
+@media (hover: hover) {
+  .chat-user-editor-actions button:not([aria-disabled="true"]):hover {
+    box-shadow: inset 0 0 0 30px color-mix(in srgb, currentColor 8%, transparent);
+  }
+}
+
+.chat-user-editor-actions button:not([aria-disabled="true"]):active {
+  box-shadow: inset 0 0 0 30px color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.chat-user-editor-actions button[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.chat-turn .chat-prompt-actions button:focus-visible,
+.chat-user-editor :is(textarea, button):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: none) {
+  .chat-user-editor textarea:focus-visible {
+    outline: none;
+  }
+
+  .chat-user-editor:has(textarea:focus-visible) {
+    background: color-mix(in srgb, var(--surface-panel-hover) 80%, var(--surface-selected-hover));
+  }
+}
+
+.chat-user-editor-error {
+  margin: 0;
+  color: var(--text-error);
+  font-size: 0.8125rem;
+}
+
+@media (forced-colors: active) {
+  .chat-user-editor {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+
+  .chat-turn .chat-prompt-actions button:focus-visible,
+  .chat-user-editor :is(textarea, button):focus-visible {
+    outline-color: Highlight;
+  }
+
+  .chat-user-editor-actions button[type="submit"] {
+    border-color: ButtonText;
+  }
+
+  .chat-user-editor-actions button[aria-disabled="true"] {
+    color: GrayText;
+    opacity: 1;
+  }
+}
+
+.chat-edit-field {
+  position: relative;
+  min-inline-size: 0;
+}
+.chat-edit-field > button {
+  border: 0;
+  border-radius: 8px;
+  padding: 4px 8px;
+  margin: 0 6px 6px 0;
+  color: inherit;
+  background: var(--input-surface);
+  cursor: pointer;
+}
+.chat-edit-field > button:hover {
+  background: var(--surface-hover);
+}

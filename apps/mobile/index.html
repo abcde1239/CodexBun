@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>回合状态 · CodexBun</title>
+    <link rel="stylesheet" href="/src/mobile.css" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <header><strong>CodexBun</strong><span>只读分享</span></header>
+      <h1>回合状态</h1>
+      <p id="connection" role="status">输入电脑端提供的只读凭据，查看一个回合。</p>
+      <form>
+        <label for="credential">只读凭据</label>
+        <div class="credential-row">
+          <input
+            id="credential"
+            type="password"
+            autocomplete="off"
+            required
+            maxlength="128"
+            spellcheck="false"
+          /><button>连接</button>
+        </div>
+        <p class="hint">此页面只能查看进度。发送消息或处理审批请回到电脑。</p>
+      </form>
+      <article aria-labelledby="task" hidden>
+        <p id="device"></p>
+        <h2 id="task"></h2>
+        <p id="state" role="status"></p>
+        <dl>
+          <div>
+            <dt>状态更新</dt>
+            <dd id="updated"></dd>
+          </div>
+          <div>
+            <dt>主机最近在线</dt>
+            <dd id="seen"></dd>
+          </div>
+        </dl>
+      </article>
+      <div class="actions"><button id="leave" type="button" hidden>断开查看</button></div>
+    </main>
+  </body>
+</html>

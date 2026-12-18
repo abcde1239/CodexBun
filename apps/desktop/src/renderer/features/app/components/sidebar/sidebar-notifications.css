@@ -1,0 +1,109 @@
+.sidebar .sidebar-notifications-trigger {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--text-muted);
+}
+@media (hover: hover) {
+  .sidebar-notifications-trigger:hover,
+  .sidebar-activity button:enabled:hover {
+    background: var(--rail-hover);
+    color: var(--text-primary);
+  }
+}
+.sidebar .sidebar-notifications-trigger[aria-expanded="true"],
+.sidebar-activity-heading button[aria-pressed="true"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.sidebar-notifications-dot,
+.sidebar-activity-unread {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 100%;
+  background: #00aaff;
+}
+.sidebar-notifications-dot {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-end: 3px;
+  box-shadow: 0 0 0 2px var(--rail-background);
+}
+.sidebar-activity {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.sidebar-activity-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 8px 4px;
+  min-height: 26px;
+  color: var(--nav-label);
+}
+.sidebar-activity-heading h2 {
+  margin: 0;
+  font: 600 13px/20px var(--font-ui);
+}
+.sidebar-activity-heading button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+.sidebar .sidebar-activity-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 12px 4px 8px;
+  border-radius: 9px;
+  text-align: start;
+  color: var(--nav-text);
+}
+.sidebar .sidebar-activity-row[aria-current="true"],
+.sidebar .sidebar-activity button:enabled:active,
+.sidebar .sidebar-notifications-trigger:enabled:active {
+  background: var(--rail-selected);
+  color: var(--text-selected);
+}
+.sidebar-activity-running {
+  flex: none;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+}
+@keyframes activity-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+:where(:root[data-motion="on"]) {
+  .sidebar-activity-running {
+    animation: activity-spin 1s linear infinite;
+  }
+}
+@media (forced-colors: active) {
+  .sidebar-notifications-dot,
+  .sidebar-activity-unread {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+  .sidebar .sidebar-notifications-trigger[aria-expanded="true"],
+  .sidebar .sidebar-activity-row[aria-current="true"] {
+    border: 1px solid Highlight;
+  }
+}

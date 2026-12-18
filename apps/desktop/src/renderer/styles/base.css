@@ -1,0 +1,340 @@
+:root {
+  font-family: var(--font-ui);
+  color: var(--text-primary);
+  background: var(--surface-page);
+}
+/* A single opt-in token for the existing code readouts, not prose or editor UI. */
+:root[data-code-font-size]
+  :is(
+    .message-markdown pre,
+    .project-file-preview pre,
+    .file-change-entry pre,
+    .git-worktree-detail pre,
+    .command-activity-transcript
+  ) {
+  font-size: var(--code-font-size);
+}
+* {
+  box-sizing: border-box;
+}
+body,
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+.shell {
+  min-height: var(--shell-height, 100vh);
+
+  display: grid;
+  /* CodexMonitor base.css and useResizablePanels: default desktop rail. */
+  grid-template-columns: 280px minmax(0, 1fr);
+  --main-panel-padding: 24px;
+  --main-topbar-height: 44px;
+}
+main {
+  min-width: 0;
+}
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+@media (max-width: 640px) {
+  .shell {
+    display: block;
+  }
+}
+
+.window-frame {
+  --caption-height: 0px;
+  --shell-height: calc(100dvh - var(--caption-height));
+}
+.window-frame[data-custom="true"] {
+  --caption-height: 34px;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: var(--caption-height) minmax(0, 1fr);
+}
+.window-frame[data-custom="true"] > .shell {
+  min-height: 0;
+  overflow: auto;
+}
+.window-titlebar {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  background: var(--rail-background);
+  color: var(--text-primary);
+  user-select: none;
+}
+.window-drag-region {
+  flex: 1;
+}
+.window-caption-controls {
+  display: flex;
+  flex: none;
+}
+.window-titlebar button {
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  width: 46px;
+  background: transparent;
+  color: inherit;
+}
+.window-titlebar .window-sidebar-toggle {
+  width: 34px;
+  color: var(--text-muted);
+}
+.window-titlebar svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+@media (hover: hover) {
+  .window-caption-controls button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    background: var(--rail-hover);
+  }
+}
+.window-caption-controls button:focus-visible {
+  background: var(--rail-hover);
+}
+@media (hover: hover) and (pointer: fine) {
+  .window-titlebar .window-sidebar-toggle:enabled:hover {
+    background: var(--rail-hover);
+    color: var(--text-selected);
+  }
+}
+.window-titlebar .window-sidebar-toggle:enabled:active {
+  background: var(--rail-selected);
+  color: var(--text-selected);
+}
+@media (forced-colors: active) {
+  .window-titlebar .window-sidebar-toggle:focus-visible {
+    outline-color: Highlight;
+  }
+  .window-titlebar .window-sidebar-toggle:enabled:active:not(:focus-visible) {
+    outline: 2px dashed Highlight;
+    outline-offset: -2px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .window-titlebar .window-sidebar-toggle:enabled:hover:not(:active, :focus-visible) {
+      outline: 1px solid ButtonText;
+      outline-offset: -1px;
+    }
+  }
+}
+.window-titlebar button:focus-visible {
+  outline-offset: -3px;
+}
+.window-caption-controls button {
+  color: var(--text-muted);
+}
+@media (hover: hover) {
+  .window-caption-controls button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    color: var(--text-selected);
+  }
+}
+.window-caption-controls button:focus-visible {
+  color: var(--text-selected);
+}
+.window-caption-controls button:active {
+  background: var(--rail-selected);
+}
+@media (hover: hover) {
+  .window-caption-controls .window-caption-close:hover {
+    color: white;
+    background: #e81123;
+  }
+}
+.window-caption-controls .window-caption-close:focus-visible {
+  color: white;
+  background: #e81123;
+}
+.window-caption-controls .window-caption-close:focus-visible {
+  outline-color: currentColor;
+}
+.window-caption-controls .window-caption-close:active {
+  color: white;
+  background: #c42b1c;
+}
+.window-control-status {
+  align-self: center;
+  color: var(--text-error);
+  font-size: 12px;
+}
+/* The native project sidebar occupies two independent tracks; collapsing the pane
+   never removes the global controls or changes the conversation's grid item. */
+@media (width > 640px) {
+  .shell {
+    --main-topbar-height: 48px;
+  }
+  .window-frame[data-navigation-rail="true"] {
+    --navigation-rail-width: 48px;
+    display: grid;
+    grid-template-columns: var(--navigation-rail-width) minmax(0, 1fr);
+  }
+  .window-frame[data-navigation-rail="true"] > .window-titlebar {
+    grid-column: 1 / -1;
+  }
+  .window-frame[data-navigation-rail="true"] > :is(.shell, .settings-center) {
+    grid-column: 2;
+  }
+  .window-frame[data-navigation-rail="true"] > .shell {
+    --project-pane-width: 268px;
+    grid-template-columns: var(--project-pane-width) minmax(0, 1fr);
+  }
+  .window-frame[data-navigation-rail="true"] > .shell[data-sidebar-collapsed="true"] {
+    grid-template-columns: 0px minmax(0, 1fr);
+  }
+  .window-frame[data-navigation-rail="true"] > .shell > main {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .window-frame[data-navigation-rail="true"] > .shell > .sidebar {
+    grid-area: 1 / 1;
+    justify-self: end;
+    inline-size: var(--project-pane-width);
+  }
+  :where(:root[data-motion="on"]) {
+    .window-frame[data-navigation-rail="true"][data-custom="true"] > .shell {
+      --project-pane-motion: 220ms cubic-bezier(0.25, 0.75, 0.25, 1);
+      transition: grid-template-columns var(--project-pane-motion);
+    }
+    .window-frame[data-navigation-rail="true"][data-custom="true"] > .shell > .sidebar {
+      /* The fixed-width pane slides with the grid edge. Clip the part behind the rail. */
+      --closed-pane-clip: inset(0 0 0 100%);
+      visibility: visible;
+      clip-path: inset(0 0 0 0);
+      transition:
+        clip-path var(--project-pane-motion),
+        visibility 220ms;
+    }
+    .window-frame[data-navigation-rail="true"][data-custom="true"] > .shell > .sidebar:dir(rtl) {
+      --closed-pane-clip: inset(0 100% 0 0);
+    }
+    .window-frame[data-navigation-rail="true"][data-custom="true"] > .shell > .sidebar[hidden] {
+      /* React applies inert immediately. Keep the paint box for closing and reversals. */
+      display: flex;
+      visibility: hidden;
+      clip-path: var(--closed-pane-clip);
+    }
+  }
+}
+@media (max-width: 640px) {
+  /* The inline project disclosure owns compact navigation. */
+  .window-titlebar .window-sidebar-toggle {
+    display: none;
+  }
+}
+
+/* A shared gutter on both axes, including settings, popovers and nested output. */
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  @supports selector(::-webkit-scrollbar) {
+    ::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    ::-webkit-scrollbar-thumb {
+      border-radius: 4px;
+      background: var(--scrollbar-thumb);
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--scrollbar-hover);
+    }
+    ::-webkit-scrollbar-thumb:active {
+      background: var(--scrollbar-active);
+    }
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-button {
+      display: none;
+    }
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    :where(*) {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb) transparent;
+    }
+  }
+}
+:where(:root[data-motion="on"]) {
+  :where(button:enabled, summary, a[href], select:enabled, [role="tab"], [role="option"]) {
+    transition:
+      background-color var(--motion-feedback) ease-out,
+      color var(--motion-feedback) ease-out,
+      border-color var(--motion-feedback) ease-out;
+  }
+  :where(button:enabled, summary, a[href], select:enabled, [role="tab"], [role="option"]):active {
+    transition-duration: 0s;
+  }
+  :where(.markdown-block-actions, .chat-prompt-actions) {
+    transition: opacity var(--motion-feedback) ease-out;
+  }
+  /* Popovers remain native for light dismiss, focus restoration and top-layer placement. */
+  :where([popover]:popover-open, dialog:modal) {
+    animation: surface-appear var(--motion-feedback) ease-out;
+  }
+}
+@keyframes surface-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-motion="on"] {
+    & :is(.sidebar-thread-dialog, .project-editor):modal {
+      animation: editor-enter 165ms cubic-bezier(0.2, 0.75, 0.25, 1);
+    }
+    & :is(.sidebar-thread-dialog, .project-editor):modal::backdrop {
+      animation: surface-appear 130ms ease-out;
+    }
+    & .chat-transcript:not([aria-busy="true"]) > .chat-column > .chat-turn:last-of-type,
+    & .sidebar-threads:not([hidden]) > [role="group"],
+    & .reply-image-preview img {
+      animation: reading-enter 150ms ease-out;
+    }
+    &
+      :is(.sidebar-thread-dialog, .project-editor)[aria-busy="true"]
+      footer
+      button:last-child::before {
+      display: inline-block;
+      content: "";
+      width: 10px;
+      height: 10px;
+      margin-inline-end: 6px;
+      border: 1.5px solid currentColor;
+      border-inline-end-color: transparent;
+      border-radius: 50%;
+      animation: editor-pending 0.75s linear infinite;
+    }
+  }
+}
+@keyframes editor-pending {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes editor-enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.99);
+  }
+}
+@keyframes reading-enter {
+  from {
+    opacity: 0.4;
+    translate: 0 3px;
+  }
+}

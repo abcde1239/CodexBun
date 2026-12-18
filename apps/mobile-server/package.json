@@ -1,0 +1,19 @@
+{
+  "name": "mobile-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "bun src/main.ts",
+    "pair": "bun src/pairing/main.ts"
+  },
+  "dependencies": {
+    "@codexbun/mobile-protocol": "workspace:*",
+    "qrcode-terminal": "0.12.0"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "@types/qrcode-terminal": "0.12.2",
+    "typescript": "catalog:"
+  }
+}

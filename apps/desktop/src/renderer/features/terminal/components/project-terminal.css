@@ -1,0 +1,210 @@
+/* Viewport and status overlay follow CodexMonitor dd61b9a's terminal shell. */
+.project-terminal {
+  --terminal-background: var(--surface-page);
+  --terminal-foreground: var(--text-primary);
+  --terminal-selection: #649bff55;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--terminal-background);
+  color: var(--terminal-foreground);
+  -webkit-app-region: no-drag;
+}
+
+.project-terminal-viewport {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--font-mono);
+}
+
+.project-terminal-viewport .xterm {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 8px 12px;
+  background-color: var(--terminal-background);
+}
+
+/* xterm's viewport defaults to black, including the gutter outside the grid. */
+.project-terminal-viewport .xterm .xterm-viewport,
+.project-terminal-viewport .xterm .composition-view {
+  background-color: var(--terminal-background);
+  color: var(--terminal-foreground);
+}
+
+.project-terminal-viewport:has(.xterm-helper-textarea:focus-visible)::after {
+  position: absolute;
+  z-index: 1;
+  inset: 1px;
+  border: 1px solid var(--focus-ring);
+  content: "";
+  pointer-events: none;
+}
+
+.project-terminal-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 10px 12px;
+  pointer-events: none;
+  text-align: center;
+  font: 12px/1.4 var(--font-ui);
+}
+
+.project-terminal-overlay[data-running="true"] {
+  place-items: end center;
+}
+
+.project-terminal-status {
+  max-width: 32ch;
+  padding: 6px 10px;
+  color: var(--text-muted);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--terminal-background);
+  overflow-wrap: anywhere;
+}
+
+.project-terminal-status p {
+  margin: 0;
+}
+
+.project-terminal-status button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  margin-top: 6px;
+  padding-inline: 8px;
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  pointer-events: auto;
+}
+
+@media (hover: hover) {
+  .project-terminal-status button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    background: var(--surface-hover);
+  }
+}
+
+.project-terminal-status button:active {
+  background: var(--surface-selected);
+}
+
+.project-terminal-status button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .project-terminal-viewport:has(.xterm-helper-textarea:focus-visible)::after,
+  .project-terminal-status button:focus-visible {
+    border-color: Highlight;
+    outline-color: Highlight;
+  }
+}
+
+.project-terminal-sources {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 12px;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 2px;
+  overflow: auto;
+  padding: 0 0 8px;
+  color: var(--text-muted);
+  background: var(--terminal-background);
+  font: 12px/1.4 var(--font-mono);
+}
+
+[data-theme="dark"] .project-terminal-sources {
+  color: color-mix(in srgb, var(--terminal-foreground) 63%, var(--terminal-background));
+}
+
+.project-terminal-sources button {
+  display: inline-flex;
+  flex: none;
+  gap: 10px;
+  align-items: center;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0 8px;
+  color: inherit;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+
+.project-terminal-sources bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .project-terminal-sources button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    text-decoration: underline;
+  }
+}
+
+.project-terminal-sources button[data-primary="true"] {
+  text-decoration: underline;
+}
+
+@media (hover: hover) {
+  .project-terminal-sources button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    color: var(--terminal-foreground);
+    background: var(--surface-hover);
+  }
+}
+
+.project-terminal-sources button:active {
+  background: var(--surface-selected);
+}
+
+.project-terminal-sources button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+  .project-terminal-sources button:focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+/* xterm renders its own slider. Keep its drag target and narrow only its painted bar. */
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  .project-terminal-viewport .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider {
+    background: transparent;
+  }
+  .project-terminal-viewport .scrollbar.vertical > .slider::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    inline-size: 4px;
+    border-radius: 4px;
+    background: var(--scrollbar-thumb);
+    pointer-events: none;
+  }
+  .project-terminal-viewport .slider:hover::after {
+    background: var(--scrollbar-hover);
+  }
+  .project-terminal-viewport .slider.active::after {
+    background: var(--scrollbar-active);
+  }
+}

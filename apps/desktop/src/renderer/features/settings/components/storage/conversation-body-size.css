@@ -1,0 +1,48 @@
+/* Capture the computed reply size before resizing its Markdown child. */
+@property --reading-original-body-size {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 16px;
+}
+
+:root[data-conversation-body-size] #main-chat-pane .chat-turn {
+  > .chat-prompt {
+    font-size: var(--conversation-body-size);
+    line-height: 1.6;
+  }
+
+  > .chat-reply,
+  > .chat-turn-fold-row > .chat-reply {
+    --reading-original-body-size: 1em;
+
+    & :is(.chat-reply-plain, .message-markdown, .message-markdown p) {
+      font-size: var(--conversation-body-size);
+      line-height: 1.6;
+    }
+
+    & .message-markdown :not(pre) > code {
+      font-size: calc(0.97 * var(--reading-original-body-size));
+      /* Undo only the reading scale, retaining a surrounding heading's scale. */
+      @supports (font-size: calc(1em * (1px / 1px))) {
+        font-size: calc(
+          0.97em * (var(--reading-original-body-size) / var(--conversation-body-size))
+        );
+      }
+    }
+  }
+}
+
+/* Wide, tools-closed paragraphs have their own baseline in chat.css. */
+@container main-conversation (width >= 68.75rem) {
+  :root[data-conversation-body-size]
+    .project-surfaces[data-tools-open="false"]
+    #main-chat-pane
+    .turn-workbench[data-review-open="false"]
+    > .chat[data-established-thread]:not([data-project-home])
+    .chat-turn {
+    > .chat-reply .message-markdown p,
+    > .chat-turn-fold-row > .chat-reply .message-markdown p {
+      --reading-original-body-size: 0.875rem;
+    }
+  }
+}

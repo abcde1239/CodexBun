@@ -1,0 +1,43 @@
+.about-settings > header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding-block: 1rem 1.65rem;
+}
+.about-settings > header strong {
+  display: block;
+  font-size: 1.1875rem;
+  letter-spacing: -0.025em;
+}
+.about-settings > header span {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.about-settings progress {
+  display: block;
+  inline-size: min(18rem, 100%);
+  height: 0.375rem;
+  margin-block-start: 0.625rem;
+  accent-color: var(--text-primary);
+}
+.settings-center .about-release-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  margin-inline-start: -0.5rem;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+.settings-center .about-release-link:hover {
+  color: var(--text-primary);
+}
+@media (forced-colors: active) {
+  .settings-center .about-release-link {
+    color: LinkText;
+  }
+}

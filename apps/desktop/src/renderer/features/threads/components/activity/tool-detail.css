@@ -1,0 +1,30 @@
+.chat-turn-actions > .plan-implement-action {
+  inline-size: auto;
+  block-size: auto;
+  white-space: nowrap;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+.command-activity-detail:has(> .viewed-image) {
+  margin: 0.25rem 0 0.25rem 0.75rem;
+  padding: 0 0.75rem;
+  border: 0;
+  border-inline-start: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+.viewed-image .reply-image > .reply-image-preview {
+  max-inline-size: min(100%, 20rem);
+  margin: 0;
+  border-radius: 0.75rem;
+  overflow: clip;
+  background: var(--surface-sidebar);
+}
+.viewed-image .reply-image-preview img {
+  max-block-size: 5rem;
+  border-radius: 0;
+}
+.viewed-image .reply-image-preview:active {
+  outline: 2px solid currentColor;
+}

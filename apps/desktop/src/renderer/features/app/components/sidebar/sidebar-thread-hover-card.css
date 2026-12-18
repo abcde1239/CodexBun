@@ -1,0 +1,172 @@
+.sidebar-thread-hover-card {
+  position: fixed;
+  z-index: 990;
+  box-sizing: border-box;
+  inline-size: max-content;
+  max-inline-size: min(25rem, calc(100vw - 16px));
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong, ButtonBorder);
+  border-radius: 10px;
+  background: var(--surface-page, Canvas);
+  color: var(--text-primary, CanvasText);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 14%);
+  font: 13px/18px var(--font-ui, system-ui);
+  cursor: default;
+  user-select: none;
+}
+:root[data-theme="dark"] .sidebar-thread-hover-card {
+  background: #2b2b2b;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 32%);
+}
+
+/* Extend the pointer hit area across the six-pixel gap without painting over it. */
+.sidebar-thread-hover-card::before {
+  position: absolute;
+  inset-block: 0;
+  inline-size: 7px;
+  content: "";
+}
+.sidebar-thread-hover-card[data-side="right"]::before {
+  right: 100%;
+}
+.sidebar-thread-hover-card[data-side="left"]::before {
+  left: 100%;
+}
+
+.sidebar-thread-hover-card-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--text-muted, GrayText);
+}
+.sidebar-thread-hover-card-line + .sidebar-thread-hover-card-line {
+  margin-block-start: 3px;
+}
+.sidebar-thread-hover-card-line > bdi {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.sidebar-thread-hover-card-line > svg {
+  flex: none;
+  margin-block-start: 2px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sidebar-thread-hover-card-line > time {
+  flex: none;
+  margin-inline-start: auto;
+  padding-inline-start: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.sidebar-thread-hover-card-title {
+  color: var(--text-primary, CanvasText);
+  font-weight: 500;
+}
+
+.sidebar .sidebar-thread-archive {
+  display: none;
+  flex: none;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 6px;
+  color: var(--text-muted);
+}
+
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .sidebar
+    .sidebar-thread-menu-row:not(
+      [data-menu-open],
+      :has(> :focus-visible, > .sidebar-thread-more:focus)
+    )
+    > .sidebar-thread-more {
+    position: absolute;
+    inset-inline-end: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .sidebar .sidebar-thread-menu-row[data-thread-preview] > .sidebar-pin {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .sidebar
+    .sidebar-thread-menu-row:is(:hover, [data-thread-preview]):not(
+      [data-menu-open],
+      [data-renaming]
+    )
+    > .sidebar-thread-archive {
+    display: inline-grid;
+  }
+  .sidebar .sidebar-thread-archive:enabled:hover {
+    background: var(--rail-hover);
+    color: var(--text-selected);
+  }
+  .sidebar .sidebar-thread-archive:enabled:active {
+    background: var(--rail-selected);
+    color: var(--text-selected);
+  }
+  .sidebar-thread-menu-row:dir(rtl) {
+    --thread-title-fade-direction: to left;
+  }
+  .sidebar-thread-menu-row:is(:hover, :focus-within, [data-menu-open], [data-thread-preview])
+    > .sidebar-item-link
+    > .sidebar-label {
+    flex: 1;
+    @media (forced-colors: none) {
+      overflow: hidden;
+      text-overflow: clip;
+      @supports (animation-timeline: scroll(self inline)) {
+        /* The timeline is inactive when the label fits; the mask never moves. */
+        animation: sidebar-thread-label-fade auto linear both;
+        animation-timeline: scroll(self inline);
+      }
+    }
+  }
+}
+
+@keyframes sidebar-thread-label-fade {
+  from,
+  to {
+    mask-image: linear-gradient(
+      var(--thread-title-fade-direction, to right),
+      #000 calc(100% - 12px),
+      transparent
+    );
+  }
+}
+
+@media (forced-colors: active) {
+  :root .sidebar-thread-hover-card {
+    border-color: ButtonBorder;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+  }
+  @media (hover: hover) {
+    .sidebar .sidebar-thread-archive:enabled:hover:not(:focus-visible) {
+      outline: 1px solid ButtonText;
+      outline-offset: -1px;
+    }
+  }
+  .sidebar .sidebar-thread-archive:enabled:active:not(:focus-visible) {
+    outline: 2px dashed Highlight;
+    outline-offset: -2px;
+  }
+  @media (hover: hover) {
+    .sidebar-thread-menu-row:hover > .sidebar-item-link > .sidebar-label {
+      text-overflow: ellipsis;
+      mask-image: none;
+    }
+  }
+  .sidebar-thread-menu-row:is(:focus-within, [data-menu-open], [data-thread-preview])
+    > .sidebar-item-link
+    > .sidebar-label {
+    text-overflow: ellipsis;
+    mask-image: none;
+  }
+}

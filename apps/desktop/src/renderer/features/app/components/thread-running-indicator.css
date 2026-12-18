@@ -1,0 +1,63 @@
+/* Keep the status accessible when the trailing slot belongs to the row actions. */
+.sidebar-thread-running-indicator {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  clip-path: inset(50%);
+  pointer-events: none;
+  color: var(--text-muted, GrayText);
+}
+
+/* On devices where actions remain visible at rest, leave their space untouched. */
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .sidebar-thread-menu-row:not(:hover, :focus-within, [data-menu-open])
+    > .sidebar-thread-running-indicator {
+    position: static;
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 28px;
+    block-size: 28px;
+    clip-path: none;
+  }
+
+  :where(
+      .sidebar-thread-menu-row:has(> .sidebar-item-link[aria-current]:not([aria-current="false"]))
+    )
+    > .sidebar-thread-running-indicator {
+    color: var(--text-selected, CanvasText);
+  }
+
+  .sidebar-thread-menu-row:not(:hover, :focus-within, [data-menu-open])
+    > .sidebar-thread-running-indicator::before {
+    content: "";
+    box-sizing: border-box;
+    inline-size: 12px;
+    block-size: 12px;
+    border: 2px solid currentColor;
+    border-inline-end-color: transparent;
+    border-radius: 50%;
+  }
+}
+
+:where(:root[data-motion="on"]) {
+  .sidebar-thread-running-indicator::before {
+    animation: sidebar-thread-running-spin 1s linear infinite;
+  }
+}
+
+@keyframes sidebar-thread-running-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (forced-colors: active) {
+  .sidebar-thread-running-indicator {
+    color: CanvasText;
+  }
+
+  .sidebar-thread-running-indicator::before {
+    forced-color-adjust: none;
+  }
+}

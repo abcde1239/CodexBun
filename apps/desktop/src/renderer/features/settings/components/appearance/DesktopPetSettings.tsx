@@ -1,0 +1,282 @@
+import { SettingsIconButton } from "../controls/SettingsIconButton";
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { petScales } from "@shared/app/pets.ts";
+import type {
+  DesktopPetSettings as PetSettings,
+  PetScale,
+  SetDesktopPetSettings,
+} from "@shared/app/pets.ts";
+import {
+  getDesktopPetSettings,
+  getDesktopPetPreview,
+  importDesktopPet,
+  setDesktopPetSettings,
+} from "@renderer/services/platform/desktopPet";
+import {
+  subscribeDesktopPetChanged,
+  type DesktopPetChanged,
+} from "@renderer/services/platform/electrobun";
+import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
+import { SettingsSwitchRow } from "../controls/SettingsSwitchRow";
+
+export function DesktopPetSettings() {
+  const group = useId();
+  const [previewRevision, setPreviewRevision] = useState(0);
+  const [settings, setSettings] = useState<PetSettings>();
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState("");
+  const inFlight = useRef<{ changed?: DesktopPetChanged } | undefined>(undefined);
+
+  const update = useCallback(async (change?: SetDesktopPetSettings | "import" | "refresh") => {
+    const flight: { changed?: DesktopPetChanged } = {};
+    inFlight.current = flight;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await (change === "import"
+        ? importDesktopPet()
+        : change && change !== "refresh"
+          ? setDesktopPetSettings(change)
+          : getDesktopPetSettings(change === "refresh"));
+      // The reply supplies the catalog; a push during the request may carry newer settings.
+      if (inFlight.current === flight) {
+        setSettings({ ...result, ...flight.changed });
+        if (change === "refresh") setPreviewRevision((revision) => revision + 1);
+      }
+    } catch {
+      if (inFlight.current === flight) {
+        setError(
+          change === "import"
+            ? "导入失败。请选择有效的宠物清单或符合尺寸要求的 PNG、WebP 图集后重试。"
+            : change && change !== "refresh"
+              ? "无法确认宠物设置已更新，请刷新后重试。"
+              : "无法读取宠物设置，请重试。",
+        );
+      }
+    } finally {
+      if (inFlight.current === flight) {
+        inFlight.current = undefined;
+        setBusy(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = subscribeDesktopPetChanged((changed) => {
+      if (inFlight.current) inFlight.current.changed = { ...inFlight.current.changed, ...changed };
+      setSettings((current) => current && { ...current, ...changed });
+    });
+    void update();
+    return () => {
+      unsubscribe();
+      inFlight.current = undefined;
+    };
+  }, [update]);
+
+  const pets = settings?.pets ?? [];
+  const selected = pets.find(({ key }) => key === settings?.selectedKey);
+  const locked = busy || Boolean(error);
+  return (
+    <section className="settings-center-section">
+      <h3>桌面宠物</h3>
+      {settings && (
+        <>
+          {selected && (
+            <PetPreview
+              key={selected.key + ":" + previewRevision}
+              petKey={selected.key}
+              name={selected.name}
+            />
+          )}
+          <PetScaleRow
+            key={selected?.key}
+            scale={settings.scale ?? 100}
+            disabled={Boolean(error) || !selected}
+            busy={busy}
+            save={async (scale) => {
+              if (!inFlight.current && selected)
+                await update({ selectedKey: selected.key, enabled: settings.enabled, scale });
+            }}
+          />
+          <SettingsSwitchRow
+            title="显示宠物"
+            description="拖动宠物可移动位置。点击下方徽标查看会话动态，点击卡片可返回会话。"
+            checked={Boolean(selected && settings.enabled)}
+            disabled={locked || !selected}
+            onChange={(enabled) => {
+              if (!inFlight.current && selected)
+                void update({ selectedKey: selected.key, enabled });
+            }}
+          />
+        </>
+      )}
+      {!settings && busy && (
+        <>
+          <LoadingSkeleton scene="pet-preview" label="正在读取宠物预览" />
+          <LoadingSkeleton scene="settings-pair" label="正在读取宠物设置" />
+        </>
+      )}
+      {error && (
+        <p className="settings-center-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="settings-heading-actions">
+        <h3 id={group}>已安装宠物</h3>
+        {settings && busy && <LoadingSkeleton scene="control" label="正在同步宠物设置" />}
+        <SettingsIconButton
+          aria-disabled={busy}
+          onClick={() => {
+            if (!inFlight.current) void update("refresh");
+          }}
+          label="刷新宠物列表"
+          icon="refresh"
+        />
+      </div>
+      {!settings && busy && <LoadingSkeleton scene="pet-library" label="正在读取宠物列表" />}
+      {pets.length > 0 && settings && (
+        <div className="settings-pet-library" role="radiogroup" aria-labelledby={group}>
+          {pets.map((pet) => (
+            <label key={pet.key}>
+              <input
+                type="radio"
+                name={group}
+                value={pet.key}
+                checked={pet.key === selected?.key}
+                disabled={locked}
+                onChange={() => {
+                  if (!inFlight.current)
+                    void update({ selectedKey: pet.key, enabled: settings.enabled });
+                }}
+              />
+              <span>
+                <strong>{pet.name}</strong>
+                {pet.description && <small>{pet.description}</small>}
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+      {settings && pets.length === 0 && <p role="status">未找到已安装宠物。</p>}
+      <div className="settings-center-form-row">
+        <span>
+          <strong>自定义宠物</strong>
+          <span id="pet-import-formats">
+            选择 pet.json 或 PNG、WebP 动画图集。支持 1536 × 1872 和 1536 × 2288 像素，最大 20 MiB。
+          </span>
+        </span>
+        <button
+          type="button"
+          className="settings-center-action"
+          aria-describedby="pet-import-formats"
+          disabled={busy}
+          onClick={() => {
+            if (!inFlight.current) void update("import");
+          }}
+        >
+          导入宠物
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function PetScaleRow({
+  scale,
+  disabled,
+  busy,
+  save,
+}: {
+  scale: PetScale;
+  disabled: boolean;
+  busy: boolean;
+  save: (scale: PetScale) => Promise<void>;
+}) {
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState<PetScale>();
+  const value = draft ?? scale;
+  // The native change event fires when a pointer drag commits or a keyboard step finishes.
+  const commit = useEffectEvent(async (index: number) => {
+    const next = petScales[index];
+    if (disabled || busy || next === undefined || next === scale) {
+      setDraft(undefined);
+      return;
+    }
+    setDraft(next);
+    await save(next);
+    setDraft(undefined);
+  });
+  useEffect(() => {
+    const range = input.current;
+    if (!range) return;
+    const change = () => void commit(range.valueAsNumber);
+    range.addEventListener("change", change);
+    return () => range.removeEventListener("change", change);
+  }, []);
+  return (
+    <div className="settings-center-form-row">
+      <label htmlFor={id} className="settings-pet-scale-label">
+        <strong>宠物大小</strong>
+        <span id={id + "-description"}>调整桌面上宠物的显示比例。</span>
+      </label>
+      <span className="settings-pet-scale">
+        <input
+          ref={input}
+          id={id}
+          type="range"
+          min={0}
+          max={petScales.length - 1}
+          value={petScales.indexOf(value)}
+          aria-valuetext={value + "%"}
+          aria-label="宠物大小"
+          aria-describedby={id + "-description"}
+          aria-disabled={busy || undefined}
+          disabled={disabled}
+          onInput={(event) => {
+            if (busy) {
+              event.currentTarget.valueAsNumber = petScales.indexOf(value);
+              return;
+            }
+            setDraft(petScales[event.currentTarget.valueAsNumber]);
+          }}
+        />
+        <span aria-hidden="true">{value}%</span>
+      </span>
+    </div>
+  );
+}
+
+function PetPreview({ petKey, name }: { petKey: string; name: string }) {
+  const [sprite, setSprite] = useState<string>();
+  useEffect(() => {
+    let current = true;
+    void getDesktopPetPreview(petKey).then(
+      (url) => {
+        if (current) setSprite(url);
+      },
+      () => {
+        if (current) setSprite("");
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [petKey]);
+  return (
+    <figure className="settings-pet-preview">
+      {sprite ? (
+        <span aria-hidden="true">
+          <img src={sprite} alt="" />
+        </span>
+      ) : sprite === undefined ? (
+        <div className="settings-pet-preview-art">
+          <LoadingSkeleton scene="pet-preview" label="正在读取预览" />
+        </div>
+      ) : (
+        <small role="status">预览暂不可用</small>
+      )}
+      <figcaption>{name}</figcaption>
+    </figure>
+  );
+}

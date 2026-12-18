@@ -1,0 +1,979 @@
+.file-change .command-activity-detail {
+  overflow-wrap: anywhere;
+}
+.file-change-entry + .file-change-entry {
+  margin-top: 0.75rem;
+}
+.file-move-chevron {
+  vertical-align: -2px;
+  color: var(--text-muted);
+}
+.file-change-entry pre {
+  margin: 0.35rem 0 0;
+  padding: 0.5rem;
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: var(--surface-page);
+}
+.file-change-entry [data-diff-line="add"] {
+  color: var(--text-diff-add);
+  background: var(--surface-diff-add);
+}
+.file-change-entry [data-diff-line="delete"] {
+  color: var(--text-diff-remove);
+  background: var(--surface-diff-remove);
+}
+.file-change-entry [data-diff-line="hunk"] {
+  color: var(--text-muted);
+  background: var(--surface-diff-hunk);
+  font-weight: 600;
+}
+.file-change-entry pre[data-operation="add"] {
+  border-inline-start: 3px solid var(--text-diff-add);
+}
+.file-change-entry pre[data-operation="delete"] {
+  border-inline-start: 3px solid var(--text-diff-remove);
+}
+.file-change-entry pre,
+.file-change-entry code {
+  font-family: var(--font-mono);
+}
+
+.file-approval {
+  --approval-surface: light-dark(#f5f5f4, #303030);
+  --approval-inset: light-dark(#eaeaea, #282828);
+  --approval-button: light-dark(#464646, #d8d8d8);
+  --approval-button-ink: light-dark(#fafafa, #252525);
+  --approval-secondary-text: light-dark(#606060, #b9b9b9);
+  display: grid;
+  gap: 9px;
+  min-inline-size: 0;
+  padding: 13px 16px;
+  border: 1px solid var(--border-composer);
+  border-radius: 20px;
+  background: var(--approval-surface);
+  color: var(--text-primary);
+  font: 400 14px/1.45 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+.approval-header {
+  display: grid;
+  gap: 5px;
+}
+.approval-kind,
+.approval-detail-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--approval-secondary-text);
+}
+.approval-kind svg {
+  width: 16px;
+  height: 16px;
+}
+.file-approval h4,
+.file-approval p {
+  margin: 0;
+}
+.file-approval h4 {
+  font: 600 15px/1.5 var(--font-ui);
+  max-block-size: 20cqh;
+  overflow: auto;
+}
+.file-approval button {
+  color: inherit;
+  font: inherit;
+  border: 0;
+  cursor: pointer;
+}
+.file-approval .approval-preview {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  min-width: 0;
+  border-radius: 9px;
+  background: var(--approval-inset);
+  text-align: start;
+}
+.approval-preview > code {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 400 13px/1.55 var(--font-mono);
+}
+.approval-command {
+  min-inline-size: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--approval-inset);
+}
+.approval-command pre {
+  margin: 0;
+  font: 400 13px/1.55 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-block-size: 3lh;
+  overflow: hidden;
+}
+.approval-command[data-expanded="true"] pre {
+  max-block-size: min(25dvh, 16rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.approval-command button {
+  display: block;
+  margin: 4px 0 0 auto;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 12px;
+}
+.approval-reason {
+  color: var(--approval-secondary-text);
+  font-size: 12px;
+}
+.approval-reason summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.approval-reason p {
+  max-block-size: min(15dvh, 7rem);
+  overflow: auto;
+  padding-top: 4px;
+}
+.approval-command pre:focus-visible,
+.approval-reason summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.approval-detail-label,
+.approval-file-count,
+.approval-line-count {
+  flex: none;
+}
+.approval-detail-label {
+  gap: 2px;
+}
+.approval-file-count,
+.approval-line-count {
+  font-size: 12px;
+}
+.approval-line-count {
+  font-variant-numeric: tabular-nums;
+}
+.approval-line-count > :first-child {
+  color: var(--text-diff-add);
+}
+.approval-line-count > :last-child {
+  color: var(--text-diff-remove);
+}
+.file-approval-actions {
+  font: 500 13px/1.4 var(--font-ui);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.file-approval-actions > button,
+.approval-split > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 31px;
+  padding: 4px 12px;
+  border-radius: 20px;
+  white-space: nowrap;
+}
+.file-approval-actions > button {
+  border: 1px solid var(--border-strong);
+  background: transparent;
+}
+.file-approval kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 16px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  font: 11px/1 var(--font-ui);
+}
+.file-approval kbd svg {
+  width: 13px;
+  height: 13px;
+}
+.approval-split {
+  display: inline-grid;
+  grid-auto-flow: column;
+  border-radius: 20px;
+  background: var(--approval-button);
+  color: var(--approval-button-ink);
+}
+.approval-split[data-open] {
+  border-radius: 16px;
+  overflow: clip;
+}
+.approval-split > button {
+  background: inherit;
+}
+.approval-split > button:has(+ .approval-menu-trigger) {
+  border-radius: 20px 0 0 20px;
+}
+.approval-split > .approval-menu-trigger {
+  min-width: 30px;
+  padding-inline: 6px;
+  border-inline-start: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 0 20px 20px 0;
+}
+.approval-split[data-open] > .approval-accept {
+  border-end-start-radius: 0;
+}
+.approval-split[data-open] > .approval-menu-trigger {
+  border-end-end-radius: 0;
+}
+.approval-split[data-open] > .approval-menu-trigger svg {
+  transform: rotate(180deg);
+}
+.approval-details {
+  position: fixed;
+  inset: auto 1rem 5rem auto;
+  box-sizing: border-box;
+  margin: 0;
+  max-inline-size: calc(100vw - 2rem);
+  padding: 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--approval-surface);
+  color: var(--text-primary);
+  box-shadow: 0 8px 24px #0002;
+}
+.approval-menu {
+  --approval-caption-ink: light-dark(#dedede, #555555);
+  grid-area: 2 / 1 / 3 / 3;
+  contain: inline-size;
+  min-inline-size: 0;
+  max-block-size: min(30dvh, 12rem);
+  padding: 4px;
+  background: inherit;
+  overscroll-behavior: contain;
+  overflow: auto;
+}
+[data-shell-approval] .approval-split {
+  position: relative;
+  overflow: visible;
+  border-radius: 20px;
+}
+[data-shell-approval] .approval-split > .approval-accept {
+  border-end-start-radius: 20px;
+}
+[data-shell-approval] .approval-split > .approval-menu-trigger {
+  border-end-end-radius: 20px;
+}
+[data-shell-approval] .approval-menu {
+  position: absolute;
+  z-index: 2;
+  grid-area: auto;
+  contain: none;
+  inset-block-end: calc(100% + 6px);
+  inset-inline-end: 0;
+  inline-size: min(14rem, 60vw);
+  max-inline-size: calc(100vw - 2rem);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--approval-surface);
+  color: var(--text-primary);
+  box-shadow: 0 8px 24px #0002;
+  --approval-caption-ink: var(--approval-secondary-text);
+}
+[data-shell-approval] .approval-menu > button {
+  width: fit-content;
+  min-height: 31px;
+  padding: 4px 12px;
+  background: var(--approval-button);
+  color: var(--approval-button-ink);
+  border-radius: 20px;
+  font: inherit;
+}
+[data-shell-approval] .approval-rule-prefix {
+  margin: 5px 9px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+[data-shell-approval] .approval-menu-cwd bdi {
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+.approval-details {
+  width: min(35rem, 90vw);
+  padding: 12px;
+}
+@supports (position-area: block-start span-inline-start) {
+  .approval-details {
+    inset: auto;
+    margin-block: 6px;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+    position-area: block-start span-inline-end;
+    justify-self: start;
+    inline-size: min(35rem, anchor-size(width), 90vw);
+  }
+}
+.approval-details header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.approval-details header strong {
+  font-size: 13px;
+}
+.approval-details header button {
+  display: grid;
+  place-items: center;
+  background: transparent;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+.approval-detail-body {
+  max-height: min(35dvh, 18rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.approval-detail-body pre {
+  margin: 0;
+  padding: 8px;
+  background: var(--approval-inset);
+  border-radius: 6px;
+  font: 13px/1.55 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: none;
+  overflow: visible;
+}
+.approval-details small {
+  display: block;
+  padding-top: 6px;
+  color: var(--approval-secondary-text);
+  font-size: 12px;
+}
+.approval-menu button {
+  display: block;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: inherit;
+  text-align: start;
+}
+.approval-rule-prefix {
+  display: block;
+  margin-block-start: 2px;
+  color: var(--approval-caption-ink);
+  font: 400 12px/1.45 var(--font-mono);
+}
+.approval-menu-cwd {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin: 2px 5px 0;
+  padding: 6px 4px 3px;
+  border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  color: var(--approval-caption-ink);
+  font: 400 0.8125rem/1.5 var(--font-ui);
+}
+.approval-menu-cwd svg {
+  align-self: flex-start;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-top: 1px;
+}
+@media (hover: hover) {
+  .file-approval button:hover:enabled {
+    background-color: color-mix(in srgb, var(--approval-inset) 90%, var(--text-primary));
+  }
+}
+.file-approval button:active:enabled {
+  background-color: color-mix(in srgb, var(--approval-inset) 80%, var(--text-primary));
+}
+@media (hover: hover) {
+  .file-approval .approval-split > button:hover:enabled,
+  .file-approval .approval-menu > button:hover:enabled {
+    background-color: color-mix(in srgb, var(--approval-button) 92%, var(--approval-button-ink));
+  }
+}
+.file-approval .approval-split > button:active:enabled,
+.file-approval .approval-menu > button:active:enabled {
+  background-color: color-mix(in srgb, var(--approval-button) 84%, var(--approval-button-ink));
+}
+.file-approval button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.file-approval .approval-accept:focus-visible {
+  outline-color: currentColor;
+  outline-offset: -3px;
+}
+.file-approval button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+@media (forced-colors: active) {
+  .file-approval button {
+    border: 1px solid ButtonText;
+  }
+  .file-approval button:focus-visible,
+  .file-approval .approval-accept:focus-visible {
+    outline-color: Highlight;
+  }
+  .file-approval button:disabled {
+    color: GrayText;
+  }
+}
+
+/* Independent of the project rail: review only splits when the conversation has room. */
+.turn-workbench {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.turn-review {
+  flex: 0 0 clamp(280px, 35%, 440px);
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 14px;
+  border-inline-start: 1px solid var(--border-subtle);
+  background: var(--surface-topbar);
+}
+.turn-review-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.turn-review h2 {
+  font-size: 15px;
+}
+.turn-review[data-embedded] {
+  flex: 1;
+  border: 0;
+  background: var(--surface-page);
+}
+.turn-review-list {
+  overflow: auto;
+  min-block-size: 0;
+  overflow-wrap: anywhere;
+}
+.turn-review-trigger,
+.turn-review-heading > button {
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 5px 9px;
+  color: var(--text-primary);
+  background: var(--surface-row);
+  font: inherit;
+  cursor: pointer;
+}
+.turn-review-trigger {
+  font-size: 13px;
+}
+@media (hover: hover) {
+  .turn-review-trigger:hover:enabled,
+  .turn-review-heading > button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    background: var(--surface-hover);
+  }
+}
+.turn-change-summary {
+  margin-block: 0.75rem 0.25rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.875rem;
+  background: var(--surface-row);
+  overflow: clip;
+  min-inline-size: 0;
+  font-size: 0.875rem;
+}
+.turn-change-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.875rem;
+}
+.turn-change-heading strong {
+  display: block;
+  font-size: 0.9375rem;
+}
+.turn-change-heading > button {
+  white-space: nowrap;
+}
+.turn-change-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border-radius: 0.625rem;
+  background: var(--surface-page);
+  color: var(--text-muted);
+}
+.turn-change-counts {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.turn-change-counts > :first-child {
+  color: var(--text-diff-add);
+}
+.turn-change-counts > :last-child {
+  color: var(--text-diff-remove);
+}
+.turn-change-summary ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--surface-page);
+}
+.turn-change-summary > ul {
+  border-block-start: 1px solid var(--border-subtle);
+}
+.turn-change-file {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 0.5rem;
+  inline-size: 100%;
+  padding: 0.6875rem 0.875rem;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+}
+.turn-change-file bdi {
+  min-inline-size: 0;
+  display: flex;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.turn-change-file bdi > span {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.turn-change-file bdi > strong {
+  font-weight: inherit;
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.turn-change-preview {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.75rem;
+  color: var(--text-primary);
+  background: var(--surface-page);
+  box-shadow: 0 6px 24px #0003;
+}
+.turn-change-preview > header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.9rem;
+  font-size: 0.875rem;
+  background: var(--surface-row);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.turn-change-preview > header bdi {
+  overflow-wrap: anywhere;
+}
+.turn-change-preview :is(.review-code, .review-raw) {
+  max-height: none;
+}
+.turn-change-summary details > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6875rem 0.875rem;
+  list-style: none;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.turn-change-summary details > summary::after {
+  content: "";
+  inline-size: 0.375rem;
+  block-size: 0.375rem;
+  border-inline-end: 1.5px solid;
+  border-block-end: 1.5px solid;
+  rotate: 45deg;
+}
+.turn-change-summary details[open] > summary::after {
+  rotate: 225deg;
+}
+@supports selector(details::details-content) {
+  .turn-change-summary details[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  .turn-change-summary details[open] > summary {
+    order: 1;
+  }
+}
+.turn-change-file:enabled {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .turn-change-summary :is(button:enabled, summary):hover {
+    background: var(--surface-hover);
+  }
+}
+.turn-change-summary :is(button:enabled, summary):active {
+  background: var(--surface-active);
+}
+.turn-change-summary :is(button, summary):focus-visible,
+.turn-review :is(h2, .review-file-heading):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.turn-change-summary button:disabled {
+  color: var(--text-muted);
+}
+@media (forced-colors: active) {
+  .turn-change-summary :is(button, summary):focus-visible,
+  .turn-review :is(h2, .review-file-heading):focus-visible {
+    outline-color: Highlight;
+  }
+  .turn-change-summary button:disabled {
+    color: GrayText;
+  }
+}
+@container (max-width: 680px) {
+  .turn-workbench[data-review-open="true"] > .chat {
+    display: none;
+  }
+  .turn-review {
+    flex: 1;
+    border: 0;
+  }
+}
+
+.written-text-snapshot {
+  margin-block-start: 0.35rem;
+}
+.written-text-snapshot > summary {
+  color: var(--text-primary);
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .written-text-snapshot > summary:hover {
+    text-decoration: underline;
+  }
+}
+.written-text-snapshot > summary:active {
+  text-decoration: underline double;
+}
+.written-text-snapshot > summary:focus-visible,
+.written-text-snapshot > pre:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .written-text-snapshot > summary:focus-visible,
+  .written-text-snapshot > pre:focus-visible {
+    outline-color: Highlight;
+  }
+}
+.review-file-bar {
+  display: flex;
+  align-items: center;
+  border-block-end: 1px solid var(--border-subtle);
+}
+.review-open-file {
+  flex: none;
+  border: 0;
+  border-radius: 4px;
+  padding: 4px;
+  margin-inline-end: 6px;
+  display: grid;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .review-open-file:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    background: var(--surface-hover);
+  }
+}
+.review-open-file:active {
+  background: var(--surface-active);
+}
+.review-open-file:focus-visible {
+  outline: 2px solid currentColor;
+}
+.review-file-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 5px 9px;
+  border: 0;
+
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .review-file-heading:hover {
+    background: var(--surface-hover);
+  }
+}
+.review-file-heading:active {
+  background: var(--surface-active);
+}
+.review-file-heading:focus-visible,
+.review-code:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.review-file-ext {
+  flex: none;
+  font: 600 10px var(--font-mono);
+  padding: 2px;
+  border-radius: 4px;
+  color: light-dark(#126387, #83c5eb);
+  background: light-dark(#e4f3fa, #24343e);
+}
+.review-file-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+.review-file-path span,
+.review-file-heading small {
+  color: var(--text-muted);
+}
+.review-chevron {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-inline-end: 1px solid;
+  border-block-end: 1px solid;
+  rotate: -45deg;
+  margin-inline-end: auto;
+}
+.review-file-heading[aria-expanded="true"] .review-chevron {
+  rotate: 45deg;
+}
+.review-code,
+.review-raw {
+  overflow: auto;
+  max-height: min(58vh, 36rem);
+  font: 12px/1.65 var(--font-mono);
+  margin: 0;
+}
+.review-code > div {
+  width: max-content;
+  min-width: 100%;
+}
+.review-code-line {
+  display: flex;
+  white-space: pre;
+  border-inline-start: 3px solid transparent;
+}
+.review-line-number {
+  flex: none;
+  text-align: end;
+  min-width: 4ch;
+  padding-inline: 4px 9px;
+  color: var(--text-muted);
+  border-inline-end: 1px solid var(--border-subtle);
+  user-select: none;
+}
+.review-code-line code {
+  padding-inline: 8px;
+  font: inherit;
+}
+.review-code-line[data-kind="add"],
+.review-raw[data-kind="add"] {
+  background: var(--surface-diff-add);
+  border-color: var(--text-diff-add);
+}
+.review-code-line[data-kind="delete"],
+.review-raw[data-kind="delete"] {
+  background: var(--surface-diff-remove);
+  border-color: var(--text-diff-remove);
+}
+.review-code-line[data-kind="delete"] .review-line-number::before {
+  content: "−";
+}
+.review-code-line[data-kind="add"] .review-line-number::before {
+  content: "+";
+}
+.review-code [data-token="keyword"] {
+  color: light-dark(#862f52, #ff9e9b);
+}
+.review-code [data-token="string"] {
+  color: light-dark(#236328, #99d897);
+}
+.review-code [data-token="comment"] {
+  color: var(--text-muted);
+}
+@media (forced-colors: active) {
+  .review-file-heading:focus-visible,
+  .review-code:focus-visible {
+    outline-color: Highlight;
+  }
+}
+.window-approval {
+  width: min(560px, calc(100vw - 32px));
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  overscroll-behavior: contain;
+}
+.window-approval::backdrop {
+  background: rgb(0 0 0 / 30%);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.computer-approval {
+  max-height: min(46vh, 420px);
+  overflow: auto;
+}
+.computer-approval-context,
+.computer-approval-scopes {
+  margin: 0 0 8px;
+}
+.computer-approval p {
+  margin: 3px 0;
+  overflow-wrap: anywhere;
+}
+.computer-approval pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.computer-approval summary:focus-visible,
+.computer-approval button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.computer-approval .file-approval-actions {
+  flex-wrap: wrap;
+}
+@media (forced-colors: active) {
+  .computer-approval summary:focus-visible,
+  .computer-approval button:focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+.computer-approval-receipts {
+  margin: 6px 0;
+  font-size: 0.86em;
+  color: var(--text-muted);
+}
+.computer-approval-receipts > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  list-style: none;
+  cursor: pointer;
+  font-weight: 400;
+}
+.computer-approval-receipts > summary::-webkit-details-marker {
+  display: none;
+}
+.computer-approval-receipts > summary::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 1px 1px 0 0;
+  transform: rotate(45deg);
+}
+.computer-approval-receipts[open] > summary::after {
+  transform: rotate(135deg);
+}
+.computer-approval-receipts > summary:hover {
+  color: var(--text-primary);
+}
+.computer-approval-receipts > summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .computer-approval-receipts > summary:focus-visible {
+    outline-color: Highlight;
+  }
+}
+.computer-approval-receipts p {
+  margin: 3px 0;
+  overflow-wrap: anywhere;
+}
+
+.computer-approval-context {
+  color: var(--text-muted);
+}
+.computer-approval-context .computer-approval-emphasis {
+  color: var(--text-primary);
+}
+.computer-approval .file-approval-actions > .approval-accept {
+  background: var(--approval-button);
+  color: var(--approval-button-ink);
+}
+.computer-approval .file-approval-actions > button:not(:disabled):hover {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.computer-approval .file-approval-actions > .approval-accept:not(:disabled):hover {
+  background: color-mix(in srgb, var(--approval-button) 90%, var(--approval-button-ink));
+}
+.computer-approval .file-approval-actions > button:not(:disabled):active {
+  transform: translateY(1px);
+}
+.computer-approval .file-approval-actions > button:disabled {
+  opacity: 0.6;
+}
+@media (forced-colors: active) {
+  .computer-approval .file-approval-actions > button:disabled {
+    color: GrayText;
+    opacity: 1;
+  }
+  .computer-approval .file-approval-actions > .approval-accept:not(:disabled) {
+    border: 2px solid ButtonText;
+  }
+}

@@ -1,0 +1,183 @@
+:root {
+  color-scheme: light dark;
+  font:
+    16px/1.55 system-ui,
+    sans-serif;
+  --line: light-dark(#d9dbe0, #383940);
+  --soft: light-dark(#51555f, #b4b6be);
+  --surface: light-dark(#fff, #232428);
+  --fill: light-dark(#ebecef, #333439);
+  --ink: light-dark(#1b1c20, #f0f0f2);
+  --focus: light-dark(#304c9a, #a9baff);
+  background: light-dark(#f5f6f8, #17181b);
+  color: var(--ink);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 38rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 5vw, 2rem);
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 1rem;
+}
+header span {
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 2rem;
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+h1 {
+  margin: 2rem 0 0.35rem;
+  font-size: clamp(1.65rem, 5vw, 2.2rem);
+  line-height: 1.2;
+}
+h2 {
+  margin: 0.15rem 0 0.75rem;
+  font-size: 1.35rem;
+  line-height: 1.3;
+}
+#connection,
+#device,
+.hint,
+dt {
+  color: var(--soft);
+}
+#connection {
+  min-block-size: 1.55em;
+  margin: 0.65rem 0 1.25rem;
+}
+article,
+form {
+  margin-block: 1.25rem;
+  padding: clamp(1rem, 4vw, 1.5rem);
+  border: 1px solid var(--line);
+  border-radius: 1.1rem;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+form label {
+  display: block;
+  margin-block-end: 0.5rem;
+  font-weight: 600;
+}
+.credential-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.65rem;
+}
+.hint {
+  margin: 0.85rem 0 0;
+  font-size: 0.875rem;
+}
+input,
+button {
+  font: inherit;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+}
+input {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  background: var(--surface);
+  color: var(--ink);
+}
+button {
+  padding: 0.4rem 1rem;
+  cursor: pointer;
+  background: var(--fill);
+  color: var(--ink);
+}
+form button {
+  background: var(--ink);
+  color: var(--surface);
+}
+@media (hover: hover) {
+  button:enabled:hover {
+    box-shadow: 0 0 0 1px var(--ink);
+  }
+}
+button:enabled:active {
+  transform: translateY(1px);
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+#device,
+#state {
+  margin: 0;
+}
+#device {
+  font-size: 0.875rem;
+}
+#state {
+  font-weight: 600;
+}
+.actions {
+  text-align: end;
+}
+dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem 1.25rem;
+  margin: 1rem 0 0;
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+}
+dt {
+  font-size: 0.85rem;
+}
+dd {
+  margin: 0.2rem 0 0;
+}
+@media (max-width: 24rem) {
+  dl {
+    grid-template-columns: 1fr;
+  }
+}
+article[aria-busy="true"] :is(p, h2, dt, dd) {
+  min-block-size: 1.5rem;
+}
+article[aria-busy="true"] :is(p, h2, dt, dd)::before {
+  content: "";
+  display: inline-block;
+  width: min(6rem, 100%);
+  height: 0.55rem;
+  border-radius: 0.3rem;
+  background: var(--fill);
+}
+article[aria-busy="true"] h2::before {
+  width: min(14rem, 70%);
+  height: 0.8rem;
+}
+article[aria-busy="true"] dt {
+  color: transparent;
+}
+@media (forced-colors: active) {
+  :focus-visible {
+    outline-color: Highlight;
+  }
+  form button {
+    border-color: ButtonText;
+  }
+  article[aria-busy="true"] dt {
+    visibility: hidden;
+  }
+  article[aria-busy="true"] :is(p, h2, dd)::before {
+    border: 1px solid GrayText;
+  }
+}

@@ -1,0 +1,360 @@
+.project-tools {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+  container: tools / inline-size;
+  background: var(--surface-sidebar);
+  color: var(--text-primary);
+}
+.project-tools[hidden],
+.project-tools [hidden] {
+  display: none;
+}
+.project-tools .tools-heading {
+  box-sizing: border-box;
+  block-size: var(--pane-topbar-height);
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  padding-inline: 6px;
+  border-block-end: 1px solid var(--border-subtle);
+}
+.project-tools .tools-heading-space {
+  flex: 1 0 0;
+}
+.project-tools :is(.tools-heading, .tools-launcher-body) button {
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.project-tools .tools-heading button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  flex: none;
+  border-radius: 6px;
+  background: transparent;
+  padding: 4px;
+  min-inline-size: 28px;
+  min-block-size: 28px;
+}
+/* Codex Windows 26.1120.6357.0, 808476.483c932b93.js (Jfd4 -> faua):
+   selected/presented and hovered tabs use a rounded neutral surface, not an underline. */
+.project-tools .tools-tab-list {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+}
+.project-tools .tools-tab-list:has(> :only-child) {
+  flex-basis: 14rem;
+}
+.project-tools .tools-tab-item {
+  display: flex;
+  align-items: center;
+  flex: 1 1 10rem;
+  min-inline-size: max-content;
+  border-radius: 7px;
+  padding-inline-end: 3px;
+}
+.project-tools .tools-heading [role="tab"] {
+  flex: 1;
+  justify-content: flex-start;
+  gap: 5px;
+  white-space: nowrap;
+  padding-inline: 7px;
+  min-block-size: 32px;
+  font-size: 13px;
+}
+.project-tools .tools-tab-item:has(:is([data-tool="terminal"], [data-tool="file"])) {
+  min-inline-size: 7rem;
+  max-inline-size: 20rem;
+}
+.project-tools .tools-heading :is([data-tool="terminal"], [data-tool="file"]) {
+  min-inline-size: 0;
+  overflow: hidden;
+}
+.project-tools .tools-heading :is([data-tool="terminal"], [data-tool="file"]) svg {
+  flex: none;
+}
+.project-tools .tools-heading [data-tool="terminal"] bdi,
+.project-tools .tools-heading [data-tool="file"] span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.project-tools .tools-tab-item:has([aria-selected="true"]) {
+  background: var(--rail-hover);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+.project-tools .tools-heading .tools-tab-close {
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  color: var(--text-muted);
+}
+@media (hover: hover) and (pointer: fine) {
+  .project-tools .tools-tab-item:hover,
+  .project-tools .tools-heading > button:hover:where(:not(:disabled, [aria-disabled="true"])),
+  .project-tools .tools-start nav button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    background: var(--rail-hover);
+  }
+  .project-tools .tools-heading .tools-tab-close:hover {
+    background: var(--rail-selected);
+    color: var(--text-primary);
+  }
+  .project-tools
+    .tools-tab-item:not(:hover, :focus-within, :has([aria-selected="true"]))
+    .tools-tab-close {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+.project-tools .tools-tab-item:has([role="tab"]:active),
+.project-tools .tools-heading button:not([role="tab"]):active,
+.project-tools .tools-start :is(.tools-cards, nav) button:active {
+  background: var(--rail-selected);
+}
+.project-tools :is(.tools-heading, .tools-launcher-body) button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  .project-tools .tools-tab-item:has([aria-selected="true"]) {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+  .project-tools :is(.tools-heading, .tools-launcher-body) button:focus-visible {
+    outline: 2px dashed Highlight;
+    outline-offset: -3px;
+  }
+  @media (hover: hover) {
+    .project-tools
+      .tools-heading
+      button:hover:where(:not(:disabled, [aria-disabled="true"])):not(:focus-visible) {
+      outline: 1px dotted Highlight;
+      outline-offset: -3px;
+    }
+  }
+  .project-tools .tools-heading button:active:not(:focus-visible) {
+    outline: 1px dotted Highlight;
+    outline-offset: -3px;
+  }
+}
+.project-tools .tools-tab-close svg {
+  width: 13px;
+  height: 13px;
+}
+.project-tools .tools-start,
+.project-tools .project-tool-body {
+  flex: 1;
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.project-tools .project-tool-body:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+.project-tools [data-tool-panel="terminal"] {
+  overflow: hidden;
+  background: var(--surface-page);
+}
+.project-tools .project-tool-body > :is(.sidechat, .git-worktree-panel) {
+  flex: 1;
+  min-height: 0;
+}
+.project-tools .project-tool-body header > h2 {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.project-tools .project-tool-body header {
+  justify-content: flex-end;
+}
+@container project-surfaces (max-width: 680px) {
+  .project-tools .tools-heading .tools-expand {
+    display: none;
+  }
+}
+.project-tools .tools-start {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(16px, 6.7cqi, 56px);
+  background: var(--surface-page);
+}
+.project-tools .tools-launcher-body {
+  inline-size: 100%;
+  max-inline-size: 44rem;
+  margin: auto;
+  padding-block-end: min(15vh, 136px);
+}
+.project-tools .tools-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 44px;
+  padding-inline: 14px 8px;
+  color: var(--text-muted);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--rail-selected), var(--text-primary) 4%);
+}
+.project-tools .tools-search label {
+  display: flex;
+}
+.project-tools .tools-search button {
+  display: grid;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 50%;
+  background: transparent;
+}
+.project-tools .tools-search:focus-within {
+  background: color-mix(in srgb, var(--rail-selected), var(--text-primary) 10%);
+}
+.project-tools .tools-search input {
+  min-width: 0;
+  width: 100%;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  min-block-size: 36px;
+  font-size: 14px;
+  border: 0;
+  outline: 0;
+}
+.project-tools .tools-search input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+.project-tools .tools-start h3 {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin: clamp(20px, 5cqi, 38px) 0 14px;
+}
+.project-tools .tools-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.project-tools .tools-cards button {
+  display: flex;
+  gap: 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-block-size: 72px;
+  padding: clamp(9px, 2.7cqi, 24px);
+  border-radius: clamp(10px, 1.8cqi, 18px);
+  background: var(--rail-hover);
+  font-size: 13px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+@media (hover: hover) {
+  .project-tools :is(.tools-cards, .tools-search) button:hover:where(:not(:disabled)) {
+    background: var(--rail-selected);
+  }
+}
+.project-tools :is(.tools-cards, .tools-search) button:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+.project-tools .tools-cards button:active:not(:disabled) {
+  background: var(--rail-selected);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+.project-tools .tools-start :is(ul, li) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.project-tools .tools-start nav button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: start;
+  background: none;
+  border-radius: 7px;
+  padding: 9px 12px;
+  font-size: 13px;
+}
+.project-tools .tools-start nav button > span {
+  display: grid;
+  gap: 3px;
+  min-inline-size: 0;
+}
+.project-tools .tools-start nav button > svg {
+  flex: none;
+}
+.project-tools .tools-start nav small {
+  color: var(--text-muted);
+}
+.project-tools .tools-search-status {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.project-tools .tools-start nav bdi {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container tools (min-width: 430px) {
+  .project-tools .tools-cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container tools (max-width: 185px) {
+  .project-tools .tools-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (forced-colors: active) {
+  .project-tools :is(.tools-search, .tools-cards button) {
+    border: 1px solid ButtonText;
+  }
+  .project-tools .tools-search:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+  .project-tools .tools-cards button:disabled {
+    border-color: GrayText;
+    color: GrayText;
+  }
+  .project-tools :is(.tools-start nav, .tools-cards) button:active,
+  .project-tools :is(.tools-start nav, .tools-cards) button:hover:not(:disabled, :focus-visible) {
+    outline: 1px dotted Highlight;
+    outline-offset: -3px;
+  }
+}
+.project-tools {
+  position: relative;
+}
+.project-tool-body {
+  background: var(--surface-page);
+}
+/* Keep the file layout tree across tab switches; inert and hidden still gate interaction. */
+.project-tools
+  > .project-tool-body:is([data-tool-panel="files"], [data-tool-panel="file"])[hidden] {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  inset: var(--pane-topbar-height, 0px) 0 0;
+  content-visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}

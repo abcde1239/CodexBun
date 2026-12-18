@@ -1,0 +1,152 @@
+.turn-nav {
+  position: absolute;
+  grid-area: 1 / 1;
+  inset-inline-start: clamp(3px, 1cqi, 12px);
+  align-self: center;
+  z-index: 2;
+  width: 18px;
+  color: var(--text-primary);
+}
+.turn-nav[data-open] {
+  width: 38px;
+}
+.turn-nav-marks {
+  position: relative;
+  box-sizing: border-box;
+  padding-inline-start: 5px;
+  max-block-size: min(50cqh, 18rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  .turn-nav-marks {
+    scrollbar-width: none;
+  }
+}
+@media (forced-colors: active), (prefers-contrast: more) {
+  .turn-nav {
+    width: 38px;
+  }
+  .turn-nav[data-open] {
+    width: 58px;
+  }
+}
+.turn-nav-marks > button {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 10px;
+  padding: 0 4px 0 0;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.turn-nav-marks > button::before {
+  content: "";
+  width: var(--turn-mark-width, 6px);
+  height: 2px;
+  background: currentColor;
+  opacity: 0.23;
+}
+.turn-nav-marks > [aria-current]::before {
+  opacity: 0.58;
+}
+.turn-nav-marks > [data-preview]::before {
+  opacity: 1;
+}
+.turn-nav-marks > button:active::before {
+  height: 3px;
+}
+.turn-nav button:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -1px;
+}
+.turn-nav-preview {
+  position: absolute;
+  inset-inline-start: 100%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+  box-sizing: border-box;
+  width: min(20rem, calc(100cqi - 3.5rem));
+  padding: 0.55rem 0.65rem;
+  background: color-mix(in srgb, var(--surface-page) 12%, var(--rail-selected));
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 6px 16px rgb(0 0 0 / 12%);
+  border-radius: 0.8rem;
+}
+.turn-nav-preview button {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.turn-nav-summary {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+  font: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+.turn-nav-summary strong,
+.turn-nav-summary span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.turn-nav-summary span {
+  -webkit-line-clamp: 3;
+  color: var(--text-muted);
+}
+.turn-nav-summary span:not(:empty) {
+  margin-block-start: 0.2rem;
+}
+.turn-nav-preview .turn-nav-bookmark {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  min-height: 20px;
+  color: var(--text-muted);
+  border-radius: 4px;
+}
+.turn-nav-bookmark svg {
+  width: 15px;
+  height: 15px;
+}
+@media (hover: hover) {
+  .turn-nav-preview .turn-nav-bookmark:hover {
+    color: var(--text-primary);
+  }
+}
+.turn-nav-preview .turn-nav-bookmark:is(:focus-visible, [aria-pressed="true"]) {
+  color: var(--text-primary);
+}
+:where(:root[data-motion="on"]) {
+  .turn-nav-marks > button::before {
+    transition: width 100ms ease-out;
+  }
+}
+@media (forced-colors: active) {
+  .turn-nav-marks > button::before {
+    background: GrayText;
+    forced-color-adjust: none;
+    opacity: 1;
+  }
+  .turn-nav-marks > :is([aria-current], [data-preview])::before {
+    background: Highlight;
+  }
+  .turn-nav-preview {
+    background: Canvas;
+    border-color: CanvasText;
+  }
+}

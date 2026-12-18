@@ -1,0 +1,331 @@
+.sidebar .sidebar-thread-more {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 6px;
+  color: var(--text-muted);
+}
+
+/* A disabled navigation button must not swallow the row's context-menu gesture. */
+.sidebar-thread-menu-row:has(> .sidebar-item-link:disabled) {
+  cursor: default;
+}
+.sidebar-thread-menu-row > .sidebar-item-link:disabled {
+  pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .sidebar-thread-menu-row:not(:hover, :focus-within, [data-menu-open]) > .sidebar-thread-more {
+    position: absolute;
+    inset-inline-end: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .sidebar .sidebar-thread-menu-row[data-menu-open] > .sidebar-pin {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (hover: hover) {
+  .sidebar .sidebar-thread-more:hover {
+    background: var(--rail-hover);
+    color: var(--text-selected);
+  }
+}
+
+.sidebar .sidebar-thread-more:focus-visible {
+  background: var(--rail-hover);
+  color: var(--text-selected);
+}
+.sidebar .sidebar-thread-more:is(:active, [aria-expanded="true"]) {
+  background: var(--rail-selected);
+  color: var(--text-selected);
+}
+
+.sidebar-thread-menu {
+  --thread-menu-surface: #ffffff;
+  --thread-menu-hover: #f1f1f1;
+  --thread-menu-pressed: #e7e7e7;
+  --thread-menu-shadow: 0 6px 20px rgb(0 0 0 / 16%);
+
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  inline-size: min(12rem, calc(100vw - 16px));
+  max-block-size: calc(100vh - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--border-strong, ButtonBorder);
+  border-radius: 12px;
+  background: var(--thread-menu-surface);
+  color: var(--text-primary, CanvasText);
+  box-shadow: var(--thread-menu-shadow);
+  font: 13px/1.4 var(--font-ui, system-ui);
+}
+:root[data-theme="dark"] .sidebar-thread-menu {
+  --thread-menu-surface: #2b2b2b;
+  --thread-menu-hover: #383838;
+  --thread-menu-pressed: #444444;
+  --thread-menu-shadow: 0 8px 24px rgb(0 0 0 / 36%);
+}
+.sidebar-thread-menu > button {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.sidebar-thread-menu > button > svg {
+  margin-block-start: 1px;
+}
+.sidebar-thread-menu > button:focus {
+  outline: none;
+}
+.pet-settings-menu > button:focus-visible {
+  outline: 2px solid var(--focus-ring, Highlight);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .sidebar-thread-menu > button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    background: var(--thread-menu-hover);
+  }
+}
+.sidebar-thread-menu > button[aria-expanded="true"],
+.sidebar-thread-menu[data-keyboard-focus] > button:focus {
+  background: var(--thread-menu-hover);
+}
+.sidebar-thread-menu[data-keyboard-focus] > button:focus {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sidebar-thread-menu > button:not([aria-disabled]):active {
+  background: var(--thread-menu-pressed);
+}
+.sidebar-thread-menu > button[aria-disabled],
+.sidebar-thread-menu-reason {
+  color: var(--text-muted, GrayText);
+}
+.sidebar-thread-menu > button[aria-disabled] {
+  cursor: default;
+}
+.sidebar-thread-menu-reason {
+  display: block;
+  font-size: 12px;
+}
+.sidebar-thread-menu > [role="separator"] {
+  margin: 4px;
+  border-block-start: 1px solid var(--border-strong, ButtonBorder);
+}
+
+/* Keep the live region mounted without reserving room until it has feedback. */
+.sidebar-thread-action-feedback:empty {
+  position: absolute;
+  inline-size: 0;
+  block-size: 0;
+  overflow: hidden;
+}
+.sidebar-thread-menu-row:has(> .sidebar-thread-action-feedback:not(:empty)) {
+  flex-wrap: wrap;
+}
+.sidebar-thread-action-feedback:not(:empty) {
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  padding: 0 8px 4px;
+  color: var(--text-muted, GrayText);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.sidebar-thread-action-feedback code {
+  display: block;
+  user-select: text;
+}
+
+.thread-title-editor input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  margin-block-start: 16px;
+  min-block-size: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--input-surface);
+  color: var(--text-primary);
+  font: inherit;
+  outline: none;
+}
+.thread-title-editor input:focus {
+  border-color: light-dark(#0073c6, #2997de);
+}
+.thread-title-editor [role="alert"] {
+  display: block;
+  color: var(--text-error);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.sidebar-thread-dialog {
+  box-sizing: border-box;
+  inline-size: min(25rem, calc(100% - 24px));
+  max-block-size: calc(100% - 24px);
+  margin: auto;
+  padding: 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  background: var(--input-surface);
+  color: var(--text-primary);
+  box-shadow: 0 12px 44px rgb(0 0 0 / 20%);
+  font: 14px/1.5 var(--font-ui, system-ui);
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sidebar-thread-dialog::backdrop {
+  background: rgb(0 0 0 / 38%);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.sidebar-thread-dialog h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.sidebar-thread-dialog p {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+}
+.sidebar-thread-dialog [role="alert"] {
+  color: var(--text-error);
+}
+.sidebar-thread-dialog footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-block-start: 20px;
+}
+.sidebar-thread-dialog button {
+  padding: 5px 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.sidebar-thread-dialog .confirm-primary {
+  background: var(--send-fill);
+  color: var(--send-ink);
+}
+.sidebar-thread-dialog .confirm-danger {
+  color: var(--text-error);
+  background: color-mix(in srgb, var(--text-error) 14%, transparent);
+}
+@media (hover: hover) {
+  .sidebar-thread-dialog button:enabled:hover {
+    background: var(--surface-hover);
+  }
+  .sidebar-thread-dialog .confirm-primary:enabled:hover {
+    background: var(--send-hover);
+  }
+  .sidebar-thread-dialog .confirm-danger:enabled:hover {
+    background: color-mix(in srgb, var(--text-error) 22%, transparent);
+  }
+}
+.sidebar-thread-dialog button:enabled:active {
+  opacity: 0.78;
+}
+.sidebar-thread-dialog button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.sidebar-thread-dialog button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+@media (forced-colors: active) {
+  .thread-title-editor input:focus {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .sidebar-thread-dialog,
+  .sidebar-thread-dialog button {
+    border-color: ButtonText;
+  }
+}
+
+@media (forced-colors: active) {
+  .sidebar-thread-menu {
+    background: Canvas;
+    color: CanvasText;
+    border-color: ButtonBorder;
+  }
+  .sidebar-thread-menu > [role="separator"] {
+    border-color: ButtonBorder;
+  }
+  .sidebar .sidebar-thread-more:focus-visible {
+    outline-color: Highlight;
+  }
+  @media (hover: hover) {
+    .sidebar .sidebar-thread-more:hover:not(:focus-visible),
+    .sidebar-thread-menu > button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+      outline: 1px solid ButtonText;
+      outline-offset: -1px;
+    }
+  }
+  .sidebar .sidebar-thread-more[aria-expanded="true"]:not(:focus-visible) {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+  .sidebar .sidebar-thread-more:active:not(:focus-visible),
+  .sidebar-thread-menu > button:not([aria-disabled]):active {
+    outline: 2px dashed Highlight;
+    outline-offset: -2px;
+  }
+  .sidebar-thread-menu[data-keyboard-focus] > button:focus {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .sidebar-thread-menu > button[aria-disabled],
+  .sidebar-thread-menu-reason {
+    color: GrayText;
+  }
+}
+
+.sidebar-thread-menu > button > small {
+  color: var(--text-muted);
+  font: inherit;
+}
+.sidebar-thread-menu > button[data-danger]:not([aria-disabled]) {
+  color: var(--text-danger, light-dark(#b42318, #ff6159));
+}
+.sidebar-thread-menu-row[data-unread] > .sidebar-item-link::before {
+  content: "";
+  background: currentColor;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  flex: none;
+}
+@media (forced-colors: active) {
+  .sidebar-thread-menu > button[data-danger]:not([aria-disabled]) {
+    color: ButtonText;
+  }
+}

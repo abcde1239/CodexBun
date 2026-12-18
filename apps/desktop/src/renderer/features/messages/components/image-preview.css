@@ -1,0 +1,234 @@
+.user-image-dialog {
+  max-inline-size: 90vw;
+  max-block-size: 90dvh;
+  background: var(--surface-page, Canvas);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+}
+.user-image-dialog::backdrop {
+  background: #0009;
+}
+.image-lightbox:modal {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  position: fixed;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  max-inline-size: none;
+  max-block-size: none;
+  margin: 0;
+  padding: 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #fafafa;
+  box-sizing: border-box;
+}
+.image-lightbox::backdrop {
+  background: rgb(0 0 0 / 72%);
+  backdrop-filter: blur(3px);
+}
+.image-lightbox-name {
+  text-shadow: 0 1px 4px #0009;
+  font-size: 0.875rem;
+}
+.image-lightbox-bar,
+.image-lightbox-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-inline-size: 0;
+  gap: 6px;
+}
+.image-lightbox-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-inline: 6px;
+}
+.image-lightbox-controls {
+  flex: none;
+}
+.image-lightbox-controls :is(select, button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 32px;
+  block-size: 32px;
+  padding-inline: 8px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(56 56 56 / 88%);
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.image-lightbox-controls svg {
+  inline-size: 16px;
+  block-size: 16px;
+}
+.image-lightbox .image-lightbox-controls select {
+  color-scheme: dark;
+  color: #fafafa;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  gap: 10px;
+  min-inline-size: 6.5rem;
+  padding-inline: 12px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(56 56 56 / 88%);
+}
+.image-lightbox .image-lightbox-controls select:enabled:is(:hover, :open) {
+  background: #484848;
+}
+.image-lightbox .image-lightbox-controls select:enabled:active {
+  background: #525252;
+}
+.image-lightbox .image-lightbox-controls :is(select, button):focus-visible {
+  outline: 1px solid rgb(255 255 255 / 55%);
+  outline-offset: 2px;
+}
+.image-lightbox .image-lightbox-controls select::picker-icon {
+  color: currentColor;
+  flex: none;
+  inline-size: 6px;
+  block-size: 6px;
+}
+.image-lightbox .image-lightbox-controls select::picker(select) {
+  min-inline-size: 8.5rem;
+  max-block-size: min(23rem, 70dvh);
+  overflow: auto;
+}
+.image-lightbox-viewport:focus {
+  outline: none;
+}
+.image-lightbox-viewport {
+  display: flex;
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 clamp(8px, 6vw, 120px) 40px;
+}
+.image-lightbox-viewport img {
+  display: block;
+  flex: none;
+  margin: auto;
+  max-inline-size: none;
+  max-block-size: none;
+  border-radius: 10px;
+}
+.image-lightbox-viewport[data-fit="true"] img {
+  max-inline-size: 100%;
+  max-block-size: 100%;
+  object-fit: contain;
+}
+@media (forced-colors: active) {
+  .image-lightbox .image-lightbox-controls :is(select, button):focus-visible {
+    outline: 2px solid Highlight;
+  }
+  .image-lightbox::backdrop {
+    background: Canvas;
+  }
+  .image-lightbox .image-lightbox-controls select {
+    border: 1px solid ButtonText;
+  }
+}
+.reply-image-preview {
+  display: block;
+  max-inline-size: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: zoom-in;
+}
+.reply-image-preview:focus-visible {
+  outline-offset: 3px;
+}
+.reply-image > .reply-image-preview {
+  max-inline-size: min(100%, 12.5rem);
+  margin-block: 0.75rem;
+  border: 1px solid var(--border-subtle);
+}
+.reply-image img {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 12.5rem;
+  object-fit: contain;
+  border-radius: 8px;
+}
+@media (hover: hover) {
+  .image-lightbox-controls :is(select, button):hover:not(:active) {
+    background: #484848;
+  }
+  .reply-image-preview:hover:not(:focus-visible) {
+    outline: 1px solid var(--border-strong);
+  }
+}
+.image-lightbox-controls :is(select, button):active {
+  background: #525252;
+}
+@media (forced-colors: active) {
+  .user-image-dialog {
+    border-color: CanvasText;
+  }
+  .reply-image-preview {
+    border: 1px solid ButtonText;
+  }
+  .image-lightbox-controls :is(select, button) {
+    border: 1px solid ButtonText;
+  }
+}
+.reply-document {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+  margin-block: 0.5rem;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.75rem;
+  background: var(--surface-hover);
+  color: var(--text-muted);
+  font: 0.875rem/1.5 var(--font-ui);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.reply-sheet {
+  display: block;
+  max-width: 100%;
+  overflow: auto;
+  margin-block: 0.6rem;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  font: 13px/1.5 var(--font-ui);
+}
+.reply-sheet [role="row"] {
+  display: flex;
+  width: max-content;
+  min-width: 100%;
+}
+.reply-sheet [role="row"]:first-child {
+  background: var(--surface-hover);
+  font-weight: 600;
+}
+.reply-sheet [role="cell"] {
+  padding: 6px 10px;
+  flex: 1 0 7rem;
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-inline-end: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+}

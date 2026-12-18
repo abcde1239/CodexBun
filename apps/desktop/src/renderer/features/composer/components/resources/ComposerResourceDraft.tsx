@@ -1,0 +1,83 @@
+import { resourceDisplayName } from "@codexbun/presentation/resources";
+import { useResourceNavigation } from "../../resourceNavigation";
+import { Fragment } from "react";
+import { resourceKindLabel } from "./resourceDraftTypes";
+import { iconSpace, type projectDraft } from "./inlineResourceDraft";
+import { ResourceIcon } from "./ResourceMention";
+import "./composer-resource-draft.css";
+
+export function ComposerResourceText({
+  draft,
+  workspacePath,
+}: {
+  draft: ReturnType<typeof projectDraft>;
+  workspacePath?: string;
+}) {
+  const navigate = useResourceNavigation();
+  let end = 0;
+  return (
+    <>
+      {draft.mentions.map((mention) => {
+        const before = draft.value.slice(end, mention.start);
+        end = mention.end;
+        const { kind, handle, name, presentation } = mention.reference;
+        const label = resourceDisplayName(name, presentation?.displayName);
+        const content = (
+          <>
+            <span className="composer-mention-icon" aria-hidden="true">
+              {iconSpace}
+              <ResourceIcon {...mention.reference} />
+            </span>
+            {label}
+          </>
+        );
+        return (
+          <Fragment key={handle}>
+            <span aria-hidden="true">{before}</span>
+            {workspacePath && kind !== "apps" ? (
+              <button
+                type="button"
+                className="composer-inline-mention"
+                data-kind={kind}
+                aria-label={`查看${resourceKindLabel(kind)} ${label}`}
+                onClick={() => navigate({ workspacePath, handle })}
+              >
+                {content}
+              </button>
+            ) : (
+              <span className="composer-inline-mention" data-kind={kind} aria-hidden="true">
+                {content}
+              </span>
+            )}
+          </Fragment>
+        );
+      })}
+      <span aria-hidden="true">{draft.value.slice(end)}</span>
+    </>
+  );
+}
+
+export function ReferenceRemoval({
+  draft,
+  disabled,
+  remove,
+}: {
+  draft: ReturnType<typeof projectDraft>;
+  disabled: boolean;
+  remove: (handle: string) => void;
+}) {
+  return draft.mentions.map(({ reference }) => {
+    const label = `移除${resourceKindLabel(reference.kind)}引用 ${resourceDisplayName(reference.name, reference.presentation?.displayName)}`;
+    return (
+      <button
+        key={reference.handle}
+        type="button"
+        className="composer-remove-mention"
+        disabled={disabled}
+        onClick={() => remove(reference.handle)}
+      >
+        {label}
+      </button>
+    );
+  });
+}

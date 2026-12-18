@@ -1,0 +1,21 @@
+.repository-actions .github-pull-request textarea {
+  background: Canvas;
+  color: CanvasText;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: 6px;
+  min-inline-size: 0;
+  inline-size: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  resize: vertical;
+}
+
+.repository-actions .github-draft-choice {
+  display: flex;
+  align-items: center;
+}
+
+.repository-actions .github-draft-choice input {
+  inline-size: auto;
+}

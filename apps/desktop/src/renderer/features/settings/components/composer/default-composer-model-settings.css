@@ -1,0 +1,208 @@
+.settings-default-composer-model select {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.settings-center .settings-default-composer-actions button[aria-disabled="true"],
+.settings-center
+  .settings-default-composer-actions
+  button[aria-disabled="true"]:is(:hover, :active) {
+  background: transparent;
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.settings-default-composer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+@media (forced-colors: active) {
+  .settings-center .settings-default-composer-actions button[aria-disabled="true"],
+  .settings-center
+    .settings-default-composer-actions
+    button[aria-disabled="true"]:is(:hover, :active) {
+    color: GrayText;
+    border-color: GrayText;
+  }
+}
+
+.settings-providers {
+  container-type: inline-size;
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.provider-heading,
+.provider-card,
+.provider-tools,
+.provider-submit,
+.provider-heading button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.provider-heading,
+.provider-submit {
+  justify-content: space-between;
+}
+.provider-heading svg,
+.provider-logo svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.provider-card,
+.settings-providers form {
+  padding: 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  font-size: 0.875rem;
+}
+.provider-card {
+  gap: 12px;
+  transition:
+    background-color var(--motion-feedback),
+    border-color var(--motion-feedback);
+}
+.provider-card[data-current="true"] {
+  background: color-mix(in srgb, var(--status-online) 5%, transparent);
+  border-color: color-mix(in srgb, var(--status-online) 35%, transparent);
+}
+.provider-logo {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.provider-card:nth-child(odd) .provider-logo {
+  color: var(--text-resource-mention);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.provider-card[data-current="true"] .provider-logo {
+  color: var(--status-online);
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+.provider-logo svg {
+  width: 21px;
+  height: 21px;
+}
+.provider-info {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+.provider-info > * {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.provider-info span,
+.provider-submit span {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+.provider-current {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+  color: var(--status-online);
+  font-weight: 550;
+  white-space: nowrap;
+}
+.provider-current::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.provider-tools select.settings-select {
+  width: clamp(110px, 24cqi, 184px);
+  text-overflow: ellipsis;
+}
+.settings-providers form {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+}
+.settings-providers .settings-text-field input {
+  width: 100%;
+}
+.settings-center .provider-submit button:enabled {
+  background: var(--send-fill);
+  color: var(--send-ink);
+  padding-inline: 14px;
+}
+.settings-center .provider-submit button:enabled:hover {
+  background: var(--send-hover);
+}
+.settings-center .provider-submit button:enabled:active {
+  background: var(--send-pressed);
+}
+.settings-providers button:disabled {
+  cursor: default;
+}
+@container (max-width: 510px) {
+  .provider-card,
+  .provider-submit {
+    flex-wrap: wrap;
+  }
+  .provider-tools {
+    width: 100%;
+  }
+  .provider-tools select.settings-select {
+    flex: 1;
+  }
+  .provider-info span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@media (forced-colors: active) {
+  .provider-card[data-current="true"] {
+    border-color: Highlight;
+  }
+  .provider-current {
+    color: CanvasText;
+  }
+}
+.settings-default-composer-model {
+  font-family: "Segoe UI Variable Text", var(--font-ui);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.settings-default-composer-model h3 {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.settings-default-composer-model .settings-providers strong {
+  font-size: 0.875rem;
+  font-weight: 550;
+}
+.settings-center-content
+  .settings-providers
+  :is(.settings-center-action, select.settings-select, input.settings-text-input) {
+  font-size: 0.8125rem;
+}
+.settings-providers .provider-info span,
+.settings-providers .provider-submit span,
+.settings-providers .provider-current {
+  font-size: 0.78125rem;
+}
+.settings-providers .provider-heading button[aria-expanded="true"] {
+  background: var(--rail-selected);
+}

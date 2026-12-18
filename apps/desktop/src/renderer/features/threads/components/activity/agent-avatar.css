@@ -1,0 +1,23 @@
+.child-agent-avatar {
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+  color: light-dark(#1870b1, #4fa3ef);
+}
+.child-agent-avatar[data-tone="1"] {
+  color: light-dark(#057583, #45c7cc);
+}
+.child-agent-avatar[data-tone="2"] {
+  color: light-dark(#ac501a, #eb984c);
+}
+.child-agent-avatar[data-tone="3"] {
+  color: light-dark(#406cc7, #579ee9);
+}
+.child-agent-avatar[data-tone="4"] {
+  color: light-dark(#7757ac, #a08dea);
+}
+@media (forced-colors: active) {
+  .child-agent-avatar[data-tone] {
+    color: inherit;
+  }
+}

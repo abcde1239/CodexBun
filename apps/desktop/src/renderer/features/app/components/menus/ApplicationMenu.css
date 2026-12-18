@@ -1,0 +1,155 @@
+.window-titlebar .window-history-button,
+.window-titlebar .application-menu-trigger {
+  align-self: center;
+  width: auto;
+  height: 26px;
+  border-radius: 5px;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13.4px;
+}
+.window-titlebar .window-history-button {
+  width: 26px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .window-titlebar .window-history-button:enabled:hover {
+    background: var(--rail-hover);
+    color: var(--text-selected);
+  }
+}
+.window-titlebar .window-sidebar-toggle:disabled,
+.window-titlebar .window-history-button:disabled {
+  color: var(--text-muted);
+  opacity: 0.4;
+  background: transparent;
+}
+.window-titlebar .application-menu-trigger {
+  padding: 0 7px;
+  color: var(--nav-caption);
+  font-weight: 400;
+}
+.application-menu,
+.application-menu-group {
+  display: flex;
+  align-items: center;
+}
+.application-menu-group {
+  position: relative;
+  height: 100%;
+}
+@media (hover: hover) {
+  .window-titlebar .application-menu-trigger:hover {
+    color: var(--nav-emphasis);
+  }
+}
+.window-titlebar .application-menu-trigger:focus-visible {
+  color: var(--nav-emphasis);
+}
+.window-titlebar .application-menu-trigger[aria-expanded="true"],
+.window-titlebar .application-menu-trigger:active,
+.window-titlebar .window-history-button:not(:disabled):active {
+  background: var(--rail-selected);
+  color: var(--text-selected);
+}
+.application-menu-popup {
+  position: absolute;
+  z-index: 100;
+  inset: calc(100% - 1px) auto auto 0;
+  width: max-content;
+  min-width: 170px;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-page);
+  box-shadow:
+    var(--shadow-card),
+    0 6px 18px rgb(0 0 0 / 10%);
+}
+.window-titlebar .application-menu-popup button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  min-height: 29px;
+  padding: 2px 9px;
+  border-radius: 4px;
+  text-align: start;
+  font: inherit;
+  font-size: 13.4px;
+  white-space: nowrap;
+}
+.application-menu-popup button[data-separate] {
+  position: relative;
+  margin-top: 7px;
+}
+.application-menu-popup button[data-separate]::before {
+  content: "";
+  position: absolute;
+  inset: -4px -4px auto;
+  border-top: 1px solid var(--border-subtle);
+  pointer-events: none;
+}
+.application-menu-popup kbd {
+  font: inherit;
+  font-size: 12.4px;
+  color: var(--text-muted);
+}
+.window-titlebar .application-menu-popup button[aria-disabled="true"] {
+  opacity: 0.5;
+}
+.window-titlebar .application-menu-popup button[aria-disabled="true"]:hover:not(:focus-visible) {
+  background: transparent;
+}
+.window-titlebar .application-menu-popup button:not([aria-disabled]):active {
+  background: var(--rail-selected);
+}
+.window-titlebar
+  :is(
+    .window-history-button,
+    .application-menu-trigger,
+    .application-menu-popup button
+  ):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  .application-menu-popup {
+    border-color: ButtonText;
+  }
+  .window-titlebar .application-menu-popup button[aria-disabled="true"],
+  .window-titlebar .window-sidebar-toggle:disabled,
+  .window-titlebar .window-history-button:disabled {
+    color: GrayText;
+    opacity: 1;
+  }
+  .window-titlebar
+    :is(
+      .window-history-button,
+      .application-menu-trigger,
+      .application-menu-popup button
+    ):focus-visible {
+    outline-color: Highlight;
+  }
+  .window-titlebar .application-menu-trigger[aria-expanded="true"] {
+    border: 1px solid ButtonText;
+  }
+  .window-titlebar .window-history-button:enabled:active:not(:focus-visible) {
+    outline: 2px dashed Highlight;
+    outline-offset: -2px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .window-titlebar .window-history-button:enabled:hover:not(:active, :focus-visible) {
+      outline: 1px solid ButtonText;
+      outline-offset: -1px;
+    }
+  }
+}
+@media (max-width: 480px) {
+  .window-titlebar .application-menu-trigger {
+    padding-inline: 4px;
+  }
+  .window-titlebar .window-history-button {
+    width: 22px;
+  }
+}

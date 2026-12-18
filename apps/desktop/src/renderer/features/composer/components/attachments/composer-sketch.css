@@ -1,0 +1,91 @@
+.composer-sketch:modal {
+  box-sizing: border-box;
+  width: min(42rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  padding: 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.875rem;
+  background: var(--surface-page);
+  color: var(--text-primary);
+}
+.composer-sketch::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+.composer-sketch h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.composer-sketch p {
+  margin: 0.625rem 0;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+.sketch-surface {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+}
+.sketch-surface canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: none;
+  cursor: crosshair;
+}
+.sketch-surface canvas:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.sketch-cursor {
+  display: none;
+  pointer-events: none;
+  position: absolute;
+  width: 0.625rem;
+  height: 0.625rem;
+  transform: translate(-50%, -50%);
+  border: 2px solid #333;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px white;
+}
+canvas:focus-visible + .sketch-cursor {
+  display: block;
+}
+.sketch-cursor[data-down="true"] {
+  background: #333;
+}
+.sketch-actions {
+  margin-block-start: 0.75rem;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.sketch-actions button:first-child {
+  margin-inline-end: auto;
+}
+.composer-sketch .sketch-actions button {
+  border: 1px solid var(--border-strong);
+  border-radius: 0.5rem;
+  color: inherit;
+  background: var(--surface-card);
+  width: auto;
+  height: auto;
+  min-height: 2rem;
+  padding: 0.25rem 0.65rem;
+  font: inherit;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .composer-sketch .sketch-actions button:hover:enabled {
+    background: var(--surface-hover);
+  }
+}
+.composer-sketch .sketch-actions button:active:enabled {
+  background: var(--rail-selected);
+}
+.composer-sketch .sketch-actions button:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}

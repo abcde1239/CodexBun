@@ -1,0 +1,48 @@
+{
+  "name": "xiao-you-agent",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "ready": "vp check && vp test run && vp run -r build",
+    "test:related": "vp test related --run",
+    "test:desktop": "vp test run apps/desktop/tests/ --exclude apps/desktop/tests/integration/host/platform/notice-activation.test.ts --exclude apps/desktop/tests/product/packaging/windows-engine.test.mjs --exclude apps/desktop/tests/product/packaging/windows-installer.test.mjs",
+    "test:renderer": "vp test run apps/desktop/tests/integration/renderer/ apps/desktop/tests/unit/renderer/",
+    "test:host": "vp test run apps/desktop/tests/integration/host/ apps/desktop/tests/unit/host/ --exclude apps/desktop/tests/integration/host/platform/notice-activation.test.ts",
+    "test:extension": "vp test run apps/desktop/tests/integration/extension/ apps/desktop/tests/integration/host/computer-use/chrome-extension.test.ts apps/desktop/tests/integration/host/computer-use/extension-browser.test.ts",
+    "test:turn-navigation": "vp test run apps/desktop/tests/integration/renderer/threads/transcript-scroll.test.tsx apps/desktop/tests/integration/renderer/threads/quiet-history.test.tsx",
+    "test:threads": "vp test run apps/desktop/tests/integration/renderer/threads/ apps/desktop/tests/unit/renderer/threads/ apps/desktop/tests/unit/renderer/messages/ apps/desktop/tests/integration/host/conversations/ apps/desktop/tests/unit/host/conversations/ apps/desktop/tests/product/threads/",
+    "test:composer": "vp test run apps/desktop/tests/integration/renderer/composer/ apps/desktop/tests/unit/renderer/composer/ apps/desktop/tests/integration/host/composer/ apps/desktop/tests/unit/shared/composer/",
+    "test:workspaces": "vp test run apps/desktop/tests/unit/renderer/workspaces/ apps/desktop/tests/integration/host/workspaces/ apps/desktop/tests/unit/host/workspaces/ apps/desktop/tests/integration/host/computer-use/ apps/desktop/tests/unit/host/computer-use/ apps/desktop/tests/product/workbench/ apps/desktop/tests/integration/host/storage/projectless-directory.test.ts",
+    "test:computer-use": "vp test run apps/desktop/tests/integration/extension/ apps/desktop/tests/integration/host/browser/ apps/desktop/tests/unit/host/browser/ apps/desktop/tests/integration/host/computer-use/ apps/desktop/tests/unit/host/computer-use/ apps/desktop/tests/integration/host/composer/windows-desktop-consent.test.ts apps/desktop/tests/integration/host/platform/scoped-computer.test.ts apps/desktop/tests/integration/host/platform/cua-driver-runtime.test.ts apps/desktop/tests/integration/host/platform/windows/chrome-profile-reap.test.ts apps/desktop/tests/unit/renderer/composer/composer-permissions-renderer.test.tsx apps/desktop/tests/integration/renderer/settings/computer-use-settings.test.tsx apps/desktop/tests/integration/renderer/settings/computer-storage-settings.test.tsx apps/desktop/tests/unit/renderer/threads/computer-approval-card.test.tsx apps/desktop/tests/integration/renderer/threads/chat-renderer.test.ts apps/desktop/tests/unit/renderer/threads/thread-running-indicator.test.tsx apps/desktop/tests/product/workbench/workspace.test.ts apps/desktop/tests/product/workbench/main-chat-follow-up.test.ts",
+    "test:settings": "vp test run apps/desktop/tests/unit/renderer/settings/ apps/desktop/tests/integration/renderer/settings/ apps/desktop/tests/unit/shared/app/image-theme.test.ts",
+    "test:pets": "vp test run apps/desktop/tests/unit/host/pets/ apps/desktop/tests/integration/host/pets/ apps/desktop/tests/integration/renderer/settings/desktop-pet- apps/desktop/tests/unit/renderer/settings/desktop-pet-",
+    "test:git-ui": "vp test run apps/desktop/tests/unit/renderer/git/ apps/desktop/tests/integration/renderer/git/ apps/desktop/tests/integration/renderer/settings/managed-worktrees.test.tsx",
+    "test:git-host": "vp test run apps/desktop/tests/unit/host/git/ apps/desktop/tests/integration/host/git/ --maxWorkers=2",
+    "test:project-tools": "vp test run apps/desktop/tests/integration/host/projectTools/ apps/desktop/tests/integration/renderer/projectTools/ apps/desktop/tests/integration/renderer/files/ apps/desktop/tests/integration/renderer/terminal/",
+    "test:mobile": "vp test run apps/mobile/tests/",
+    "test:mobile-server": "vp test run apps/mobile-server/tests/ --exclude apps/mobile-server/tests/product/managed-pairing-bundle.test.ts",
+    "test:mobile-server:no-bundle": "vp run test:mobile-server",
+    "test:mobile-relay:no-bundle": "vp test run apps/mobile/tests/ apps/mobile-server/tests/ apps/desktop/tests/integration/host/mobile/ apps/desktop/tests/unit/host/mobile/ apps/desktop/tests/product/mobile/ apps/desktop/tests/integration/renderer/settings/mobile-pairing-refresh.test.tsx apps/desktop/tests/unit/renderer/threads/mobile-input.test.ts --exclude apps/mobile-server/tests/product/managed-pairing-bundle.test.ts",
+    "test:integration": "vp test run tests/integration/ --maxWorkers=2 --exclude apps/desktop/tests/integration/host/git/** --exclude apps/desktop/tests/integration/host/platform/notice-activation.test.ts",
+    "test:integration:no-bundle": "vp run test:integration",
+    "dev:desktop": "vp run desktop#start:native",
+    "dev:renderer": "vp run desktop#dev",
+    "prepare": "node apps/desktop/scripts/prepare-sdk.mjs && vp config",
+    "test:unit": "vp test run tests/unit/ --maxWorkers=2",
+    "test:product": "vp test run tests/product/ --maxWorkers=2 --exclude apps/desktop/tests/product/packaging/windows-engine.test.mjs --exclude apps/desktop/tests/product/packaging/windows-installer.test.mjs --exclude apps/mobile-server/tests/product/managed-pairing-bundle.test.ts"
+  },
+  "devDependencies": {
+    "vite-plus": "catalog:"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.23.0",
+      "onFail": "download"
+    }
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  }
+}

@@ -1,0 +1,57 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# dotenv environment variable files
+.env
+.env.*
+!.env.example
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# AI agent worktrees
+.claude/worktrees/
+
+# Local tooling and verification output
+/.harness/
+/harness.config.json
+/AGENTS.md
+/GEMINI.md
+/scripts/check-harness-plan.mjs
+/artifacts/
+# Electrobun local development state
+.hutch/
+# Portable user themes are local data, including copies exported outside artifacts.
+*.codexbun-theme
+/coverage/
+/build/
+!.env.sample
+Thumbs.db
+
+# Keep documentation drafts local until publication is requested.
+/docs/*
+/.agent/guide.md
+
+# Expo project-local development state
+.expo/
+/apps/mobile/android/
+/apps/mobile/modules/*/android/build/

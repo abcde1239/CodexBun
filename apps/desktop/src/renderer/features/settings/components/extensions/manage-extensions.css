@@ -1,0 +1,286 @@
+.manage-extensions {
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  min-inline-size: 0;
+}
+
+.manage-extensions-header,
+.manage-extensions-toolbar,
+.manage-extensions-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.manage-extensions-header,
+.manage-extensions-toolbar {
+  justify-content: space-between;
+}
+
+.manage-extensions-header h1 {
+  margin: 0;
+  font-size: 1.875rem;
+  font-weight: 650;
+}
+
+.manage-extensions-header p {
+  color: var(--text-muted);
+  margin: 0.375rem 0 0;
+}
+
+.manage-extensions :is(button, summary):not(.marketplace-dialog *) {
+  border: 1px solid transparent;
+  border-radius: 0.625rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0.375rem 0.5rem;
+  min-block-size: 1.875rem;
+  cursor: pointer;
+}
+
+.manage-extensions :is(button, summary):not(.marketplace-dialog *):hover {
+  background: var(--surface-hover);
+}
+
+.manage-extensions :is(button, summary):not(.marketplace-dialog *):active {
+  background: var(--active-base);
+}
+
+.manage-extensions :is(button, summary, input, [role="tabpanel"]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.manage-extensions-actions > button:not(.marketplace-dialog *) {
+  border-color: var(--border-subtle);
+  background: var(--surface-hover);
+}
+
+.manage-extensions-add {
+  position: relative;
+}
+
+.manage-extensions-add > summary:not(.marketplace-dialog *) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  list-style: none;
+  background: var(--text-primary);
+  color: var(--surface-page);
+}
+
+.manage-extensions-add > summary:not(.marketplace-dialog *):is(:hover, :active),
+.manage-extensions-add[open] > summary:not(.marketplace-dialog *) {
+  background: color-mix(in srgb, var(--text-primary) 84%, var(--surface-page));
+}
+
+.manage-extensions-add > summary::-webkit-details-marker {
+  display: none;
+}
+
+.manage-extensions-add > div {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: calc(100% + 0.25rem);
+  inset-inline-end: 0;
+  padding: 0.25rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.625rem;
+  background: var(--surface-page);
+}
+
+.manage-extensions-add > div button {
+  white-space: nowrap;
+}
+
+.manage-extensions-toolbar {
+  margin-block: 2.25rem 3rem;
+}
+
+.manage-extensions-toolbar [role="tablist"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem;
+}
+
+.manage-extensions button[role="tab"] {
+  color: var(--text-muted);
+}
+
+.manage-extensions button[role="tab"] span {
+  margin-inline-start: 0.35rem;
+  color: var(--text-muted);
+}
+
+.manage-extensions button[aria-selected="true"]:not(.marketplace-dialog *) {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.manage-extensions-search {
+  flex: 0 1 15rem;
+}
+
+.manage-extensions-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.manage-extensions-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  min-block-size: 4rem;
+  padding-block: 0.625rem;
+  border-block-end: 1px solid var(--border-subtle);
+}
+
+.manage-extensions-copy {
+  display: grid;
+  flex: 1 1 7rem;
+  min-inline-size: 0;
+  gap: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.manage-extensions-copy > span,
+.manage-extensions-status {
+  color: var(--text-muted);
+}
+
+.manage-extensions-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  border-radius: 0.625rem;
+  background: var(--surface-hover);
+  overflow: hidden;
+}
+
+.manage-extensions-icon svg {
+  inline-size: 1.25rem;
+}
+
+.manage-extensions-icon img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.manage-extensions-switch {
+  cursor: pointer;
+}
+
+.manage-extensions-switch:has([aria-disabled="true"]) {
+  cursor: default;
+}
+
+.manage-extensions-switch [aria-disabled="true"] + .settings-center-switch-track {
+  opacity: 0.55;
+}
+
+.manage-extensions .manage-extensions-switch input:not(:focus-visible) {
+  outline: none;
+}
+
+.manage-extensions-chevron {
+  display: inline-block;
+  inline-size: 0.4rem;
+  block-size: 0.4rem;
+  border-inline-end: 1px solid currentColor;
+  border-block-end: 1px solid currentColor;
+  rotate: 45deg;
+}
+
+.manage-extensions-drill .manage-extensions-chevron {
+  rotate: -45deg;
+}
+
+.manage-extensions-list > li[data-marketplace] {
+  border-block-end: 0;
+  min-block-size: 5.5rem;
+}
+
+.manage-extensions .manage-extensions-upgrade:not(.marketplace-dialog *) {
+  border-color: var(--border-subtle);
+}
+
+.manage-extensions button:is(:disabled, [aria-disabled="true"]):not(.marketplace-dialog *) {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.manage-extensions-list > li[data-saving] {
+  background: var(--surface-hover);
+}
+
+.manage-extensions [role="tabpanel"] {
+  position: relative;
+}
+
+.manage-extensions-refresh {
+  position: absolute;
+  inset-block-start: -0.5rem;
+  inset-inline-end: 0;
+  translate: 0 -50%;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .manage-extensions-list > li[data-saving] {
+    outline: 1px dashed Highlight;
+    outline-offset: -1px;
+  }
+}
+
+.manage-extensions-empty {
+  text-align: center;
+  padding-block: 1rem;
+  color: var(--text-muted);
+}
+
+.manage-extensions-confirm {
+  max-inline-size: min(28rem, calc(100vw - 2rem));
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.75rem;
+  padding: 1.25rem;
+  color: var(--text-primary);
+  background: var(--surface-page);
+}
+
+.manage-extensions-confirm::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+.manage-extensions-confirm h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.manage-extensions-confirm .manage-extensions-actions {
+  justify-content: end;
+}
+
+.manage-extensions-confirm .manage-extensions-actions button:last-child {
+  color: var(--text-error);
+}
+
+@media (forced-colors: active) {
+  .manage-extensions button[aria-selected="true"]:not(.marketplace-dialog *) {
+    border-color: Highlight;
+  }
+
+  .manage-extensions-switch [aria-disabled="true"] {
+    outline: 1px dashed GrayText;
+  }
+
+  .manage-extensions-switch [aria-disabled="true"]:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}

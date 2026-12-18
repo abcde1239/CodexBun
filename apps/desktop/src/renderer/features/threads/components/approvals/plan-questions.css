@@ -1,0 +1,270 @@
+/* CodexMonitor dd61b9a: a bounded native form, docked in place of the message composer. */
+.plan-questions {
+  display: grid;
+  min-inline-size: 0;
+  inline-size: 100%;
+  max-block-size: 70cqh;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: var(--surface-page);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* Keep the form mounted, but out of layout and keyboard navigation while approval owns the dock. */
+.plan-questions-slot[hidden] {
+  display: none;
+}
+.chat-composer > .plan-questions-slot,
+.sidechat > .plan-questions-slot {
+  min-inline-size: 0;
+  margin-inline: auto;
+}
+.chat-composer > .plan-questions-slot {
+  inline-size: min(100%, var(--chat-column));
+}
+.sidechat > .plan-questions-slot {
+  inline-size: min(calc(100% - 2 * var(--chat-inset)), var(--chat-column));
+  margin-block-end: var(--composer-bottom-inset);
+}
+.plan-questions .plan-questions-kicker {
+  margin: 0 2px 3px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.plan-questions .plan-questions-title {
+  margin: 0 2px 8px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.plan-questions--clarify .plan-questions-title {
+  font: 700 1.125rem/1.35 var(--font-ui);
+}
+.plan-questions .plan-questions-fields {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.plan-questions .plan-questions-option {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(1.5em, max-content) minmax(0, 1fr) 15px;
+  align-items: start;
+  gap: 7px;
+  min-block-size: 30px;
+  padding: 6px 7px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.plan-questions--clarify .plan-questions-option {
+  grid-template-columns: minmax(0, 1fr) 15px;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+.plan-questions-option > input:is([type="radio"], [type="checkbox"]) {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.plan-questions-option:has(> input:enabled) {
+  cursor: pointer;
+}
+.plan-questions-option:has(> input:checked) {
+  background: var(--rail-selected);
+}
+@media (hover: hover) {
+  .plan-questions-option:has(> input:enabled):hover:not(:has(> input:is(:checked, :active))) {
+    background: var(--rail-hover);
+  }
+}
+.plan-questions-option:has(> input:active:enabled) {
+  background: var(--rail-selected);
+}
+.plan-questions .plan-questions-number,
+.plan-questions .plan-questions-option-text small {
+  color: var(--text-muted);
+}
+.plan-questions .plan-questions-option-text small:not([hidden]) {
+  display: block;
+  margin-block-start: 2px;
+  font-size: 12px;
+}
+.plan-questions .plan-questions-check {
+  display: block;
+  align-self: center;
+  justify-self: center;
+  inline-size: 15px;
+  block-size: 15px;
+}
+.plan-questions .plan-questions-custom {
+  display: grid;
+  gap: 5px;
+  margin: 5px 2px 0;
+}
+.plan-questions-custom > textarea {
+  display: block;
+  align-self: start;
+  field-sizing: content;
+  min-inline-size: 0;
+  inline-size: 100%;
+  min-block-size: 60px;
+  max-block-size: 140px;
+  padding: 9px 11px;
+  border: 0;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--input-surface), var(--rail-selected) 45%);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-y: auto;
+  resize: none;
+}
+.plan-questions--clarify .plan-questions-custom > textarea {
+  font-size: 0.9375rem;
+}
+.plan-questions > .plan-questions-error {
+  margin: 6px 2px 0;
+  color: var(--text-error);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+.plan-questions .plan-questions-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 8px;
+  margin-block-start: 8px;
+}
+.plan-questions .plan-questions-pagination {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-inline-end: auto;
+  color: var(--text-muted);
+}
+.plan-questions .plan-questions-pagination button,
+.plan-questions button:is(.plan-questions-submit, .plan-questions-skip) {
+  appearance: none;
+  border: 0;
+  box-shadow: none;
+  font: inherit;
+}
+.plan-questions .plan-questions-pagination button {
+  display: grid;
+  inline-size: 25px;
+  block-size: 25px;
+  place-items: center;
+  border-radius: 6px;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+.plan-questions .plan-questions-pagination svg {
+  inline-size: 14px;
+  block-size: 14px;
+}
+.plan-questions .plan-questions-skip-status {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.plan-questions button.plan-questions-skip {
+  min-block-size: 28px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+@media (hover: hover) {
+  .plan-questions button.plan-questions-skip:hover:enabled {
+    background: var(--rail-hover);
+    color: var(--text-primary);
+  }
+}
+.plan-questions button.plan-questions-skip:active:enabled {
+  background: var(--rail-selected);
+}
+.plan-questions button.plan-questions-skip:disabled {
+  opacity: 0.5;
+}
+.plan-questions button.plan-questions-submit {
+  min-block-size: 28px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--send-fill);
+  color: var(--send-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+@media (hover: hover) {
+  .plan-questions .plan-questions-pagination button:hover:enabled {
+    background: var(--rail-hover);
+  }
+  .plan-questions button.plan-questions-submit:hover:enabled {
+    background: var(--send-hover);
+    color: var(--send-ink);
+  }
+}
+.plan-questions .plan-questions-pagination button:active:enabled {
+  background: var(--rail-selected);
+}
+.plan-questions button.plan-questions-submit:active:enabled {
+  background: var(--send-pressed);
+  color: var(--send-ink);
+}
+.plan-questions .plan-questions-pagination button:disabled {
+  opacity: 0.45;
+}
+.plan-questions button.plan-questions-submit:disabled {
+  opacity: 1;
+  background: var(--rail-hover);
+  color: var(--text-muted);
+}
+.plan-questions :is(button, textarea, .plan-questions-title):focus-visible,
+.plan-questions-option:has(> input:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+@media (forced-colors: active) {
+  .plan-questions {
+    border-color: CanvasText;
+  }
+  .plan-questions-custom > textarea {
+    border: 1px solid CanvasText;
+  }
+  .plan-questions-option:has(> input:checked) {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+  .plan-questions .plan-questions-check {
+    color: CanvasText;
+  }
+  .plan-questions button:is(.plan-questions-submit, .plan-questions-skip) {
+    border: 1px solid ButtonText;
+  }
+  .plan-questions button:is(.plan-questions-submit, .plan-questions-skip):disabled,
+  .plan-questions .plan-questions-pagination button:disabled {
+    border-color: GrayText;
+    color: GrayText;
+  }
+  .plan-questions :is(button, textarea, .plan-questions-title):focus-visible,
+  .plan-questions-option:has(> input:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+}

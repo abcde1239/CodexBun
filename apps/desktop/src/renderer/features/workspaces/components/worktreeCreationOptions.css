@@ -1,0 +1,48 @@
+.worktree-creation-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  inline-size: 100%;
+}
+:is(.local-chat-worktree-dialog, .git-mutation-forms) .worktree-creation-options label {
+  display: grid;
+  gap: 4px;
+  margin-block: 4px;
+}
+:is(.local-chat-worktree-dialog, .git-mutation-forms)
+  .worktree-creation-options
+  label
+  > span
+  > span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+.worktree-creation-options select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 6px;
+  background: var(--surface-page);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font: inherit;
+}
+.worktree-creation-options select:disabled {
+  color: var(--text-muted);
+}
+.worktree-creation-options select:enabled:hover {
+  background: var(--surface-hover);
+}
+.worktree-creation-options select:enabled:active {
+  background: var(--surface-active);
+}
+.worktree-creation-options select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .worktree-creation-options select:focus-visible {
+    outline-color: Highlight;
+  }
+}

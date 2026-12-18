@@ -1,0 +1,99 @@
+.composer-input:has(.composer-add) {
+  position: relative;
+}
+.composer-input-actions .composer-add[aria-expanded="true"] {
+  background: var(--rail-selected);
+}
+.composer-add-panel {
+  position: absolute;
+  z-index: 5;
+  inset-inline: 0;
+  inset-block-end: calc(100% + 4px);
+  max-block-size: min(19rem, var(--add-room, 44dvh));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--input-surface) 78%, var(--rail-selected));
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
+  font-size: 0.875rem;
+}
+.composer-add-panel p {
+  margin: 4px 8px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.composer-input-actions .composer-add-panel button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  inline-size: 100%;
+  block-size: auto;
+  min-block-size: 32px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  text-align: start;
+  font: inherit;
+}
+.composer-add-panel button bdi {
+  overflow-wrap: anywhere;
+}
+.composer-add-panel small {
+  color: var(--text-muted);
+  font: inherit;
+}
+.composer-add-plugins {
+  margin-block-start: 6px;
+}
+.composer-add-panel:has(.composer-add-plugins) {
+  max-block-size: min(26rem, var(--add-room, 44dvh));
+}
+.composer-add-plugins :is(bdi, small) {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-add-plugins button:has(small) bdi {
+  max-inline-size: 55%;
+  flex: none;
+}
+.composer-add-plugins .resource-brand-icon {
+  inline-size: 16px;
+  block-size: 16px;
+  flex: none;
+}
+.composer-add-panel button svg {
+  inline-size: 16px;
+  block-size: 16px;
+  flex: none;
+}
+.composer-input-actions .composer-add-panel button:active:enabled {
+  background: var(--rail-selected);
+}
+.composer-input-actions :is(.composer-add, .composer-add-panel button):focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  .composer-add-panel {
+    border-color: CanvasText;
+    background: Canvas;
+  }
+  .composer-input-actions .composer-add[aria-expanded="true"] {
+    border: 1px solid Highlight;
+  }
+  .composer-add-panel button:disabled small {
+    color: GrayText;
+  }
+}
+.composer-add-panel button[aria-pressed="true"] {
+  background: var(--rail-selected);
+}
+@media (forced-colors: active) {
+  .composer-add-panel button[aria-pressed="true"] {
+    border: 1px solid Highlight;
+  }
+}

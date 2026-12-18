@@ -1,0 +1,12 @@
+gradle.beforeProject { project ->
+    ['com.android.application', 'com.android.library'].each { id ->
+        project.pluginManager.withPlugin(id) {
+            project.extensions.getByName('androidComponents').finalizeDsl { dsl ->
+                def ninja = new File(System.getenv('ANDROID_HOME'), '../tools/ninja-1.13.2/ninja.exe')
+                def args = dsl.defaultConfig.externalNativeBuild.cmake.arguments
+                args.addAll(['-DCMAKE_SUPPRESS_REGENERATION=ON', '-DCMAKE_OBJECT_PATH_MAX=240'])
+                if (ninja.isFile()) args.add('-DCMAKE_MAKE_PROGRAM=' + ninja.canonicalPath.replace('\\', '/'))
+            }
+        }
+    }
+}

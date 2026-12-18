@@ -1,0 +1,44 @@
+packages:
+  - apps/*
+  - packages/*
+  - tools/*
+
+catalogMode: prefer
+
+catalog:
+  "@types/mdast": ^4.0.4
+  "@types/node": ^24
+  "@types/yauzl": ^3.4.0
+  "@xterm/addon-fit": 0.11.0
+  "@xterm/xterm": 6.0.0
+  base64-js: 1.5.1
+  expo-background-task: ~58.0.14
+  expo-constants: ~58.0.16
+  expo-document-picker: ~58.0.5
+  expo-file-system: ~58.0.16
+  expo-image: ~58.0.19
+  expo-image-manipulator: ~58.0.16
+  expo-notifications: ~58.1.11
+  expo-task-manager: ~58.0.15
+  fflate: 0.8.3
+  highlight.js: ^11.12.0
+  jsdom: ^31.0.1
+  lowlight: ^3.3.0
+  react-native-safe-area-context: ~5.11.1
+  remark-parse: 11.0.0
+  saxes: 6.0.0
+  typescript: ^7.0.2
+  typescript-language-service: npm:typescript@6.0.3
+  unified: 11.0.5
+  unpdf: 3.0.0
+  vite: npm:@voidzero-dev/vite-plus-core@1.4.0
+  vite-plus: 1.4.0
+  yauzl: ^3.4.0
+  zustand: 5.1.0
+overrides:
+  vite@*: "catalog:"
+peerDependencyRules:
+  allowAny:
+    - vite
+  allowedVersions:
+    vite: "*"

@@ -1,0 +1,23 @@
+{
+  "name": "@codexbun/presentation",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./presentation.ts",
+    "./fileIcons": "./fileIcons.ts",
+    "./locale": "./locale.ts",
+    "./projectFileLink": "./projectFileLink.ts",
+    "./markdown": "./markdown.ts",
+    "./resources": "./resources.ts",
+    "./computerApproval": "./computerApproval.ts"
+  },
+  "dependencies": {
+    "@codexbun/mobile-protocol": "workspace:*",
+    "remark-gfm": "4.0.1",
+    "remark-parse": "catalog:",
+    "unified": "catalog:"
+  },
+  "devDependencies": {
+    "@types/mdast": "catalog:"
+  }
+}

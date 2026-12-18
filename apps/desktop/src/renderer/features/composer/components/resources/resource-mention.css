@@ -1,0 +1,44 @@
+.resource-mention {
+  color: var(--text-resource-mention);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.resource-brand-icon {
+  inline-size: 1em;
+  block-size: 1em;
+  object-fit: contain;
+}
+.resource-mention :is(svg, img) {
+  inline-size: 1em;
+  block-size: 1em;
+  margin-inline-end: 0.2em;
+  vertical-align: -0.14em;
+}
+
+@media (forced-colors: active) {
+  .resource-mention {
+    color: CanvasText;
+  }
+}
+button.composer-inline-mention,
+button.resource-mention {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+  letter-spacing: inherit;
+  text-indent: 0;
+  vertical-align: baseline;
+  cursor: pointer;
+  pointer-events: auto;
+}
+button.resource-mention {
+  font-weight: 600;
+}
+:is(button.composer-inline-mention, button.resource-mention):is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}

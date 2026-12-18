@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_extensionName__",
+  "default_locale": "zh_CN",
+  "version": "0.0.2",
+  "minimum_chrome_version": "106",
+  "description": "__MSG_extensionDescription__",
+  "permissions": ["activeTab", "scripting", "nativeMessaging", "debugger"],
+  "background": {
+    "service_worker": "worker.mjs",
+    "type": "module"
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "24": "icons/24.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "__MSG_shareTitle__",
+    "default_icon": {
+      "16": "icons/16.png",
+      "24": "icons/24.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png",
+      "128": "icons/128.png"
+    }
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAo14JNFuMiMpJqr76PDPgo6F2H6GwTcR3kyllipt5HWpg7GMf7qbYXVCHxmH7WanH8qxDL6FFT7Ddg1+7ASwihgVoIpxrbkwNUz7c0Qdt31oSnkZTR0orLmO2ycgon2gnkJanyxFAJaNtPvTE7Gnmv9f0DKbr8mK8ISLV7ijGQwNKs/p1fYYSH9OnUwnlHWB4ZjdRSWZnuXOQxow3BwNZNy/Aj5Q6WtGwLFn3xN0MtVS52gJFLPogxJKXIF7p7YGMUpyyIus+ZptqBxibvujfIRKX++hgB6Vf+RIQeovFyfbgP8wLaYqrw/09xlTxuyLukOjwtVLaIdPlY/Un0gATYwIDAQAB"
+}

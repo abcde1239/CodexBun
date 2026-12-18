@@ -1,0 +1,82 @@
+import { randomUUID } from "node:crypto";
+import type { ApprovalRoute, HostApproval, HostChoice } from "@shared/conversation/hostApproval.ts";
+
+export function windowApprovals(
+  present: (request: HostApproval) => Promise<HostChoice>,
+  dismiss: (id: string) => void,
+  windowSignal: AbortSignal,
+) {
+  async function ask(
+    title: string,
+    details: string,
+    signal: AbortSignal,
+    allowSession = false,
+    route?: ApprovalRoute,
+  ): Promise<HostChoice> {
+    if (
+      signal.aborted ||
+      windowSignal.aborted ||
+      !title.trim() ||
+      title.length > 100 ||
+      !details.trim() ||
+      details.length > 16000 ||
+      /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(title) ||
+      details.split(/\r?\n/).some((line) => /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(line))
+    )
+      return "deny";
+    const owner = AbortSignal.any([signal, windowSignal, AbortSignal.timeout(60000)]);
+    const id = randomUUID();
+    const cancelled = Promise.withResolvers<HostChoice>();
+    const cancel = () => cancelled.resolve("deny");
+    owner.addEventListener("abort", cancel, { once: true });
+    try {
+      const choice = await Promise.race([
+        present({ type: "hostApproval", id, title, details, allowSession, route }),
+        cancelled.promise,
+      ]);
+      return !owner.aborted && (choice === "once" || (allowSession && choice === "session"))
+        ? choice
+        : "deny";
+    } catch {
+      return "deny";
+    } finally {
+      owner.removeEventListener("abort", cancel);
+      try {
+        dismiss(id);
+      } catch {
+        // The WebView may already be gone during window shutdown.
+      }
+    }
+  }
+  return {
+    ask,
+    async confirmDesktopAction(
+      this: void,
+      { title, message }: { title: string; message: string },
+      signal: AbortSignal,
+    ) {
+      if (message.length > 1000 || message.split(/\r?\n/).length > 16) return false;
+      return (await ask(title, message, signal)) === "once";
+    },
+    async confirmGitUnstage(this: void, root: string, path: string, signal: AbortSignal) {
+      if (
+        !root ||
+        !path ||
+        root.length + path.length > 512 ||
+        /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(root + path)
+      )
+        return false;
+      return (await ask("允许取消暂存？", "项目：" + root + "\n文件：" + path, signal)) === "once";
+    },
+    async confirmBoundedGitMutation(
+      this: void,
+      root: string,
+      title: string,
+      details: string,
+      signal: AbortSignal,
+    ) {
+      if (root.length + details.length > 1000 || details.split("\n").length > 16) return false;
+      return (await ask(title, root + "\n\n" + details, signal)) === "once";
+    },
+  };
+}

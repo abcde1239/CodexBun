@@ -1,0 +1,120 @@
+.provider-usage {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 16px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.quota-head,
+.provider-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.quota-head .settings-icon-button {
+  margin-left: auto;
+}
+.quota-plan {
+  text-transform: capitalize;
+  padding: 2px 8px;
+  background: var(--surface-hover);
+  border-radius: 10px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+.quota-window {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 4.5rem minmax(40px, 1fr) 3rem 10rem;
+  gap: 10px;
+}
+.quota-window progress {
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-hover);
+  overflow: hidden;
+}
+.quota-window progress::-webkit-progress-bar {
+  background: transparent;
+}
+.quota-window progress::-webkit-progress-value {
+  border-radius: 8px;
+  background: var(--status-online);
+}
+.quota-window b,
+.provider-totals b {
+  font-weight: 550;
+  color: var(--text-primary);
+}
+.quota-window b,
+.quota-window span:last-child {
+  text-align: right;
+}
+.quota-window span:last-child,
+.provider-totals,
+.quota-local,
+.provider-usage [role="status"] {
+  color: var(--text-muted);
+}
+.quota-local {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 12px;
+  margin-top: 4px;
+}
+.provider-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.provider-totals b {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+.quota-skeleton {
+  height: 42px;
+  background: linear-gradient(
+    90deg,
+    var(--surface-hover) 0 27%,
+    transparent 27% 33%,
+    var(--surface-hover) 33% 60%,
+    transparent 60% 66%,
+    var(--surface-hover) 66% 93%
+  );
+  border-radius: 6px;
+}
+@container (max-width: 475px) {
+  .quota-window {
+    grid-template-columns: 4rem minmax(40px, 1fr) 3rem;
+    gap: 4px;
+  }
+  .quota-window span:last-child {
+    grid-column: 1/-1;
+    font-size: 0.75rem;
+  }
+  .provider-heading {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .provider-usage[aria-busy="true"] .settings-icon-button svg {
+    animation: quota-refresh 1s linear infinite;
+  }
+}
+@keyframes quota-refresh {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (forced-colors: active) {
+  .quota-window progress {
+    appearance: auto;
+  }
+}

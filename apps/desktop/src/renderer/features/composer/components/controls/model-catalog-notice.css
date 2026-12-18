@@ -1,0 +1,64 @@
+.project-editor.model-connection {
+  width: min(450px, calc(100% - 28px));
+  padding: 22px;
+  font-family: "Segoe UI Variable Text", var(--font-ui);
+  font-size: 0.875rem;
+  border-radius: 20px;
+}
+.model-connection h1[tabindex="-1"] {
+  outline: none;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.model-connection > p {
+  margin: 6px 0 18px;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+.model-connection .project-editor-footer {
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 16px;
+  font-size: 0.8125rem;
+}
+.connection-options {
+  display: grid;
+  gap: 8px;
+}
+.model-connection .connection-options button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: start;
+  border-color: var(--border-subtle);
+  padding: 12px 14px;
+  border-radius: 14px;
+  font-weight: 550;
+  transition: background-color var(--motion-feedback);
+}
+.connection-options svg {
+  width: 19px;
+  height: 19px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.connection-options small {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.78125rem;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.connection-options [role="alert"] {
+  color: var(--text-error);
+  font-size: 0.8125rem;
+}
+@media (forced-colors: active) {
+  .model-connection .connection-options button {
+    border-color: ButtonText;
+  }
+}

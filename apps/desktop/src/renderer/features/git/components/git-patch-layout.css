@@ -1,0 +1,102 @@
+.git-patch-layout-toggle[aria-pressed="true"] {
+  box-shadow: inset 0 -2px var(--focus-ring);
+}
+.git-split-overflow {
+  overflow: auto;
+  max-inline-size: 100%;
+  margin-block-start: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+}
+.git-split-table {
+  inline-size: 100%;
+  min-inline-size: 32rem;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: start;
+  font: 12px/1.5 var(--font-mono);
+}
+.git-split-table :is(th, td) {
+  padding: 0;
+  vertical-align: top;
+}
+.git-split-table th {
+  padding: 3px 8px;
+  text-align: start;
+  border-block-end: 1px solid var(--border-subtle);
+}
+.git-split-table :is(th, td) + :is(th, td) {
+  border-inline-start: 1px solid var(--border-subtle);
+}
+.git-split-table [data-diff-line="add"] {
+  color: var(--text-diff-add);
+  background: color-mix(in srgb, var(--text-diff-add) 10%, transparent);
+}
+.git-split-table [data-diff-line="delete"] {
+  color: var(--text-diff-remove);
+  background: color-mix(in srgb, var(--text-diff-remove) 10%, transparent);
+}
+.git-split-cell {
+  display: grid;
+  grid-template-columns: 4ch minmax(0, 1fr);
+  gap: 8px;
+  padding-inline: 4px;
+}
+.git-split-number {
+  text-align: end;
+  color: var(--text-muted);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.git-split-table :is(code, .git-split-full) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.git-split-table td.git-split-full {
+  padding-inline: 8px;
+}
+.git-split-eof {
+  display: block;
+}
+.git-patch-layout-toggle:focus-visible,
+.git-mutation-forms :is(summary, input, button):focus-visible,
+.git-split-overflow:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.git-mutation-forms details {
+  margin-block: 4px;
+}
+.git-mutation-forms summary {
+  cursor: pointer;
+}
+.git-mutation-forms form {
+  display: grid;
+  gap: 6px;
+  padding: 4px 8px;
+  justify-items: start;
+}
+.git-mutation-forms label {
+  display: grid;
+  gap: 2px;
+  inline-size: 100%;
+}
+.git-mutation-forms input {
+  min-inline-size: 0;
+  padding: 4px 6px;
+  color: var(--text-primary);
+  background: var(--surface-input, var(--surface-card));
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+}
+@media (forced-colors: active) {
+  .git-patch-layout-toggle[aria-pressed="true"] {
+    border-block-end: 2px solid Highlight;
+  }
+  .git-split-table :is(th, td) {
+    border-color: CanvasText;
+  }
+  .git-mutation-forms input {
+    border-color: ButtonText;
+  }
+}

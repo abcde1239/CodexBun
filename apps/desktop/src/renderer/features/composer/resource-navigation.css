@@ -1,0 +1,14 @@
+.resource-navigation-status {
+  position: fixed;
+  inset-inline-end: 1rem;
+  inset-block-end: 1rem;
+  z-index: 2;
+  max-inline-size: calc(100% - 2rem);
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface-page);
+  color: var(--text-primary);
+  pointer-events: none;
+}

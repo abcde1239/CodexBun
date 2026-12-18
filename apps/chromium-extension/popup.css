@@ -1,0 +1,396 @@
+:root {
+  color-scheme: light dark;
+  --surface: #fff;
+  --text: #1d2229;
+  --muted: #5e6672;
+  --line: #e3e6ec;
+  --hover: #f0f2f6;
+  --pressed: #e6e9ef;
+  --primary: #242a34;
+  --primary-hover: #353e4c;
+  --primary-pressed: #151922;
+  --primary-text: #fff;
+  --focus: #175cac;
+  --active: #186443;
+  --active-bg: #eaf5ee;
+  --warning: #844800;
+  --warning-bg: #fff3df;
+  --danger: #a03836;
+  --shadow: 0 4px 16px #1922381f, 0 12px 26px #19223818;
+  background: var(--surface);
+  color: var(--text);
+  font:
+    13px/1.4 system-ui,
+    sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #25272d;
+    --text: #f0f2f5;
+    --muted: #b7bfca;
+    --line: #404550;
+    --hover: #343941;
+    --pressed: #424853;
+    --primary: #e9edf2;
+    --primary-hover: #fff;
+    --primary-pressed: #cad2de;
+    --primary-text: #20232a;
+    --focus: #91c1ff;
+    --active: #9bddb4;
+    --active-bg: #273d32;
+    --warning: #ffd096;
+    --warning-bg: #493725;
+    --danger: #ffaaa8;
+    --shadow: 0 4px 16px #0005, 0 12px 26px #0004;
+  }
+}
+
+[hidden] {
+  display: none !important;
+}
+.sprite {
+  position: absolute;
+  inline-size: 0;
+  block-size: 0;
+  overflow: hidden;
+}
+body {
+  box-sizing: border-box;
+  inline-size: 320px;
+  margin: 0;
+  padding: 11px 13px;
+}
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+header,
+.section-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+header {
+  padding: 1px 1px 7px;
+  border-block-end: 1px solid var(--line);
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 650;
+}
+h2,
+#notice,
+.secondary {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+h2 {
+  font-weight: 560;
+}
+#state {
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 2px 6px;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+#state:is([data-state="checking"], [data-state="connecting"]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+#state:is([data-state="checking"], [data-state="connecting"])::before {
+  content: "";
+  box-sizing: border-box;
+  flex: none;
+  inline-size: 12px;
+  block-size: 12px;
+  border: 1.5px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #state:is([data-state="checking"], [data-state="connecting"])::before {
+    animation: popup-wait-spin 900ms linear infinite;
+  }
+}
+@keyframes popup-wait-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+#state[data-state="active"] {
+  background: var(--active-bg);
+  color: var(--active);
+}
+#state:is([data-state="paused"], [data-state="error"]) {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+#shared-count {
+  margin-inline-start: 4px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.section-bar {
+  padding-inline-start: 2px;
+}
+.tools {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+#shared-list {
+  list-style: none;
+  display: grid;
+  max-block-size: 230px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 2px;
+}
+.shared-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px;
+  border-block-start: 1px solid var(--line);
+}
+.shared-page:first-child {
+  border-block-start: 0;
+}
+.tab-row {
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr);
+  align-items: start;
+  gap: 6px;
+  min-inline-size: 0;
+  padding: 5px 6px;
+  text-align: start;
+}
+button.tab-row {
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr);
+  padding: 5px 6px;
+  justify-content: stretch;
+}
+.tab-row-text {
+  display: grid;
+  min-inline-size: 0;
+}
+.tab-title,
+.secondary {
+  display: block;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tab-title {
+  font-weight: 600;
+}
+.current-dot {
+  inline-size: 6px;
+  block-size: 6px;
+  margin-block-start: 6px;
+  border-radius: 50%;
+  background: var(--active);
+}
+#page {
+  padding-inline: 2px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+}
+#shared-pages:not([hidden]) + #page {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 6px;
+}
+#origin {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#tab-title {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-weight: 600;
+}
+#debug-status,
+#notice {
+  padding-inline: 2px;
+  overflow-wrap: anywhere;
+}
+#footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 30px;
+  gap: 6px;
+  padding: 3px 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+button:hover:not([aria-disabled="true"]) {
+  background: var(--hover);
+}
+button:active:not([aria-disabled="true"]) {
+  background: var(--pressed);
+}
+.icon-button {
+  inline-size: 30px;
+  min-inline-size: 30px;
+  padding: 0;
+  color: var(--muted);
+}
+.icon {
+  display: block;
+  inline-size: 16px;
+  block-size: 16px;
+  flex: none;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+button.primary {
+  background: var(--primary);
+  color: var(--primary-text);
+  font-weight: 620;
+  padding-inline: 9px;
+}
+button.primary:hover:not([aria-disabled="true"]) {
+  background: var(--primary-hover);
+}
+button.primary:active:not([aria-disabled="true"]) {
+  background: var(--primary-pressed);
+}
+button[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}
+button.primary[aria-disabled="true"] {
+  background: var(--hover);
+}
+button[aria-expanded="true"],
+button[data-ready="true"] {
+  background: var(--hover);
+}
+button:is([aria-expanded="true"], [data-ready="true"]):not([aria-disabled="true"]) {
+  color: var(--text);
+}
+button:is([data-action="remove"], [data-action="stop"]):hover:not([aria-disabled="true"]) {
+  color: var(--danger);
+}
+:is(button, #state, #more-actions):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+#more-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+}
+button[data-action="more"][aria-expanded="true"] {
+  position: relative;
+  z-index: 2;
+}
+.more-panel {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-end: 0;
+  display: grid;
+  min-inline-size: 184px;
+  max-inline-size: 270px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.more-panel button {
+  justify-content: flex-start;
+  text-align: start;
+}
+/* Absolute placement lets the menu cover list rows. Reserve just enough popup height for it. */
+#shared-pages:has(#more-actions:not([hidden])) {
+  min-block-size: 76px;
+}
+#shared-pages:has(#more-actions:not([hidden]) [data-action="group"]:not([hidden])) {
+  min-block-size: 106px;
+}
+.visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (forced-colors: active) {
+  #state:is([data-state="checking"], [data-state="connecting"])::before {
+    color: CanvasText;
+    forced-color-adjust: none;
+  }
+  :is(button, #state, #more-actions):focus-visible {
+    outline-color: Highlight;
+  }
+  button.primary,
+  .more-panel {
+    border-color: ButtonText;
+  }
+  button[aria-disabled="true"] {
+    color: GrayText;
+  }
+  .current-dot {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+  button[aria-expanded="true"],
+  button[data-ready="true"] {
+    border-color: ButtonText;
+  }
+}
+
+.tab-status {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.tab-row > .tab-status {
+  grid-column: 2;
+}
+
+.tab-status[data-status="using"] {
+  color: inherit;
+  font-weight: 600;
+}

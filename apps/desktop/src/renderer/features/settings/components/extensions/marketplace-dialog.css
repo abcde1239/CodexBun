@@ -1,0 +1,97 @@
+.marketplace-dialog {
+  box-sizing: border-box;
+  inline-size: min(36rem, calc(100% - 24px));
+  max-block-size: calc(100dvh - 24px);
+  padding: 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface-page), var(--text-primary) 8%);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
+  overscroll-behavior: contain;
+}
+.marketplace-dialog::backdrop {
+  background: rgb(0 0 0 / 42%);
+}
+.marketplace-dialog form {
+  display: grid;
+  gap: 12px;
+}
+.marketplace-dialog-header,
+.marketplace-dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.marketplace-dialog h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.marketplace-dialog p {
+  margin: 0;
+  color: var(--text-muted);
+}
+.marketplace-dialog button {
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 5px 12px;
+  font: inherit;
+}
+.marketplace-dialog label {
+  display: grid;
+  gap: 6px;
+  color: var(--text-muted);
+}
+.marketplace-dialog :is(a, button):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.marketplace-dialog a {
+  color: var(--text-resource-mention);
+}
+.marketplace-dialog-actions {
+  justify-content: flex-end;
+}
+.marketplace-dialog-actions button {
+  min-block-size: 33px;
+}
+.marketplace-dialog-actions button:first-child {
+  border: 1px solid var(--border-subtle);
+}
+.marketplace-dialog button[type="submit"] {
+  background: var(--send-fill);
+  color: var(--send-ink);
+}
+.marketplace-dialog button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.marketplace-dialog [role="alert"] {
+  color: var(--text-error);
+}
+@media (hover: hover) {
+  .marketplace-dialog button:enabled:hover {
+    background: var(--rail-hover);
+  }
+  .marketplace-dialog button[type="submit"]:enabled:hover {
+    background: var(--send-hover);
+  }
+}
+.marketplace-dialog button:enabled:active {
+  background: var(--rail-selected);
+}
+.marketplace-dialog button[type="submit"]:enabled:active {
+  background: var(--send-pressed);
+}
+@media (forced-colors: active) {
+  .marketplace-dialog {
+    background: Canvas;
+  }
+  .marketplace-dialog button {
+    border-color: ButtonText;
+  }
+}

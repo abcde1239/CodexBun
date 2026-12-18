@@ -1,0 +1,412 @@
+/* The summary overlays only the transcript row. Even an expanded composer cannot sit under it. */
+.thread-summary-surface:not([hidden]) {
+  position: absolute;
+  grid-area: 1 / 1 / 2 / 2;
+  z-index: 1;
+  inset-block-start: 0.5rem;
+  inset-inline-end: 0.5rem;
+  inline-size: min(var(--thread-summary-width), calc(100% - 1rem));
+  max-block-size: calc(100% - 1rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 1rem;
+}
+
+.thread-summary {
+  --summary-secondary: color-mix(in srgb, var(--text-muted) 84%, transparent);
+  padding: 12px 19px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  box-shadow: 0 3px 14px rgb(0 0 0 / 8%);
+  background: color-mix(in srgb, var(--rail-selected) 88%, var(--surface-page));
+  color: var(--text-transcript);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.thread-summary :is(h2, p) {
+  margin: 0;
+  color: var(--summary-secondary);
+  font-weight: 500;
+  font-size: 0.8125rem;
+}
+
+button.thread-summary-trigger,
+.thread-summary-section,
+.thread-summary-repo {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button.thread-summary-trigger {
+  justify-content: center;
+  inline-size: 28px;
+  block-size: 28px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--text-icon);
+}
+
+.thread-summary-trigger svg {
+  inline-size: 16px;
+  block-size: 16px;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.thread-summary-section {
+  inline-size: 100%;
+  padding: 3px 0;
+  gap: 0.375rem;
+  text-align: start;
+}
+
+.thread-summary h2 {
+  display: flex;
+  align-items: center;
+  min-block-size: 26px;
+  font-size: inherit;
+}
+.thread-summary-add {
+  display: grid;
+  flex: none;
+  place-items: center;
+  padding: 3px;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--summary-secondary);
+}
+.thread-summary-add:is(:hover, :active, :focus-visible) {
+  color: var(--text-selected);
+  background: var(--surface-hover);
+}
+.thread-summary-add:focus-visible {
+  outline: 2px solid var(--focus-ring);
+}
+.thread-summary .summary-icon-changes,
+.thread-summary .summary-icon-sources {
+  color: inherit;
+}
+
+.thread-summary-task {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.thread-summary-repo {
+  inline-size: 100%;
+  min-block-size: 30px;
+  margin-block-start: 3px;
+  padding: 3px 0;
+  gap: 10px;
+  text-align: start;
+}
+
+.thread-summary :is(.summary-icon, .resource-brand-icon) {
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+
+.summary-icon {
+  color: light-dark(#5f5488, #c8b5f1);
+}
+.summary-icon-changes,
+.summary-icon-agent {
+  color: light-dark(#24674c, #81d6a9);
+}
+.summary-icon-sidechat,
+.summary-icon-image,
+.summary-icon-react,
+.summary-icon-typescript {
+  color: light-dark(#215e9e, #86bdf8);
+}
+.summary-icon-server,
+.summary-icon-agent-person {
+  color: light-dark(#176675, #80d1df);
+}
+.summary-icon-agent-spark,
+.summary-icon-javascript,
+.summary-icon-python {
+  color: light-dark(#8a4e10, #f4be73);
+}
+
+.thread-summary-repo-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread-summary-lines {
+  flex: none;
+  margin-inline-start: auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.thread-summary-lines > :first-child {
+  color: var(--text-diff-add);
+}
+.thread-summary-lines > :last-child {
+  color: var(--text-diff-remove);
+}
+
+.thread-summary .thread-summary-section {
+  color: var(--summary-secondary);
+}
+.thread-summary .thread-summary-section :is(h2, p) {
+  color: inherit;
+}
+@media (hover: hover) and (pointer: fine) {
+  button.thread-summary-trigger:enabled:hover:not([aria-expanded="true"], :active) {
+    background: var(--surface-hover);
+    color: var(--text-selected);
+  }
+  .thread-summary
+    :is(.thread-summary-section, .thread-summary-repo):not(
+      :disabled,
+      [aria-disabled="true"]
+    ):hover {
+    color: var(--text-selected);
+  }
+}
+button.thread-summary-trigger:enabled:is([aria-expanded="true"], :active) {
+  background: var(--rail-selected);
+  color: var(--text-selected);
+}
+.thread-summary
+  :is(.thread-summary-section, .thread-summary-repo):not(:disabled, [aria-disabled="true"]):active {
+  color: var(--text-selected);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+/* Keep keyboard focus distinct from pointer feedback. */
+:is(button.thread-summary-trigger, .thread-summary-section, .thread-summary-repo):focus-visible {
+  outline: none;
+  background-color: light-dark(#ccdbf0, #3b5069);
+  color: var(--text-selected);
+}
+
+@media (forced-colors: active) {
+  .thread-summary {
+    border-color: CanvasText;
+  }
+
+  button.thread-summary-trigger[aria-expanded="true"] {
+    border-color: ButtonText;
+  }
+
+  :is(button.thread-summary-trigger, .thread-summary-section, .thread-summary-repo):focus-visible {
+    forced-color-adjust: none;
+    border-color: transparent;
+    color: HighlightText;
+    background-color: Highlight;
+  }
+  .summary-icon {
+    color: currentColor;
+  }
+  :focus-visible .summary-icon {
+    color: HighlightText;
+  }
+  button.thread-summary-trigger:enabled:active:not(:focus-visible) {
+    outline: 2px dashed Highlight;
+    outline-offset: -2px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button.thread-summary-trigger:enabled:hover:not(
+        :active,
+        :focus-visible,
+        [aria-expanded="true"]
+      ) {
+      border-color: ButtonText;
+    }
+    .thread-summary
+      :is(.thread-summary-section, .thread-summary-repo):not(
+        :disabled,
+        [aria-disabled="true"]
+      ):hover {
+      text-decoration: underline;
+      text-underline-offset: 0.15em;
+    }
+  }
+  .thread-summary
+    :is(.thread-summary-section, .thread-summary-repo):not(
+      :disabled,
+      [aria-disabled="true"]
+    ):active {
+    text-decoration-style: double;
+  }
+}
+
+.thread-summary > section:not(:first-child) {
+  margin-block-start: 10px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--border-subtle);
+}
+.thread-summary ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.thread-summary li {
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+}
+
+.thread-summary-section::after {
+  content: "";
+  inline-size: 0.38em;
+  block-size: 0.38em;
+  margin-inline: auto 6px;
+  border-inline-end: 1px solid currentColor;
+  border-block-end: 1px solid currentColor;
+  transform: rotate(-45deg);
+}
+.thread-summary-section[aria-expanded="true"]:not(:hover, :focus-visible)::after {
+  opacity: 0;
+}
+.thread-summary-section[aria-expanded="true"]::after {
+  transform: rotate(45deg);
+}
+.thread-summary .thread-summary-count {
+  color: var(--summary-secondary);
+}
+.thread-summary .thread-summary-count {
+  padding: 3px 5px;
+}
+
+.thread-summary-children li {
+  padding: 0;
+}
+.thread-summary-child {
+  justify-content: space-between;
+}
+.thread-summary-child-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 28px;
+}
+.thread-summary-child .thread-summary-child-label {
+  min-block-size: 0;
+}
+.thread-summary-child .thread-summary-child-label {
+  min-inline-size: 0;
+}
+.thread-summary-child-label > bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread-summary-agent-overview {
+  color: var(--summary-secondary);
+}
+.thread-summary-agent-stack {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.thread-summary-agent-overview > .thread-summary-agent-chevron {
+  margin-inline-start: auto;
+  color: currentColor;
+}
+.thread-summary-agent-overview[aria-expanded="true"] > .thread-summary-agent-chevron {
+  rotate: 90deg;
+}
+@media (hover: hover) and (pointer: fine) and (forced-colors: none) {
+  .thread-summary-agent-overview:not([aria-expanded="true"], :hover, :focus-visible)
+    > .thread-summary-agent-chevron {
+    opacity: 0;
+  }
+}
+.thread-summary-child-meta {
+  flex: none;
+  color: var(--summary-secondary);
+  font-size: 0.75rem;
+}
+.thread-summary-child bdi {
+  font-variant-numeric: tabular-nums;
+}
+:is(.thread-summary-child, .thread-summary-child-check-button)[aria-disabled="true"] {
+  cursor: default;
+}
+.thread-summary-child-check-button {
+  flex: none;
+  inline-size: auto;
+}
+.thread-summary-count:empty {
+  padding: 0;
+}
+@media (forced-colors: active) {
+  .thread-summary
+    :is(.thread-summary-child, .thread-summary-child-check-button)[aria-disabled="true"] {
+    color: GrayText;
+  }
+}
+
+.thread-summary-surface[data-open="false"] {
+  pointer-events: none;
+  opacity: 0;
+}
+:where(:root[data-motion="on"]) {
+  .thread-summary-surface:not([hidden]) {
+    transition:
+      opacity 130ms ease-out,
+      transform 140ms ease-out;
+  }
+  .thread-summary-surface[data-open="false"] {
+    transform: translateY(-4px);
+  }
+}
+@starting-style {
+  :where(:root[data-motion="on"]) {
+    .thread-summary-surface[data-open="true"] {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+}
+.project-bar:has(.main-summary-anchor),
+.turn-review-heading {
+  position: relative;
+  z-index: 3;
+}
+.main-summary-anchor:empty {
+  display: none;
+}
+.turn-review-heading > h2 {
+  margin-inline-end: auto;
+}
+.thread-summary-sources li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 30px;
+  padding-block: 2px;
+  color: var(--summary-secondary);
+}
+.thread-summary-sources li bdi {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread-summary .thread-summary-more {
+  color: var(--summary-secondary);
+}
+.main-summary-anchor > .thread-summary-surface:not([hidden]) {
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 8px;
+  inline-size: min(20rem, calc(100% - 16px));
+  max-block-size: calc(100dvh - 9rem);
+  z-index: 3;
+}

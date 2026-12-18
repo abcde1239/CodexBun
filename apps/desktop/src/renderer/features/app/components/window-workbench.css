@@ -1,0 +1,60 @@
+/* The shell owns responsive display rules; explicitly remove its grid track
+   while settings occupies the content area below the live native caption. */
+.window-frame > .shell[hidden] {
+  display: none;
+}
+
+.startup-page {
+  min-block-size: var(--shell-height);
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 0.65rem;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.startup-page h1 {
+  font-size: 1.375rem;
+  font-weight: 600;
+}
+
+.startup-page p,
+.startup-continue button {
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.startup-continue {
+  min-block-size: 2.25rem;
+}
+
+.startup-page p {
+  font-size: 1rem;
+  line-height: 1.5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  min-block-size: 2rem;
+  max-inline-size: 100%;
+}
+
+.startup-continue button {
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.5rem;
+  background: var(--surface-page);
+}
+
+@media (hover: hover) {
+  .startup-continue button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    color: var(--text-primary);
+    background: var(--surface-hover);
+  }
+}
+
+.startup-continue button:active {
+  background: var(--surface-active);
+}

@@ -1,0 +1,121 @@
+.chat-turn-fold-row:not([hidden]) {
+  display: contents;
+}
+
+.chat-turn-fold-row[hidden] {
+  display: none;
+}
+
+:where(:root[data-motion="on"]) {
+  @supports (block-size: calc-size(auto, size)) and (transition-behavior: allow-discrete) and
+    (interactivity: inert) {
+    /* Keep a box while the turn is live so completion can transition from its current size. */
+    .chat-turn > .chat-turn-fold-row[data-fold-motion] {
+      display: flex;
+      flex: none;
+      flex-direction: column;
+      gap: inherit;
+      min-inline-size: 0;
+      min-block-size: 0;
+      block-size: calc-size(auto, size);
+      overflow: clip;
+      transition:
+        block-size 150ms ease-out,
+        margin-block-end 150ms ease-out,
+        display 150ms allow-discrete;
+    }
+
+    .chat-turn > .chat-turn-fold-row[data-fold-motion][hidden] {
+      display: none;
+      block-size: 0;
+      /* Cancel this item's following flex gap before display removes it. */
+      margin-block-end: calc(-1 * var(--chat-turn-row-gap));
+      interactivity: inert;
+    }
+
+    .chat-turn > .chat-turn-fold-toggle[data-fold-enter] {
+      min-block-size: 0;
+      block-size: calc-size(auto, max(28px, size));
+      overflow: clip;
+      transition:
+        block-size 150ms ease-out,
+        margin-block-end 150ms ease-out,
+        padding-block 150ms ease-out;
+    }
+
+    @starting-style {
+      .chat-turn > .chat-turn-fold-row[data-fold-motion][id]:not([hidden]),
+      .chat-turn > .chat-turn-fold-toggle[data-fold-enter] {
+        block-size: 0;
+        margin-block-end: calc(-1 * var(--chat-turn-row-gap));
+      }
+
+      .chat-turn > .chat-turn-fold-toggle[data-fold-enter] {
+        padding-block: 0;
+      }
+    }
+  }
+}
+
+.chat-turn-fold-toggle,
+.context-compaction-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--chat-reading-size, var(--chat-message-size, 0.9375rem));
+}
+
+.chat-turn-fold-toggle {
+  min-block-size: 28px;
+  align-self: flex-start;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chat-turn-fold-toggle:hover {
+    color: var(--text-transcript);
+  }
+}
+
+.chat-turn-fold-toggle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.chat-turn-fold-toggle:active {
+  color: var(--text-transcript);
+}
+
+.chat-turn-fold-chevron,
+.context-compaction-row svg {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chat-turn-fold-toggle[aria-expanded="true"] .chat-turn-fold-chevron {
+  transform: rotate(90deg);
+}
+
+:where(:root[data-motion="on"]) {
+  .chat-turn-fold-chevron {
+    transition: transform 120ms ease;
+  }
+}
+
+@media (forced-colors: active) {
+  .chat-turn-fold-toggle:focus-visible {
+    outline-color: Highlight;
+  }
+}

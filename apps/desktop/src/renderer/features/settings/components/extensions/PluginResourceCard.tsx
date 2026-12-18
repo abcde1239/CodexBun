@@ -1,0 +1,195 @@
+import type { ManagedResource, ResourceAction } from "@shared/resources/resourceManagement";
+import { ResourceIcon } from "@renderer/features/composer/components/resources/ResourceMention";
+import type { View } from "../../state/pluginNavigation";
+
+export function PluginResourceIcon({
+  row,
+  skill = false,
+}: {
+  row: ManagedResource;
+  skill?: boolean;
+}) {
+  return (
+    <span className="plugin-icon">
+      <ResourceIcon
+        kind={skill ? "skills" : "plugins"}
+        presentation={row.icon ? { icon: row.icon } : undefined}
+      />
+    </span>
+  );
+}
+
+export const resourceActionLabels = {
+  install: "安装",
+  enable: "启用",
+  disable: "停用",
+  uninstall: "卸载",
+  update: "更新",
+};
+export function ResourceCard({
+  row,
+  view,
+  busy,
+  act,
+  open,
+  manage,
+  usePrompt,
+}: {
+  row: ManagedResource;
+  view: View;
+  busy: boolean;
+  act: (action: ResourceAction) => void;
+  open?: (target: HTMLElement) => void;
+  manage?: () => void;
+  usePrompt?: (prompt: string, source: string) => void;
+}) {
+  const { starterPrompt } = row;
+  const tryPlugin =
+    row.installed && row.state === "enabled" && starterPrompt && usePrompt
+      ? () => usePrompt(starterPrompt, row.source)
+      : undefined;
+  const description =
+    view === "market" && row.publisher
+      ? [row.publisher, row.description].filter(Boolean).join(" · ")
+      : row.description;
+  return (
+    <article data-navigable={Boolean(open)}>
+      <PluginResourceIcon row={row} skill={view === "skills"} />
+      <div className="plugin-copy">
+        <h3>
+          {open ? (
+            <button
+              type="button"
+              className="plugin-card-link"
+              data-plugin-card-key={row.key}
+              onClick={(event) => open(event.currentTarget)}
+            >
+              {row.title}
+            </button>
+          ) : (
+            row.title
+          )}
+        </h3>
+        {description && <p title={description}>{description}</p>}
+        {row.state === "disabled" && <small>已停用</small>}
+      </div>
+      <ResourceActions row={row} busy={busy} act={act} manage={manage} tryPlugin={tryPlugin} />
+    </article>
+  );
+}
+
+export function ResourceActions({
+  row,
+  busy,
+  act,
+  detail = false,
+  manage,
+  tryPlugin,
+}: {
+  row: ManagedResource;
+  busy: boolean;
+  act: (action: ResourceAction) => void;
+  detail?: boolean;
+  manage?: () => void;
+  tryPlugin?: () => void;
+}) {
+  const actions: ResourceAction[] = manage ? [] : [row.state === "enabled" ? "disable" : "enable"];
+  if (row.canUpdate) actions.push("update");
+  if (row.installed) actions.push("uninstall");
+  function closeMenu(button: HTMLButtonElement) {
+    const menu = button.closest("details");
+    if (!menu) return;
+    menu.open = false;
+    menu.querySelector("summary")?.focus();
+  }
+  return (
+    <div className="plugin-card-action">
+      {row.state === "blocked" ? (
+        <small>受策略限制</small>
+      ) : row.state === "available" ? (
+        <button
+          type="button"
+          className={detail ? "plugin-add" : "plugin-install"}
+          aria-label={"安装 " + row.title}
+          title={"安装 " + row.title}
+          disabled={busy}
+          onClick={() => act("install")}
+        >
+          {detail ? (
+            "＋ 安装插件"
+          ) : (
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+            >
+              <path d="M8 1v14M1 8h14" />
+            </svg>
+          )}
+        </button>
+      ) : (
+        <details
+          className={manage ? "plugin-actions plugin-gallery-actions" : "plugin-actions"}
+          name="plugin-actions"
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && e.currentTarget.open) {
+              e.stopPropagation();
+              e.currentTarget.open = false;
+              e.currentTarget.querySelector("summary")?.focus();
+            }
+          }}
+        >
+          <summary aria-label={"管理 " + row.title} title={"管理 " + row.title}>
+            •••
+          </summary>
+          <div>
+            {tryPlugin && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={(event) => {
+                  closeMenu(event.currentTarget);
+                  tryPlugin();
+                }}
+              >
+                立即试用
+              </button>
+            )}
+            {manage && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={(event) => {
+                  closeMenu(event.currentTarget);
+                  manage();
+                }}
+              >
+                设置
+              </button>
+            )}
+            {actions.map((action) => (
+              <button
+                key={action}
+                type="button"
+                disabled={busy}
+                className={manage && action === "uninstall" ? "plugin-gallery-remove" : undefined}
+                onClick={(event) => {
+                  closeMenu(event.currentTarget);
+                  act(action);
+                }}
+              >
+                {resourceActionLabels[action]}
+              </button>
+            ))}
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,228 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import { getChildTasks, stopChildTask } from "@renderer/services/conversations/childThreadStatus";
+import type { ChildTask } from "@shared/conversation/childThreadStatus";
+import { ToolIcon } from "@renderer/features/projectTools/components/ToolIcon";
+import { AgentAvatar } from "./AgentAvatar";
+import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
+import { ChildThreadRows } from "./ChildThreadRows";
+
+const labels: Record<ChildTask["state"], string> = {
+  running: "运行中或等待中",
+  completed: "本轮已完成",
+  failed: "本轮失败",
+  interrupted: "本轮已中断",
+  unknown: "状态未知",
+};
+
+type Props = ComponentProps<typeof ChildThreadRows> & {
+  workspacePath: string;
+  parentThreadId: string;
+  visible: boolean;
+  parentRunning?: boolean;
+  activityKey?: string;
+};
+
+export function ChildTaskList({
+  ids,
+  workspacePath,
+  parentThreadId,
+  visible,
+  parentRunning,
+  activityKey,
+  ...rows
+}: Props) {
+  // Streaming parent output can reconstruct the ID array without changing its contents.
+  const key = ids.join(",");
+  const enabled = visible && Boolean(rows.onOpen);
+  const [snapshot, setSnapshot] = useState<ChildTask[]>();
+  const requested =
+    rows.restoreFocus && ids.includes(rows.restoreFocus) ? rows.restoreFocus : undefined;
+  const [expanded, setExpanded] = useState(Boolean(requested));
+  useLayoutEffect(() => {
+    if (requested) setExpanded(true);
+  }, [requested]);
+  const listId = useId();
+  const [revision, refresh] = useState(0);
+  const [stopping, setStopping] = useState(false);
+  const [notice, setNotice] = useState("");
+  const operation = useRef<object>(undefined);
+  useEffect(
+    () => () => {
+      operation.current = undefined;
+    },
+    [workspacePath, parentThreadId],
+  );
+  useEffect(() => {
+    if (!enabled) return;
+    const children = key.split(",");
+    let current = true,
+      reading = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function read() {
+      clearTimeout(timer);
+      if (!current || reading || document.hidden) return;
+      reading = true;
+      try {
+        const result: ChildTask[] = [];
+        let live = false;
+        for (let offset = 0; offset < children.length; offset += 12) {
+          const part = await getChildTasks({
+            workspacePath,
+            parentThreadId,
+            childIds: children.slice(offset, offset + 12),
+          });
+          if (!current) return;
+          result.push(...part.tasks);
+          live ||= part.live;
+        }
+        setSnapshot(result);
+        if (live && (parentRunning || result.some((task) => task.state === "running")))
+          timer = setTimeout(read, 8000);
+      } catch {
+        if (current) {
+          setSnapshot((previous) =>
+            (previous ?? []).map((task) => ({
+              ...task,
+              state: "unknown",
+              activeTurnId: undefined,
+            })),
+          );
+          if (parentRunning) timer = setTimeout(read, 8000);
+        }
+      } finally {
+        reading = false;
+      }
+    }
+    void read();
+    document.addEventListener("visibilitychange", read);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", read);
+    };
+  }, [enabled, key, revision, workspacePath, parentThreadId, parentRunning, activityKey]);
+
+  const tasks = new Map((snapshot ?? []).map((task) => [task.id, task]));
+  const active = (snapshot ?? []).filter((task) => ids.includes(task.id) && task.activeTurnId);
+  const completed = ids.filter((id) => tasks.get(id)?.state === "completed").length;
+  const running = ids.filter((id) => tasks.get(id)?.state === "running").length;
+  const counts =
+    [completed ? `${completed} 完成` : "", running ? `${running} 运行中` : ""]
+      .filter(Boolean)
+      .join(" · ") || `${ids.length} 个智能体`;
+  async function stop(targets: ChildTask[]) {
+    if (operation.current || !targets.length) return;
+    const token = {};
+    operation.current = token;
+    setStopping(true);
+    setNotice("");
+    let accepted = 0;
+    for (const task of targets) {
+      if (operation.current !== token) return;
+      try {
+        if (
+          task.activeTurnId &&
+          (await stopChildTask({
+            workspacePath,
+            parentThreadId,
+            childThreadId: task.id,
+            expectedTurnId: task.activeTurnId,
+          }))
+        )
+          accepted++;
+      } catch {
+        /* A disconnected or changed route cannot confirm the request. */
+      }
+    }
+    if (operation.current !== token) return;
+    operation.current = undefined;
+    setStopping(false);
+    setNotice(
+      accepted === targets.length
+        ? "引擎已确认停止请求。"
+        : `已确认 ${accepted}/${targets.length} 个停止请求，请核对最新状态。`,
+    );
+    refresh((n) => n + 1);
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="thread-summary-repo thread-summary-agent-overview"
+        aria-expanded={expanded}
+        aria-controls={listId}
+        aria-label={`子智能体：${counts}，共 ${ids.length} 个`}
+        onClick={() => setExpanded((open) => !open)}
+      >
+        <span className="thread-summary-agent-stack">
+          {ids.slice(0, 4).map((id) => (
+            <AgentAvatar key={id} id={id} />
+          ))}
+        </span>
+        <span>{counts}</span>
+        <ToolIcon name="forward" className="summary-icon thread-summary-agent-chevron" />
+      </button>
+      <div id={listId} hidden={!expanded}>
+        {expanded && (
+          <ChildThreadRows
+            {...rows}
+            ids={ids}
+            trailing={
+              rows.onOpen
+                ? (id) => {
+                    const task = tasks.get(id);
+                    return task ? labels[task.state] : snapshot ? "状态未知" : "";
+                  }
+                : undefined
+            }
+            names={
+              new Map(
+                (snapshot ?? []).map((task) => [
+                  task.id,
+                  task.name || task.task || task.preview || "",
+                ]),
+              )
+            }
+            details={(id) => {
+              if (!rows.onOpen) return null;
+              if (!snapshot) return <LoadingSkeleton scene="control" label="正在读取子任务" />;
+              const task = tasks.get(id);
+              return (
+                <>
+                  {(task?.task || task?.preview) && (
+                    <p className="thread-summary-task" dir="auto">
+                      {task.task ? "委派的任务" : "会话预览"} · {task.task ?? task.preview}
+                    </p>
+                  )}
+                  <div className="thread-summary-child-status">
+                    {task?.activeTurnId && (
+                      <button
+                        type="button"
+                        className="thread-summary-repo thread-summary-child-check-button"
+                        disabled={stopping}
+                        onClick={() => void stop([task])}
+                      >
+                        停止本轮
+                      </button>
+                    )}
+                  </div>
+                </>
+              );
+            }}
+          />
+        )}
+        {expanded && active.length > 1 && (
+          <button
+            type="button"
+            className="thread-summary-repo"
+            disabled={stopping}
+            onClick={() => void stop(active)}
+          >
+            停止全部活动子任务（{active.length}）
+          </button>
+        )}
+        {expanded && notice && <p role="status">{notice}</p>}
+      </div>
+    </>
+  );
+}

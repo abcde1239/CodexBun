@@ -1,0 +1,509 @@
+import { channel } from "node:diagnostics_channel";
+import { expect, test, vi } from "vite-plus/test";
+import {
+  createDesktopToolTurn,
+  prepareDesktopToolSpecs,
+  unavailableDesktopTool,
+  type DesktopToolResult,
+} from "@host/codex/turns/desktopToolProtocol.ts";
+import {
+  beginComputerApprovalTiming,
+  createComputerTimings,
+} from "@host/codex/turns/computerTimings.ts";
+import {
+  ComputerObservation,
+  DesktopToolError,
+  type DesktopTools,
+} from "@host/platform/toolContract.ts";
+
+const spec = {
+  name: "list_projects",
+  description: "List projects",
+  inputSchema: { type: "object" },
+};
+const imageUrl =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAQCAIAAAD4YuoOAAAAHUlEQVR4nGNwmuJIU8QwasGoBaMWjFowasFQsAAA2yUuHyr7uacAAAAASUVORK5CYII=";
+const route = {
+  threadId: "thread",
+  turnId: "turn",
+  namespace: null,
+  tool: spec.name,
+  arguments: {},
+};
+
+test("validates unique flat functions and rejects unsupported or excessive specs", () => {
+  expect(prepareDesktopToolSpecs([spec])).toEqual([{ ...spec, type: "function" }]);
+  expect(() => prepareDesktopToolSpecs([spec, spec])).toThrow("Invalid desktop tool spec");
+  expect(() =>
+    prepareDesktopToolSpecs([{ ...spec, inputSchema: { description: "x".repeat(16_385) } }]),
+  ).toThrow("exceeds limits");
+  const hidden = JSON.parse(JSON.stringify({ ...spec, deferLoading: true })) as typeof spec;
+  expect(() => prepareDesktopToolSpecs([hidden])).toThrow("Invalid desktop tool spec");
+});
+
+test("exposes only curated failure details and never returns oversized or invalid results", async () => {
+  const busy = new DesktopToolError("busy");
+  busy.message = "private busy detail";
+  const call = vi.fn<DesktopTools["call"]>();
+  call.mockRejectedValueOnce(busy);
+  call.mockRejectedValueOnce(new Error("private exception"));
+  call.mockResolvedValueOnce({ long: "a".repeat(16_385) });
+  call.mockResolvedValueOnce({ invalid: Infinity });
+  const session = createDesktopToolTurn(route.threadId, new Set([spec.name]), call);
+  const signal = new AbortController().signal;
+  session.bind(route.turnId);
+  try {
+    const run = (callId: string) => session.request({ ...route, callId }, signal);
+    const response = {
+      success: false,
+      contentItems: [
+        {
+          type: "inputText",
+          text: "The target is busy. Ask the user to wait for it to become idle.",
+        },
+      ],
+    };
+    await expect(run("busy")).resolves.toEqual(response);
+    await expect(run("busy")).resolves.toEqual(response);
+    await expect(run("error")).resolves.toBe(unavailableDesktopTool);
+    await expect(run("large")).resolves.toBe(unavailableDesktopTool);
+    await expect(run("invalid")).resolves.toBe(unavailableDesktopTool);
+    expect(call).toHaveBeenCalledTimes(4);
+  } finally {
+    session.close();
+  }
+});
+
+test("dispatches both owned computer tools with image responses and rejects replay or a foreign identity", async () => {
+  const names = new Set(["computer_use", "browser_exec"]);
+  const call = vi.fn<DesktopTools["call"]>(
+    async ({ name }) => new ComputerObservation(name, imageUrl),
+  );
+  const session = createDesktopToolTurn(route.threadId, names, call);
+  const signal = new AbortController().signal;
+  session.bind(route.turnId);
+  try {
+    for (const tool of names) {
+      const request = { ...route, tool, callId: tool };
+      const response = {
+        success: true,
+        contentItems: [
+          { type: "inputText", text: tool },
+          { type: "inputImage", imageUrl },
+        ],
+      };
+      await expect(session.request(request, signal)).resolves.toEqual(response);
+      await expect(session.request(request, signal)).resolves.toEqual(response);
+      await expect(
+        session.request({ ...request, arguments: { other: true } }, signal),
+      ).resolves.toBe(unavailableDesktopTool);
+      await expect(session.request({ ...request, namespace: "other" }, signal)).resolves.toBe(
+        unavailableDesktopTool,
+      );
+      await expect(session.request({ ...request, turnId: "other" }, signal)).resolves.toBe(
+        unavailableDesktopTool,
+      );
+      await expect(session.request({ ...request, threadId: "other" }, signal)).resolves.toBe(
+        unavailableDesktopTool,
+      );
+    }
+    for (const tool of ["browser_step", "daily_browser"])
+      await expect(session.request({ ...route, tool, callId: tool }, signal)).resolves.toBe(
+        unavailableDesktopTool,
+      );
+    expect(call.mock.calls.map(([request]) => request.name)).toEqual([...names]);
+  } finally {
+    session.close();
+  }
+});
+
+function screenFixture() {
+  const args = {
+    key: "native:window:vision",
+    image: imageUrl as string | undefined,
+    recipient: { id: "model", label: "Model", sessionId: "connection" },
+    recipientSignal: new AbortController().signal,
+    switchWithoutImage: false,
+    abandon: false,
+    startedWaiting: false,
+    fail: false,
+  };
+  let revision = 0;
+  let serial = 0;
+  const handler: DesktopTools["call"] = async (request, signal) => {
+    request.computerRecipient = args.recipient;
+    request.computerRecipientSignal = args.recipientSignal;
+    const text = JSON.stringify(
+      request.name === "computer_use"
+        ? { elements: [{ index: ++revision, label: "Fresh control" }] }
+        : {
+            success: true,
+            results: [
+              {
+                action: "capture_screenshot",
+                value: { attached: !!args.image, tab_id: "original-tab" },
+              },
+              { action: "page_info", value: { text: `Fresh observation ${++revision}` } },
+            ],
+          },
+    );
+    if (args.fail) throw new DesktopToolError("computer_stopped");
+    if (args.abandon)
+      await new Promise<void>((_, reject) => {
+        args.startedWaiting = true;
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    return new ComputerObservation(
+      text,
+      args.image,
+      args.switchWithoutImage ? "reset" : { key: args.key },
+    );
+  };
+  const turn = () => {
+    const session = createDesktopToolTurn(
+      route.threadId,
+      new Set(["computer_use", "browser_exec"]),
+      handler,
+    );
+    session.bind(route.turnId);
+    return session;
+  };
+  const original = turn();
+  type Completion = (result: DesktopToolResult) => {
+    threadId?: string;
+    turnId?: string;
+    item?: Record<string, unknown>;
+  };
+  type CaptureOptions = { tool?: string; signal?: AbortSignal; owner?: typeof original };
+  async function capture({
+    tool = "computer_use",
+    signal = new AbortController().signal,
+    owner = original,
+  }: CaptureOptions = {}) {
+    const callId = `capture-${++serial}`;
+    const result = await owner.request({ ...route, tool, callId }, signal);
+    return {
+      result,
+      confirm: (completion?: Completion) => {
+        const patch = completion?.(result);
+        owner.complete(patch?.threadId ?? route.threadId, patch?.turnId ?? route.turnId, {
+          id: callId,
+          type: "dynamicToolCall",
+          status: "completed",
+          tool,
+          namespace: null,
+          ...result,
+          ...patch?.item,
+        });
+      },
+    };
+  }
+  async function read({
+    confirmed = true,
+    completion,
+    ...options
+  }: CaptureOptions & { confirmed?: boolean; completion?: Completion } = {}) {
+    const { result, confirm } = await capture(options);
+    if (confirmed) confirm(completion);
+    return result;
+  }
+  return { args, turn, read, capture };
+}
+
+test("omits only repeated delivered frames, preserves fresh controls, and periodically resends PNG", async () => {
+  const { read } = screenFixture();
+  expect((await read()).contentItems[1]?.imageUrl).toBe(imageUrl);
+  for (const index of [2, 3]) {
+    const { contentItems } = await read();
+    expect(contentItems).toHaveLength(1);
+    expect(JSON.parse(contentItems[0].text)).toMatchObject({
+      elements: [{ index, label: "Fresh control" }],
+      screen_unchanged: true,
+      screen_guidance: expect.stringContaining("Matching pixels do not verify any action"),
+    });
+  }
+  expect((await read()).contentItems[1]?.imageUrl).toBe(imageUrl);
+});
+
+test("sends a changed PNG on the same target and uses it for the next comparison", async () => {
+  const { read, args } = screenFixture();
+  expect((await read()).contentItems[1]?.imageUrl).toBe(imageUrl);
+  const changed =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAQCAIAAAD4YuoOAAAAHklEQVR4nGP4z8BAU0Rb00ctGLVg1IJRC0YtoBICAE7E/hC4KNCvAAAAAElFTkSuQmCC";
+  args.image = changed;
+  expect((await read()).contentItems[1]?.imageUrl).toBe(changed);
+  expect((await read()).contentItems).toHaveLength(1);
+  args.image = imageUrl;
+  expect((await read()).contentItems[1]?.imageUrl).toBe(imageUrl);
+});
+
+test("the same bytes on another route, target, mode, recipient, or turn are a fresh image", async () => {
+  const { read, args, turn } = screenFixture();
+  await read();
+  args.key = "dedicated:session:tab:document";
+  expect((await read({ tool: "browser_exec" })).contentItems[1]?.imageUrl).toBe(imageUrl);
+  const repeated = await read({ tool: "browser_exec" });
+  expect(repeated.contentItems).toHaveLength(1);
+  expect(JSON.parse(repeated.contentItems[0].text)).toMatchObject({
+    screen_unchanged: true,
+    results: [
+      { action: "capture_screenshot", value: { attached: false, tab_id: "original-tab" } },
+      { action: "page_info", value: { text: expect.stringContaining("Fresh observation") } },
+    ],
+  });
+  for (const key of [
+    "native:window:vision",
+    "native:window:som",
+    "native:other-window:som",
+    "native:window:som",
+  ]) {
+    args.key = key;
+    expect((await read()).contentItems[1]?.imageUrl).toBe(imageUrl);
+  }
+  args.image = undefined;
+  args.switchWithoutImage = true;
+  await read();
+  args.image = imageUrl;
+  args.switchWithoutImage = false;
+  expect((await read()).contentItems[1]?.imageUrl).toBe(imageUrl);
+  args.recipient = { ...args.recipient, sessionId: "different-connection" };
+  expect((await read()).contentItems[1]?.imageUrl).toBe(imageUrl);
+  args.recipient = { ...args.recipient, id: "other-model" };
+  expect((await read()).contentItems[1]?.imageUrl).toBe(imageUrl);
+  args.recipientSignal = new AbortController().signal;
+  expect((await read()).contentItems[1]?.imageUrl).toBe(imageUrl);
+  expect((await read({ owner: turn() })).contentItems[1]?.imageUrl).toBe(imageUrl);
+});
+
+test("an unacknowledged, failed, or aborted result cannot establish a frame reference or consume its resend budget", async () => {
+  const { read, args } = screenFixture();
+  expect((await read({ confirmed: false })).contentItems[1]?.imageUrl).toBe(imageUrl);
+  expect((await read()).contentItems[1]?.imageUrl).toBe(imageUrl);
+  args.key = "native:other:vision";
+  args.fail = true;
+  expect((await read()).success).toBe(false);
+  args.fail = false;
+  const aborted = new AbortController();
+  args.abandon = true;
+  const unfinished = read({ signal: aborted.signal });
+  await vi.waitFor(() => expect(args.startedWaiting).toBe(true));
+  aborted.abort();
+  expect(await unfinished).toBe(unavailableDesktopTool);
+  args.abandon = false;
+  args.key = "native:window:vision";
+  expect((await read()).contentItems).toHaveLength(1);
+  expect((await read()).contentItems).toHaveLength(1);
+  args.fail = true;
+  expect((await read()).success).toBe(false);
+  args.fail = false;
+  expect((await read()).contentItems[1]?.imageUrl).toBe(imageUrl);
+});
+
+test("a normal response ends the request signal before its exact echo confirms the frame", async () => {
+  const { capture, read } = screenFixture();
+  const requestLifetime = new AbortController();
+  const frame = await capture({ signal: requestLifetime.signal });
+  expect(frame.result.contentItems[1]?.imageUrl).toBe(imageUrl);
+  requestLifetime.abort();
+  frame.confirm();
+  expect((await read()).contentItems).toHaveLength(1);
+});
+
+test("a late echo cannot replace a newer confirmed frame for another target", async () => {
+  const { args, capture, read } = screenFixture();
+  const earlier = await capture();
+  expect(earlier.result.contentItems[1]?.imageUrl).toBe(imageUrl);
+  args.key = "native:other-window:vision";
+  expect((await read()).contentItems[1]?.imageUrl).toBe(imageUrl);
+  earlier.confirm();
+  expect((await read()).contentItems).toHaveLength(1);
+});
+
+test("only the matching successful completed item with the exact result can confirm an image", async () => {
+  const { read } = screenFixture();
+  const invalidCompletions = [
+    () => ({ threadId: "different-thread" }),
+    () => ({ turnId: "different-turn" }),
+    () => ({ item: { id: "different-call" } }),
+    () => ({ item: { namespace: "different-namespace" } }),
+    () => ({ item: { tool: "browser_exec" } }),
+    () => ({ item: { status: "inProgress" } }),
+    () => ({ item: { success: false } }),
+    (result: DesktopToolResult) => ({ item: { contentItems: result.contentItems.slice(0, 1) } }),
+    (result: DesktopToolResult) => ({
+      item: { contentItems: [{ type: "inputText", text: "different" }, result.contentItems[1]] },
+    }),
+  ];
+  for (const completion of invalidCompletions)
+    expect((await read({ completion })).contentItems[1]?.imageUrl).toBe(imageUrl);
+  expect((await read()).contentItems[1]?.imageUrl).toBe(imageUrl);
+  expect((await read({ confirmed: false })).contentItems).toHaveLength(1);
+  expect((await read()).contentItems[1]?.imageUrl).toBe(imageUrl);
+});
+
+test("reports owned tool round trips, scoped approval timing, and actual duplicate requests without payloads", async () => {
+  const diagnostics = channel("codexbun.computer.timings");
+  const events: unknown[] = [];
+  const collect = (event: unknown) => events.push(event);
+  diagnostics.subscribe(collect);
+  try {
+    const timings = createComputerTimings()!;
+    const call = vi.fn<DesktopTools["call"]>(async ({ name }) => {
+      if (name === "clarify") return JSON.stringify({ answer: "private answer" });
+      const end = beginComputerApprovalTiming();
+      expect(end).toBeDefined();
+      await Promise.resolve();
+      end?.();
+      end?.();
+      return new ComputerObservation("private OCR", imageUrl);
+    });
+    const session = createDesktopToolTurn(
+      route.threadId,
+      new Set(["computer_use", "clarify"]),
+      call,
+      timings,
+    );
+    try {
+      const signal = new AbortController().signal;
+      const capture = {
+        ...route,
+        tool: "computer_use",
+        callId: "private call",
+        arguments: { app: "private app" },
+      };
+      timings.start();
+      timings.noteNotification("foreign turn", "item");
+      expect(events).toHaveLength(1);
+      timings.noteNotification(route.turnId, "turn");
+      timings.noteNotification(route.turnId, "item");
+      const earlyCall = session.request(capture, signal);
+      timings.bind(route.turnId);
+      session.bind(route.turnId);
+      await expect(earlyCall).resolves.toMatchObject({ success: true });
+      await session.request(capture, signal);
+      await session.request({ ...capture, arguments: {} }, signal);
+      await session.request({ ...route, tool: "clarify", callId: "private question" }, signal);
+      expect(call).toHaveBeenCalledTimes(2);
+    } finally {
+      session.close();
+      timings.close();
+    }
+    expect(events).toEqual([
+      expect.objectContaining({ phase: "start", sinceStartMs: 0 }),
+      expect.objectContaining({ phase: "first_notification", sinceStartMs: expect.any(Number) }),
+      expect.objectContaining({
+        phase: "first_item_notification",
+        sinceStartMs: expect.any(Number),
+      }),
+      expect.objectContaining({ phase: "tool_request", tool: "computer_use", call: 1 }),
+      expect.objectContaining({
+        phase: "approval",
+        tool: "computer_use",
+        call: 1,
+        elapsedMs: expect.any(Number),
+      }),
+      expect.objectContaining({
+        phase: "tool_result",
+        tool: "computer_use",
+        call: 1,
+        outcome: "returned",
+        images: 1,
+        omittedImage: false,
+        textBytes: 11,
+      }),
+      expect.objectContaining({ phase: "duplicate_request", tool: "computer_use", call: 1 }),
+      expect.objectContaining({
+        phase: "tool_request",
+        tool: "clarify",
+        call: 2,
+        sincePreviousResultMs: expect.any(Number),
+      }),
+      expect.objectContaining({
+        phase: "tool_result",
+        tool: "clarify",
+        call: 2,
+        images: 0,
+        outcome: "returned",
+      }),
+      expect.objectContaining({ phase: "finish" }),
+    ]);
+    expect(JSON.stringify(events)).not.toMatch(/private|foreign|data:image|threadId|turnId/);
+  } finally {
+    diagnostics.unsubscribe(collect);
+  }
+});
+
+test("preserves exact native image and indexed controls while collapsing redundant visual labels", async () => {
+  const control = { index: 11, role: "button", label: "Play", frame: [5, 9, 80, 22] };
+  const unindexed = { role: "heading", label: "Playlist" };
+  const differentRole = { role: "caption", label: "Play" };
+  const handler: DesktopTools["call"] = async () =>
+    new ComputerObservation(
+      JSON.stringify({
+        mode: "som",
+        elements: [control, { ...control, index: 12 }],
+        observations: [{ role: "button", label: "Play" }, unindexed, differentRole, unindexed],
+      }),
+      imageUrl,
+    );
+  const session = createDesktopToolTurn(route.threadId, new Set(["computer_use"]), handler);
+  session.bind(route.turnId);
+  try {
+    const result = await session.request(
+      { ...route, callId: "capture", tool: "computer_use" },
+      new AbortController().signal,
+    );
+    expect(result.contentItems[1]?.imageUrl).toBe(imageUrl);
+    expect(JSON.parse(result.contentItems[0].text)).toEqual({
+      mode: "som",
+      elements: [control, { ...control, index: 12 }],
+      observations: [unindexed, differentRole],
+    });
+  } finally {
+    session.close();
+  }
+});
+
+test("computer execution budget excludes human approval but resumes with only unused time", async () => {
+  vi.useFakeTimers();
+  const resume = Promise.withResolvers<void>();
+  const waiting = Promise.withResolvers<void>();
+  const session = createDesktopToolTurn(
+    route.threadId,
+    new Set(["browser_exec"]),
+    async (_, signal) => {
+      await new Promise((resolve) => setTimeout(resolve, 30000));
+      const end = beginComputerApprovalTiming();
+      waiting.resolve();
+      await resume.promise;
+      end?.();
+      end?.();
+      await new Promise<void>((resolve) =>
+        signal.addEventListener("abort", () => resolve(), { once: true }),
+      );
+      return {};
+    },
+  );
+  try {
+    session.bind(route.turnId);
+    let settled = false;
+    const result = session
+      .request({ ...route, tool: "browser_exec", callId: "budget" }, new AbortController().signal)
+      .then((value) => {
+        settled = true;
+        return value;
+      });
+    await vi.advanceTimersByTimeAsync(30000);
+    await waiting.promise;
+    await vi.advanceTimersByTimeAsync(180000);
+    expect(settled).toBe(false);
+    resume.resolve();
+    await vi.advanceTimersByTimeAsync(89999);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(result).resolves.toBe(unavailableDesktopTool);
+  } finally {
+    session.close();
+    vi.useRealTimers();
+  }
+});

@@ -1,0 +1,73 @@
+.repository-actions {
+  display: grid;
+  gap: 8px;
+}
+.repository-actions label {
+  display: grid;
+  gap: 4px;
+  margin-block: 6px;
+}
+.environment-editor label {
+  display: grid;
+  gap: 4px;
+  margin-block: 8px;
+}
+.environment-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+.environment-editor input,
+.environment-editor select,
+.environment-editor textarea {
+  max-inline-size: 100%;
+  box-sizing: border-box;
+}
+.environment-editor fieldset {
+  min-inline-size: 0;
+}
+.repository-actions input,
+.repository-actions select,
+.programming-editor,
+.environment-editor textarea {
+  background: Canvas;
+  color: CanvasText;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: 6px;
+  min-inline-size: 0;
+  inline-size: 100%;
+  box-sizing: border-box;
+}
+.repository-actions button,
+.environment-editor button {
+  min-block-size: 28px;
+  margin: 3px;
+}
+.programming-operation pre,
+.repository-actions pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-block-size: 30rem;
+  overflow: auto;
+}
+.programming-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.programming-editor {
+  min-block-size: 22rem;
+  font: inherit;
+  resize: vertical;
+}
+.repository-actions :focus-visible,
+.environment-editor :focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.repository-actions button:disabled,
+.environment-editor button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

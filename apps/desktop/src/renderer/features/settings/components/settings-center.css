@@ -1,0 +1,986 @@
+/* Desktop settings reference: grouped navigation/search, neutral selected row and
+ * divided form rows. CodexMonitor dd61b9a settings.css: independent pane scroll
+ * and the compact list/detail layout, not its centered settings-card geometry. */
+.settings-center {
+  --settings-sidebar-size: clamp(13rem, 24vw, 18rem);
+  --settings-pad: 1.25rem;
+  position: relative;
+  height: var(--shell-height, 100dvh);
+  min-height: 0;
+  width: auto;
+  max-height: none;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  background: var(--rail-background);
+  display: grid;
+  grid-template-columns: var(--settings-sidebar-size) minmax(0, 1fr);
+}
+
+.settings-center :where(button, input, select) {
+  font: inherit;
+  color: inherit;
+}
+
+.settings-center button {
+  cursor: pointer;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+}
+
+@media (hover: hover) {
+  .settings-center button:where(:enabled:not([aria-disabled="true"])):hover {
+    background: var(--rail-hover);
+  }
+}
+
+.settings-center button:where(:enabled:not([aria-disabled="true"])):active,
+.settings-center button[aria-current="page"] {
+  background: var(--rail-selected);
+  color: var(--text-selected);
+}
+
+.settings-center :is(button, input, textarea, select, summary, h2):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.settings-center svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.settings-center-sidebar,
+.settings-center-detail {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.settings-center-sidebar {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 1.125rem 0.5rem 0;
+}
+
+/* Keep search available when the later categories scroll into view. Give
+ * focus outlines room on both edges inside the scrolling element. */
+.settings-center-sidebar nav {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0.5rem -0.5rem 0;
+  padding: 0.25rem 0.625rem 1rem 0.5rem;
+  scroll-padding-block: 0.25rem;
+  scrollbar-gutter: stable;
+}
+
+.settings-center-sidebar :is(h1, .settings-center-search) {
+  flex: none;
+}
+
+.settings-center-sidebar h1 {
+  margin: 0 0 0.875rem 0.5rem;
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+
+.settings-center-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: var(--text-muted);
+}
+
+.settings-center-search svg {
+  position: absolute;
+  left: 0.625rem;
+  pointer-events: none;
+}
+
+.settings-center-search input {
+  inline-size: 100%;
+  --settings-field-start: 2.25rem;
+}
+
+.settings-center-group,
+.settings-center-empty {
+  margin: 1.375rem 0.5rem 0.5rem;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.settings-center-sidebar nav > div:first-child .settings-center-group,
+.settings-center-empty {
+  margin-block-start: 0.25rem;
+}
+
+.settings-center-group {
+  color: var(--nav-caption);
+  font-weight: 600;
+}
+
+.settings-center-sidebar ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.settings-center-sidebar li button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 1.9375rem;
+  padding: 0.25rem 0.5rem;
+  text-align: start;
+  color: var(--nav-emphasis);
+  font-size: 0.875rem;
+  border-radius: 0.5rem;
+}
+
+.settings-center-sidebar .settings-center-disclosure,
+.settings-center .settings-center-back {
+  display: none;
+}
+
+.settings-center-detail {
+  border: 1px solid var(--border-subtle);
+  border-bottom: 0;
+  border-right: 0;
+  border-radius: 0.75rem 0 0;
+  background: var(--surface-page);
+}
+
+.settings-center-content {
+  container: settings-content / inline-size;
+  box-sizing: border-box;
+  max-width: 48rem;
+  margin-inline: auto;
+  padding: 2.25rem var(--settings-pad) 3rem;
+  overflow-wrap: anywhere;
+}
+
+.settings-center-content > header {
+  margin-bottom: 1.25rem;
+}
+
+.settings-center-content > header h2 {
+  margin: 0;
+  font-size: clamp(1.5rem, 2.6vw, 1.75rem);
+  line-height: 1.2;
+  font-weight: 650;
+}
+
+.settings-center-section h3 {
+  margin: 0;
+  padding-block: 0.8rem;
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+
+.settings-heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.settings-worktree-group > summary {
+  padding-block: 0.875rem;
+  cursor: pointer;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.settings-worktree-group > summary span {
+  margin-inline-start: 0.625rem;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.settings-worktree-group > summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.settings-worktree-group > .settings-center-form-row {
+  padding-inline-start: 1rem;
+}
+
+.settings-center-content > .settings-center-section + .settings-center-section {
+  margin-block-start: 2.5rem;
+}
+
+.settings-pet-preview {
+  display: grid;
+  min-block-size: 8rem;
+  align-content: center;
+  justify-items: center;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+}
+
+.settings-pet-preview > span {
+  display: block;
+  inline-size: 6rem;
+  aspect-ratio: 192 / 208;
+  overflow: hidden;
+}
+
+.settings-pet-preview img {
+  display: block;
+  width: 800%;
+  max-width: none;
+  height: auto;
+}
+
+.settings-pet-preview-art .loading-skeleton[data-scene="pet-preview"] .skeleton-art {
+  min-block-size: 0;
+}
+
+.settings-pet-preview-art .skeleton-pet-caption {
+  display: none;
+}
+
+.settings-pet-scale {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-pet-scale-label {
+  flex: 1 1 12rem;
+}
+
+.settings-pet-scale-label > span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.settings-pet-scale > input {
+  inline-size: clamp(5rem, 20vw, 10rem);
+  min-block-size: 1.625rem;
+  margin: 0;
+  accent-color: var(--text-primary);
+  cursor: pointer;
+}
+
+.settings-pet-scale > input:focus-visible {
+  outline: 0;
+  background: var(--rail-hover);
+  border-radius: 0.375rem;
+}
+
+.settings-pet-scale > input:active {
+  cursor: grabbing;
+}
+
+.settings-pet-scale > input:is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.settings-pet-scale > span {
+  min-inline-size: 4ch;
+  text-align: end;
+}
+
+@media (forced-colors: active) {
+  .settings-pet-scale > input:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+.settings-pet-library {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr));
+  gap: 0.625rem;
+  margin-block: 0.5rem 1.5rem;
+}
+
+.settings-pet-library label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.875rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.875rem;
+  cursor: pointer;
+}
+
+.settings-pet-library input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.settings-pet-library small {
+  display: block;
+  margin-block-start: 0.375rem;
+  color: var(--text-muted);
+}
+
+.settings-pet-library label:has(:checked) {
+  border-color: var(--accent);
+  background: var(--rail-selected);
+}
+
+@media (hover: hover) {
+  .settings-pet-library label:has(input:enabled):hover {
+    background: var(--rail-hover);
+  }
+}
+
+.settings-pet-library label:has(input:enabled):active {
+  background: var(--rail-selected);
+}
+
+.settings-pet-library label:has(input:disabled) {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.settings-center-section > p:not([role]) {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+/* Keep both follow-up modes visible, including keyboard and high-contrast selection. */
+.settings-follow-up {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0 0 0.875rem;
+  border: 0;
+}
+
+.settings-follow-up legend {
+  box-sizing: border-box;
+  inline-size: 100%;
+  padding: 0.875rem 0 0.5rem;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.settings-follow-up-options {
+  display: inline-grid;
+  grid-template-columns: repeat(2, 1fr);
+  padding: 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 2rem;
+}
+
+.settings-follow-up-options label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  padding: 0.375rem 0.625rem;
+  border-radius: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.settings-follow-up-options input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.settings-follow-up-options label:has(:checked) {
+  background: var(--surface-selected);
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  .settings-follow-up-options label:has(input:enabled:not(:checked)):hover {
+    background: var(--surface-hover);
+  }
+}
+
+.settings-follow-up-options label:has(input:enabled):active {
+  background: var(--surface-active);
+}
+
+.settings-follow-up-options label:has(:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.settings-follow-up p {
+  margin: 0.5rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.settings-center-section dl {
+  margin: 0;
+}
+
+.settings-center-section dl + h3 {
+  margin-top: 1.25rem;
+}
+
+.settings-center-section :is(dt, strong) {
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+
+.settings-center-section :is(dd, .settings-center-form-row > span:first-child > span) {
+  display: block;
+  margin: 0.25rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.settings-center-section :is(dl > div, .settings-center-form-row) {
+  border-top: 1px solid var(--border-subtle);
+  padding-block: 1rem;
+}
+
+.settings-center-form-row > span:first-child {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+}
+
+.settings-center-form-row > select {
+  max-inline-size: 100%;
+}
+
+.settings-center-section :is(.settings-center-key-row, .settings-center-form-row) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.settings-center-section .settings-center-switch-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  cursor: pointer;
+}
+
+.settings-center-switch {
+  display: grid;
+  place-items: center;
+  inline-size: 2rem;
+  min-block-size: 2rem;
+}
+
+.settings-center-switch > * {
+  grid-area: 1 / 1;
+}
+
+.settings-center-switch input {
+  inline-size: 100%;
+  block-size: 2rem;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.settings-center-switch-track {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  inline-size: 100%;
+  block-size: 1.25rem;
+  padding-inline: 0.125rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 36%, var(--surface-page));
+  color: white;
+  pointer-events: none;
+}
+
+.settings-center-switch-track::after {
+  content: "";
+  inline-size: 1rem;
+  block-size: 1rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.settings-center-switch {
+  --switch-travel: 0.75rem;
+}
+.settings-center-switch:dir(rtl) {
+  --switch-travel: -0.75rem;
+}
+.settings-center-switch input:checked + .settings-center-switch-track::after {
+  translate: var(--switch-travel) 0;
+}
+.settings-center-switch-row:has(input:disabled) {
+  cursor: default;
+}
+:where(:root[data-motion="on"]) {
+  .settings-center-switch-track {
+    transition:
+      background-color var(--motion-feedback),
+      color var(--motion-feedback),
+      border-color var(--motion-feedback);
+  }
+  .settings-center-switch-track::after {
+    transition:
+      translate var(--motion-feedback) ease-out,
+      scale var(--motion-feedback) ease-out;
+  }
+}
+@media (hover: hover) {
+  .settings-center-switch-row:has(input:enabled):hover .settings-center-switch-track {
+    background: color-mix(in srgb, var(--text-primary) 45%, var(--surface-page));
+  }
+}
+
+.settings-center-switch-row:has(input:enabled):active .settings-center-switch-track::after {
+  scale: 0.86;
+}
+
+.settings-center-switch input:checked + .settings-center-switch-track {
+  background: #008cff;
+}
+.settings-center-switch-row:has(input:disabled) .settings-center-switch-track {
+  opacity: 0.55;
+}
+
+@media (hover: hover) {
+  .settings-center-switch-row:has(input:enabled):hover
+    input:checked
+    + .settings-center-switch-track {
+    background: #007adf;
+  }
+}
+
+.settings-center-switch input:focus-visible + .settings-center-switch-track {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.settings-center-key-row dd {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.settings-center kbd {
+  display: inline-block;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.3125rem;
+  background: var(--rail-background);
+  color: var(--text-primary);
+  padding: 0.0625rem 0.375rem;
+  font-family: var(--font-mono);
+}
+
+.settings-center .settings-center-error {
+  color: var(--text-error);
+  font-size: 0.8125rem;
+}
+
+@media (max-width: 720px) {
+  .settings-center {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-center-sidebar[data-detail="true"],
+  .settings-center-detail[data-detail="false"] {
+    display: none;
+  }
+
+  .settings-center-sidebar .settings-center-disclosure {
+    display: block;
+    margin-left: auto;
+    color: var(--text-muted);
+  }
+
+  .settings-center-detail {
+    border: 0;
+    border-radius: 0;
+  }
+
+  .settings-center .settings-center-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 2rem;
+    margin: 0.75rem 0.75rem 0;
+    padding: 0 0.375rem;
+    border-radius: 0.5rem;
+    font-size: 0.8125rem;
+  }
+
+  .settings-center-content {
+    padding: 1.25rem 1rem 2rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .settings-center-switch input {
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    opacity: 1;
+  }
+
+  .settings-center-switch-track {
+    display: none;
+  }
+
+  .settings-center button[aria-current="page"] {
+    border-color: Highlight;
+  }
+
+  .settings-center :is(button, input, textarea, select, summary, h2):focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+/* These settings opt in to existing renderer tokens; default leaves the theme's
+ * definitions in charge. Keep explicit Windows and CJK fallback families. */
+:root[data-ui-font="system"] {
+  --font-ui: system-ui, "Microsoft YaHei UI", sans-serif;
+}
+
+:root[data-ui-font="yahei"] {
+  --font-ui: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-code-font="system"] {
+  --font-mono: ui-monospace, monospace;
+}
+
+:root[data-code-font="cascadia"] {
+  --font-mono: "Cascadia Mono", Consolas, "Microsoft YaHei UI", ui-monospace, monospace;
+}
+
+.settings-center-section :is(.settings-center-form-row, .settings-center-error) + h3 {
+  margin-top: 1.25rem;
+}
+
+.settings-center-content .settings-center-action {
+  min-block-size: 2rem;
+  padding-inline: 0.625rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  background: var(--rail-background);
+  font-size: 0.875rem;
+}
+
+@media (hover: hover) {
+  .settings-center-content .settings-center-action:hover:not(:disabled, [aria-disabled="true"]) {
+    background: var(--rail-hover);
+  }
+}
+
+.worktree-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+.settings-center-form-row bdi {
+  overflow-wrap: anywhere;
+}
+
+.computer-grant-details {
+  margin-block-start: 0.25rem;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.computer-grant-details summary {
+  inline-size: fit-content;
+  padding-block: 0.1875rem;
+  cursor: pointer;
+}
+
+.settings-center-content .settings-center-action:active:not(:disabled, [aria-disabled="true"]) {
+  background: var(--rail-selected);
+}
+
+.settings-center-content .settings-center-action:disabled {
+  background: transparent;
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.settings-pairing-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+  border-block-start: 1px solid var(--border-subtle);
+  padding-block: 0.875rem 1rem;
+}
+
+.settings-pairing-field > p,
+.settings-center-status {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.settings-pairing-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block-start: 0.375rem;
+  max-inline-size: 38rem;
+}
+
+.settings-origin-summary bdi {
+  overflow-wrap: anywhere;
+}
+
+.settings-origin-summary > span {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  user-select: text;
+}
+
+.settings-mobile-origin input {
+  flex: 1 1 15rem;
+}
+
+@container settings-content (max-width: 28rem) {
+  .settings-mobile-origin input {
+    flex-basis: 100%;
+    min-inline-size: 0;
+  }
+
+  .settings-mobile-origin .settings-pairing-controls {
+    justify-content: flex-end;
+  }
+}
+
+.settings-pairing-controls .settings-pairing-digits {
+  inline-size: 10.25rem;
+  font: 500 1.0625rem var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.55em;
+  text-align: center;
+  text-indent: 0.55em;
+}
+
+.settings-pairing-field > [role="alert"] {
+  color: var(--text-error);
+}
+
+.settings-pairing-controls .settings-center-action {
+  flex: none;
+  min-block-size: 2.375rem;
+  padding-inline: 0.875rem;
+  border-radius: 0.625rem;
+  white-space: nowrap;
+}
+
+.settings-mobile-pairing-qr {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  padding-block: 0.875rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.settings-mobile-pairing-qr img {
+  inline-size: min(15rem, 100%);
+  block-size: auto;
+  padding: 0.75rem;
+  background: white;
+  border-radius: 0.5rem;
+}
+
+.settings-center-status {
+  min-block-size: 1.25rem;
+  margin-block: 0.5rem 0;
+}
+
+.settings-center-projects {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.settings-center-projects li {
+  display: grid;
+  gap: 0.25rem;
+  padding-block: 0.875rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.settings-center-projects li > span {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+@media (forced-colors: active) {
+  .settings-center-content .settings-center-action:disabled {
+    color: GrayText;
+    border-color: GrayText;
+  }
+}
+
+.settings-organization {
+  margin-block-start: 1.25rem;
+}
+.settings-organization h4 {
+  margin: 1rem 0 0;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+.settings-organization-name {
+  display: grid;
+  gap: 0.375rem;
+  margin-block: 0.625rem;
+}
+.settings-organization-name > div,
+.settings-organization-actions,
+.settings-organization-assignment {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.settings-organization-name input {
+  flex: 1;
+}
+.settings-organization-groups {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.settings-organization-group {
+  padding-block: 0.5rem;
+  border-block-end: 1px solid var(--border-subtle);
+}
+.settings-organization-confirm {
+  margin-block-start: 0.5rem;
+}
+.settings-organization-confirm .settings-organization-actions {
+  margin-block-start: 0.375rem;
+}
+.settings-center-projects .settings-organization-actions {
+  margin-block-start: 0.25rem;
+}
+/* Inputs also match :focus-visible after a click or the initial search autofocus. */
+@media (forced-colors: none) {
+  .settings-center:not([data-keyboard-focus])
+    :is(button, input, textarea, select, summary, [tabindex]):focus,
+  .settings-center:not([data-keyboard-focus]) label:has(input:focus) {
+    outline: none;
+  }
+  .settings-center:not([data-keyboard-focus]) input:focus + span {
+    outline: none;
+  }
+}
+
+.settings-center .settings-icon-button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-color: transparent;
+  border-radius: 0.5rem;
+  color: var(--text-muted);
+  background: transparent;
+}
+
+.settings-center .settings-icon-button:is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.settings-center .settings-link-row,
+.settings-mode-help > summary {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.875rem 0.25rem;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.settings-center .settings-link-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  text-align: start;
+}
+
+.settings-link-row > span > span {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.settings-link-row::after {
+  content: "";
+  flex: none;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-inline-end: 0.375rem;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.settings-link-row[aria-expanded="false"]::after {
+  transform: translateY(-0.0625rem) rotate(135deg);
+}
+.settings-link-row[aria-expanded="true"]::after {
+  transform: translateY(0.0625rem) rotate(-45deg);
+}
+.settings-facts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+.settings-center .settings-facts dd {
+  min-width: 0;
+  margin: 0;
+  margin-inline-start: auto;
+  text-align: end;
+}
+@media (forced-colors: active) {
+  .settings-follow-up-options label:has(:checked) {
+    color: Highlight;
+    text-decoration: underline;
+  }
+  .settings-center .settings-icon-button:is(:disabled, [aria-disabled="true"]) {
+    color: GrayText;
+    opacity: 1;
+  }
+}

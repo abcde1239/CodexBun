@@ -1,0 +1,168 @@
+import { useLayoutEffect, useRef } from "react";
+import type { ComposerSuggestion } from "../../hooks/useComposerSuggestions";
+import { resourceKindLabel } from "../resources/resourceDraftTypes";
+import { ResourceIcon } from "../resources/ResourceMention";
+import { ComputerIcon } from "./ComputerIcon";
+import "./composer-suggestions.css";
+
+const paths: Record<string, string> = {
+  mcp: "M4 12 12 4a4 4 0 015.6 5.6L10 17m-3-2 8-8m3 2a4 4 0 012 6l-6 6-3-3",
+  pet: "M4 10 3 4l6 3a12 12 0 016 0l6-3-1 6a8 7 0 11-16 0ZM9 13v1m6-1v1m-4 3h2",
+  usage: "M3 17a10 10 0 0118 0M12 16l5-6M6 14h1m5-6v1",
+  review: "M4 4h16v12H9l-5 4zM8 10l3 3 5-6",
+  model: "M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5m-9 5v10",
+  reasoning: "M9 18h6m-5 3h4M9 15a7 7 0 116 0l-1 1h-4z",
+  files: "M9 14V6a4 4 0 0 1 8 0v10a6 6 0 0 1-12 0V8m8-2v10a2 2 0 0 1-4 0v-2",
+  plan: "M9 5H5v16h14V5h-4M9 3h6v4H9zM8 11h8m-8 4h8m-8 3h5",
+  sketch: "M2 17C8 8 18 1 20 5s-12 11-12 15 8-6 10-4-1 4 4 4",
+  apps: "M9 4v5m6-5v5m-8 0h10v4a5 5 0 0 1-10 0V9Zm5 9v3",
+  skills: "M4 7l4-4 4 4-4 4-4-4zm8 8 4-4 4 4-4 4-4-4zM4 17l3-3m3-3 3-3m3-3 2-2",
+  side: "M3 4h18v16H3zM15 4v16m3-11v6",
+  new: "M3 4h18v16H3zM8 12h8m-4-4v8",
+  command: "M4 4h16v16H4zM7 9l3 3-3 3m6 0h4",
+  "theme-create":
+    "M12 3a9 9 0 0 0 0 18h1a2 2 0 0 0 1.5-3.3A2.2 2.2 0 0 1 16 14h2a3 3 0 0 0 3-3c0-4.4-4-8-9-8ZM7 12h.5M9 8h.5m4-1h.5m3 3h.5",
+  check: "m5 12 4 4L19 6",
+};
+
+function SuggestionIcon({ name }: { name: string }) {
+  if (name === "computer") return <ComputerIcon />;
+  if (name === "plugins") return <ResourceIcon kind="plugins" />;
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={Object.hasOwn(paths, name) ? paths[name] : paths.command} />
+    </svg>
+  );
+}
+
+function groupLabel(group: ComposerSuggestion["group"]) {
+  if (group === "commands") return undefined;
+  return group === "add" ? "添加" : resourceKindLabel(group);
+}
+
+export function ComposerSuggestions({
+  id,
+  trigger,
+  items,
+  status,
+  activeIndex,
+  highlightAt,
+  choose,
+}: {
+  id: string;
+  trigger: "@" | "$" | "/";
+  items: readonly ComposerSuggestion[];
+  status?: string;
+  activeIndex: number;
+  highlightAt: (index: number) => void;
+  choose: (id: string) => void;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const activeOption = useRef<HTMLDivElement>(null);
+  const activeId = items[activeIndex]?.id;
+  useLayoutEffect(() => {
+    const node = panel.current;
+    const anchor = node?.parentElement;
+    if (!node || !anchor) return;
+    const size = () => {
+      const { top, bottom } = anchor.getBoundingClientRect();
+      const below = window.innerHeight - bottom;
+      const down = top < 320 && below > top;
+      node.dataset.placement = down ? "below" : "above";
+      node.style.setProperty("--suggestion-room", `${Math.max(0, (down ? below : top) - 16)}px`);
+    };
+    window.addEventListener("scroll", size, true);
+    size();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(size) : null;
+    observer?.observe(anchor);
+    window.addEventListener("resize", size);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("scroll", size, true);
+      window.removeEventListener("resize", size);
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const node = panel.current;
+    const option = activeOption.current;
+    if (!node || !option) return;
+    const outer = node.getBoundingClientRect();
+    const row = option.getBoundingClientRect();
+    if (row.bottom > outer.bottom) node.scrollTop += row.bottom - outer.bottom;
+    else if (row.top < outer.top) node.scrollTop -= outer.top - row.top;
+  }, [activeIndex, activeId]);
+  const groups = new Map<
+    ComposerSuggestion["group"],
+    { item: ComposerSuggestion; index: number }[]
+  >();
+  items.forEach((item, index) => {
+    const rows = groups.get(item.group);
+    if (rows) rows.push({ item, index });
+    else groups.set(item.group, [{ item, index }]);
+  });
+
+  return (
+    <div className="composer-suggestions-panel" ref={panel}>
+      {items.length > 0 && (
+        <div id={id} role="listbox" aria-label={trigger === "/" ? "会话命令" : "引用建议"}>
+          {[...groups].map(([group, rows]) => {
+            const label = groupLabel(group);
+            const options = rows.map(({ item, index }) => (
+              <div
+                key={item.id}
+                ref={index === activeIndex ? activeOption : undefined}
+                id={`${id}-${index}`}
+                role="option"
+                aria-selected={index === activeIndex}
+                aria-disabled={"disabled" in item && item.disabled ? true : undefined}
+                className="composer-suggestion"
+                data-icon={"reference" in item ? item.group : item.icon}
+                onMouseDown={(event) => event.preventDefault()}
+                onPointerDown={(event) => event.preventDefault()}
+                onMouseEnter={() => highlightAt(index)}
+                onClick={() => choose(item.id)}
+              >
+                {"reference" in item ? (
+                  <ResourceIcon {...item.reference} />
+                ) : (
+                  <SuggestionIcon name={item.icon ?? "command"} />
+                )}
+                <bdi>{item.title}</bdi>
+                {"description" in item && item.description && <small>{item.description}</small>}
+                {"active" in item && item.active && (
+                  <>
+                    <SuggestionIcon name="check" />
+                    <span className="chat-sr-only">已启用</span>
+                  </>
+                )}
+              </div>
+            ));
+            return label ? (
+              <div key={group} role="group" aria-labelledby={`${id}-${group}`}>
+                <p id={`${id}-${group}`} className="composer-suggestions-heading">
+                  {label}
+                </p>
+                {options}
+              </div>
+            ) : (
+              options
+            );
+          })}
+        </div>
+      )}
+      {status && (
+        <p className="composer-suggestions-status" role="status">
+          {status}
+        </p>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,225 @@
+import { readFileSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
+import { join } from "node:path";
+import { readSignedRelease } from "../../../../../../packages/update-protocol/node.ts";
+import {
+  feedLimit,
+  interval,
+  newer,
+  type Release,
+} from "../../../../../../packages/update-protocol/index.ts";
+import type { UpdateAction, UpdateState, UpdateMode } from "../../../shared/app/appUpdates.ts";
+import {
+  fetchEnvelope,
+  stageInstaller,
+  verifiedInstaller,
+} from "../../platform/windows/updates/download.ts";
+
+type Operation = "check" | "restore" | "download" | "reveal";
+const isMode = (value: unknown): value is UpdateMode =>
+  value === "manual" || value === "download" || value === "notify";
+export function createAppUpdates(options: {
+  userData: string;
+  version: string;
+  enabled: boolean;
+  reveal: (path: string) => void;
+  readEnvelope?: typeof fetchEnvelope;
+  onChange?: () => void;
+  notify?: (version: string, ready: boolean) => void;
+}) {
+  const directory = join(options.userData, "app-updates");
+  const preferences = join(directory, "state.json");
+  const state: UpdateState = { phase: options.enabled ? "idle" : "disabled", mode: "notify" };
+  let next = 0;
+  let notified = "";
+  let initialized = false;
+  let envelope: string | undefined;
+  let release: Release | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let running: AbortController | undefined;
+  let closed = false,
+    started = false;
+  function initialize(restore: boolean) {
+    if (initialized || !options.enabled) return;
+    initialized = true;
+    try {
+      const saved = JSON.parse(readFileSync(preferences, "utf8"));
+      if (typeof saved.notified === "string") notified = saved.notified;
+      if (isMode(saved.mode)) state.mode = saved.mode;
+      if (
+        Number.isSafeInteger(saved.checkedAt) &&
+        saved.checkedAt > 0 &&
+        saved.checkedAt <= Date.now()
+      )
+        state.checkedAt = saved.checkedAt;
+      if (Number.isSafeInteger(saved.next) && saved.next <= Date.now() + interval)
+        next = saved.next;
+      if (
+        state.checkedAt &&
+        Date.now() - state.checkedAt < interval &&
+        typeof saved.envelope === "string" &&
+        saved.envelope.length <= feedLimit
+      )
+        envelope = saved.envelope;
+    } catch {
+      /* First launch or invalid preferences: never install from disk alone. */
+    }
+    if (restore && envelope) begin("restore");
+  }
+  function save(mode = state.mode) {
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(
+      preferences + ".tmp",
+      JSON.stringify({ mode, checkedAt: state.checkedAt, next, notified, envelope }),
+    );
+    renameSync(preferences + ".tmp", preferences);
+  }
+  function changed() {
+    try {
+      options.onChange?.();
+    } catch {
+      /* The webview may already be closed. */
+    }
+  }
+  function schedule() {
+    clearTimeout(timer);
+    if (closed || !started || !options.enabled || state.mode === "manual" || running) return;
+    timer = setTimeout(() => begin("check", true), Math.max(60_000, next - Date.now()));
+    timer.unref?.();
+  }
+  async function run(action: Operation, signal: AbortSignal) {
+    if (action === "check" || action === "restore") {
+      // Restoring is local only. Neither the saved version nor the file is trusted.
+      const raw =
+        action === "restore" ? envelope : await (options.readEnvelope ?? fetchEnvelope)(signal);
+      if (!raw) throw Error("Missing release");
+      const result = await readSignedRelease(raw);
+      signal.throwIfAborted();
+      release = newer(result.windows.version, options.version) ? result : undefined;
+      envelope = release ? raw : undefined;
+      if (action === "check") {
+        state.checkedAt = Date.now();
+        next = state.checkedAt + interval;
+        save();
+      }
+      if (!release) {
+        state.phase = "latest";
+        return;
+      }
+      state.version = release.windows.version;
+    }
+    if (!release) throw Error("No update");
+    const path = await verifiedInstaller(directory, release.windows, signal);
+    signal.throwIfAborted();
+    if (path) {
+      if (action === "reveal") options.reveal(path);
+      state.phase = "ready";
+      return;
+    }
+    if (action === "reveal") throw Error("Missing or invalid download");
+    if (action === "download" || (action === "check" && state.mode === "download")) {
+      state.phase = "downloading";
+      state.progress = 0;
+      changed();
+      await stageInstaller(directory, release, signal, (value) => {
+        if (!signal.aborted && state.progress !== value) {
+          state.progress = value;
+          changed();
+        }
+      });
+      signal.throwIfAborted();
+      state.phase = "ready";
+      delete state.progress;
+    } else state.phase = "available";
+  }
+  function begin(action: Operation, background = false) {
+    if (running || closed || !options.enabled) return;
+    clearTimeout(timer);
+    const owner = (running = new AbortController());
+    if (action === "check") {
+      release = undefined;
+      delete state.version;
+    }
+    state.phase = "checking";
+    delete state.progress;
+    changed();
+    void run(action, owner.signal)
+      .then(() => {
+        if (
+          owner.signal.aborted ||
+          !background ||
+          state.mode === "manual" ||
+          !state.version ||
+          state.version === notified
+        )
+          return;
+        try {
+          options.notify?.(state.version, state.phase === "ready");
+          notified = state.version;
+          save();
+        } catch {
+          /* A desktop notification cannot invalidate a verified download. */
+        }
+      })
+      .catch(() => {
+        if (owner.signal.aborted) return;
+        delete state.progress;
+        if (action === "restore") {
+          state.phase = "idle";
+          next = 0;
+          envelope = undefined;
+          release = undefined;
+          delete state.version;
+        } else {
+          state.phase = "error";
+          next = Date.now() + 60 * 60_000;
+        }
+        try {
+          save();
+        } catch {
+          /* A failed preference write must not stop the host. */
+        }
+      })
+      .finally(() => {
+        if (owner === running) {
+          running = undefined;
+          changed();
+          schedule();
+        }
+      });
+  }
+  return {
+    start() {
+      if (!started && !closed) {
+        initialize(true);
+        started = true;
+        schedule();
+      }
+    },
+    close() {
+      closed = true;
+      clearTimeout(timer);
+      running?.abort();
+    },
+    request(command: UpdateAction): UpdateState {
+      if (!closed && options.enabled) {
+        initialize(command.action !== "check");
+        if (command.action === "cancel" && state.phase === "downloading") {
+          running?.abort();
+          running = undefined;
+          schedule();
+          state.phase = "available";
+          delete state.progress;
+        } else if (command.action === "mode") {
+          if (!isMode(command.mode)) throw Error("Invalid update preference");
+          save(command.mode);
+          state.mode = command.mode;
+          if (state.phase === "available" && state.mode === "download") begin("download");
+          else schedule();
+        } else if (command.action === "check") begin("check");
+        else if (command.action === "download" && state.phase === "available") begin("download");
+        else if (command.action === "reveal" && state.phase === "ready") begin("reveal");
+      }
+      return { ...state };
+    },
+  };
+}

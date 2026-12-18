@@ -1,0 +1,9 @@
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.pluginManager.withPlugin('com.android.application') {
+            project.extensions.getByName('androidComponents').finalizeDsl { dsl ->
+                dsl.sourceSets.getByName('main').res.srcDir(System.getenv('CODEXBUN_ANDROID_GENERATED_RES'))
+            }
+        }
+    }
+}

@@ -1,0 +1,33 @@
+export type FileMutation =
+  | { kind: "create"; path: string; text: string }
+  | { kind: "directory"; path: string }
+  | { kind: "rename"; path: string; revision: string; destination: string }
+  | { kind: "delete"; path: string; revision: string };
+export type FileIndexResult = {
+  matches: { path: string; line?: number; preview?: string }[];
+  total: number;
+  indexed: number;
+  excludedContents: number;
+  updatedAt: number;
+  nextCursor?: number;
+};
+export type FileManagementRequests = {
+  getProjectFileEntry: {
+    params: { workspacePath: string; path: string };
+    response: { path: string; revision: string; size: number };
+  };
+  mutateProjectFile: {
+    params: { workspacePath: string; action: FileMutation };
+    response: { path: string | null } | null;
+  };
+  searchProjectIndex: {
+    params: {
+      workspacePath: string;
+      query: string;
+      contents: boolean;
+      cursor?: number;
+      refresh?: boolean;
+    };
+    response: FileIndexResult;
+  };
+};

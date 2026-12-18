@@ -1,0 +1,81 @@
+.window-shortcut-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0.5rem;
+  margin-block-end: 1rem;
+}
+
+.settings-shortcut-search {
+  flex: 1 1 12rem;
+}
+
+.window-shortcut-slot,
+.window-shortcut-empty {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+.window-shortcut-condition {
+  display: block;
+  color: var(--text-muted);
+}
+.settings-center .window-shortcut-empty button {
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.5rem;
+}
+.window-shortcut-hint {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  margin-block: 0.5rem 0.875rem;
+}
+
+.settings-center .settings-center-section .window-shortcut-settings .window-shortcut-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.window-shortcut-settings .window-shortcut-actions button {
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  background: transparent;
+  padding-inline: 0.375rem;
+  min-block-size: 2rem;
+  color: var(--text-primary);
+}
+
+.window-shortcut-settings .window-shortcut-record {
+  min-inline-size: 2rem;
+  display: inline-grid;
+  place-items: center;
+}
+
+@media (hover: hover) {
+  .window-shortcut-settings .window-shortcut-actions button:enabled:hover {
+    background: var(--rail-hover);
+  }
+}
+
+.window-shortcut-settings .window-shortcut-record[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--rail-hover);
+}
+
+.window-shortcut-settings .window-shortcut-actions button:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+@media (forced-colors: active) {
+  .window-shortcut-settings .window-shortcut-actions button:disabled {
+    color: GrayText;
+  }
+
+  .window-shortcut-settings .window-shortcut-record[aria-pressed="true"] {
+    border-color: Highlight;
+  }
+}

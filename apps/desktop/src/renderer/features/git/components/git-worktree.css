@@ -1,0 +1,276 @@
+.git-worktree-panel {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+  color: var(--text-primary);
+  background: var(--surface-sidebar);
+  font-size: 13px;
+}
+.git-worktree-panel .git-worktree-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-block-end: 1px solid var(--border-subtle);
+}
+.git-worktree-heading h2 {
+  margin: 0 auto 0 0;
+  font-size: 15px;
+}
+.git-worktree-panel button {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  border-radius: 6px;
+  padding: 5px 8px;
+  min-block-size: 28px;
+  cursor: pointer;
+  font: inherit;
+}
+@media (hover: hover) {
+  .git-worktree-panel button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    background: var(--rail-hover);
+  }
+}
+.git-worktree-panel button:is(:focus-visible, [aria-expanded="true"]) {
+  background: var(--rail-hover);
+}
+.git-worktree-panel button:focus-visible {
+  outline-offset: -2px;
+}
+.git-worktree-content {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 10px 12px;
+}
+.git-worktree-content p {
+  margin: 4px 0 8px;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+}
+.git-worktree-content [role="alert"] {
+  color: var(--text-error);
+}
+.git-worktree-branch bdi {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.git-worktree-group-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.git-worktree-panel button.git-worktree-mutation:active {
+  background: var(--surface-selected-hover);
+}
+.git-worktree-panel button.git-worktree-mutation:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.git-worktree-panel button.git-worktree-mutation[aria-disabled="true"] {
+  color: var(--text-muted);
+  background: transparent;
+  cursor: default;
+}
+@media (forced-colors: active) {
+  .git-worktree-panel button.git-worktree-mutation:focus-visible {
+    outline-color: Highlight;
+  }
+  .git-worktree-panel button.git-worktree-mutation[aria-disabled="true"] {
+    color: GrayText;
+  }
+}
+.git-worktree-group h3 {
+  margin: 10px 0 4px;
+  font-size: 13px;
+}
+.git-worktree-group h3 span {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.git-worktree-group ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.git-worktree-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  text-align: start;
+  padding: 5px 8px;
+}
+.git-worktree-status {
+  flex: none;
+  color: var(--text-muted);
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-inline-size: 16px;
+  block-size: 16px;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font: 700 10px/1 var(--font-mono);
+}
+.git-worktree-status[data-status="A"] {
+  color: var(--text-diff-add);
+}
+.git-worktree-status[data-status="D"] {
+  color: var(--text-diff-remove);
+}
+.git-worktree-status[data-status="M"] {
+  color: #795300;
+}
+:root[data-theme="dark"] .git-worktree-status[data-status="M"] {
+  color: #f5c363;
+}
+@media (forced-colors: active) {
+  .git-worktree-status {
+    border-color: currentColor;
+  }
+}
+.git-worktree-path {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.git-worktree-detail {
+  margin: 2px 0 8px;
+}
+
+.git-worktree-panel button.git-worktree-row[aria-expanded="true"] {
+  background: var(--surface-selected);
+  box-shadow: inset 0 0 0 1px var(--border-accent);
+}
+@media (hover: hover) {
+  .git-worktree-panel button.git-worktree-row[aria-expanded="true"]:hover {
+    background: color-mix(in srgb, var(--surface-selected) 75%, var(--rail-hover));
+  }
+}
+.git-worktree-panel button.git-worktree-row:active {
+  background: var(--surface-selected-hover);
+}
+.git-worktree-panel button.git-worktree-row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.git-worktree-detail .git-numbered-patch {
+  padding-inline: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+}
+.git-patch-row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.55em;
+  padding-inline-end: 0.5em;
+}
+.git-patch-coordinates {
+  display: grid;
+  grid-template-columns: repeat(2, var(--git-digits));
+  gap: 0.6em;
+  padding-inline: 0.45em;
+  color: var(--text-muted);
+  border-inline-end: 1px solid var(--border-subtle);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.git-patch-coordinates i {
+  font-style: normal;
+}
+.git-patch-coordinates i::before {
+  content: attr(data-number);
+}
+@media (forced-colors: active) {
+  .git-worktree-panel button.git-worktree-row[aria-expanded="true"] {
+    border-inline-start: 3px solid Highlight;
+  }
+  .git-worktree-panel button.git-worktree-row:focus-visible {
+    outline-color: Highlight;
+  }
+  .git-patch-coordinates {
+    color: CanvasText;
+    border-color: CanvasText;
+  }
+}
+
+.git-worktree-heading .git-worktree-branch {
+  margin-inline-end: auto;
+}
+.git-worktree-heading :is(.git-worktree-branch, button) {
+  border-radius: 999px;
+  background: var(--surface-hover);
+  padding: 4px 10px;
+}
+.git-worktree-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.git-clean {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 9px;
+  min-height: 9rem;
+  color: var(--text-muted);
+}
+.git-clean strong {
+  font-size: 1rem;
+  font-weight: 550;
+  color: var(--text-primary);
+}
+.git-clean svg {
+  width: 3rem;
+  height: 3.5rem;
+  transform: rotate(10deg);
+  margin-block-end: 6px;
+}
+
+.git-push-guide {
+  margin-block: 4px 8px;
+}
+.git-push-guide summary {
+  width: fit-content;
+  cursor: pointer;
+  padding: 5px 8px;
+  border-radius: 6px;
+}
+@media (hover: hover) {
+  .git-push-guide summary:hover {
+    background: var(--rail-hover);
+  }
+}
+.git-push-guide summary:active {
+  background: var(--surface-selected-hover);
+}
+.git-push-guide summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.git-push-guide pre {
+  margin-block: 4px 8px;
+  padding: 6px 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface-page);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+}
+.git-push-guide button:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+@media (forced-colors: active) {
+  .git-push-guide summary:focus-visible {
+    outline-color: Highlight;
+  }
+  .git-push-guide button:disabled {
+    color: GrayText;
+  }
+}

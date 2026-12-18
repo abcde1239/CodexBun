@@ -1,0 +1,249 @@
+@import "./settings-text-fields.css";
+
+:root select.settings-select {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: var(--settings-field-height);
+  padding: 0.25rem var(--settings-field-padding);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--settings-field-radius);
+  color: var(--text-primary);
+  background-color: var(--settings-field-bg);
+  font: 400 0.875rem / 1.4 var(--font-ui, system-ui);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  :root select.settings-select:enabled:hover {
+    border-color: var(--border-strong);
+    background-color: var(--settings-field-hover);
+  }
+}
+
+:root select.settings-select:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.settings-select-row:has(> select:enabled) {
+  cursor: pointer;
+}
+
+.settings-center select.settings-select:focus-visible,
+select.settings-select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+:root select.settings-select[data-icon] {
+  --settings-app-icon-size: 0.875rem;
+  --settings-app-icon-gap: 0.375rem;
+}
+
+@supports not ((appearance: base-select) and selector(::picker(select))) {
+  select.settings-select[data-icon] {
+    padding-inline-start: calc(
+      var(--settings-field-padding) + var(--settings-app-icon-size) + var(--settings-app-icon-gap)
+    );
+    background-image: var(--settings-select-icon);
+    background-position: left var(--settings-field-padding) center;
+    background-size: var(--settings-app-icon-size);
+    background-repeat: no-repeat;
+  }
+}
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+  select.settings-select,
+  select.settings-select::picker(select) {
+    appearance: base-select;
+  }
+
+  select.settings-select {
+    gap: 0.5rem;
+  }
+
+  select.settings-select:enabled:is(:active, :open) {
+    border-color: var(--border-strong);
+    background: var(--settings-field-active);
+  }
+
+  select.settings-select[data-icon],
+  select.settings-select option[data-icon] {
+    gap: var(--settings-app-icon-gap);
+  }
+
+  select.settings-select[data-icon]::before,
+  select.settings-select option[data-icon]::before {
+    content: "";
+    inline-size: var(--settings-app-icon-size);
+    block-size: var(--settings-app-icon-size);
+    flex: none;
+    align-self: center;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: contain;
+  }
+
+  select.settings-select[data-icon]::before {
+    background-image: var(--settings-select-icon);
+  }
+
+  select.settings-select option[data-icon]::before {
+    background-image: var(--settings-option-icon);
+  }
+
+  select.settings-select::picker-icon {
+    content: "";
+    box-sizing: border-box;
+    inline-size: 0.375rem;
+    block-size: 0.375rem;
+    flex: none;
+    align-self: center;
+    margin-inline-start: auto;
+    border-inline-end: 1.5px solid currentColor;
+    border-block-end: 1.5px solid currentColor;
+    color: var(--text-muted);
+    transform: translateY(-0.125rem) rotate(45deg);
+  }
+
+  select.settings-select::picker(select) {
+    box-sizing: border-box;
+    min-inline-size: min(11rem, calc(100vi - 1rem));
+    max-inline-size: min(24rem, calc(100vi - 1rem));
+    max-block-size: min(20rem, calc(100dvb - 1rem));
+    padding: 0.25rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 0.75rem;
+    background: var(--surface-page);
+    color: var(--text-primary);
+    box-shadow: 0 0.375rem 1rem rgb(0 0 0 / 18%);
+    font: inherit;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  @supports (position-area: block-end) and (position-try-fallbacks: flip-block) {
+    @position-try --settings-picker-scroll {
+      max-block-size: min(20rem, max(0px, calc(100% - 0.5rem - 1px)));
+    }
+
+    select.settings-select::picker(select) {
+      position-area: block-end span-inline-start;
+      align-self: unsafe start;
+      justify-self: unsafe end;
+      position-try-order: normal;
+      position-try-fallbacks:
+        flip-inline,
+        flip-block,
+        flip-block flip-inline,
+        --settings-picker-scroll,
+        --settings-picker-scroll flip-inline,
+        --settings-picker-scroll flip-block,
+        --settings-picker-scroll flip-block flip-inline;
+      min-inline-size: min(max(anchor-size(width), 11rem), calc(100vi - 1rem));
+      max-inline-size: min(24rem, 100%, calc(100vi - 1rem));
+      /* On short windows the larger side may only fit a few rows. */
+      --settings-picker-min-room: clamp(
+        0px,
+        calc((100dvb - var(--settings-field-height)) / 2 - 0.5rem - 1px),
+        7rem
+      );
+      max-block-size: min(20rem, max(var(--settings-picker-min-room), calc(100% - 0.5rem - 1px)));
+      margin: 0.25rem 0;
+    }
+  }
+
+  select.settings-select[data-picker-above]:open::picker-icon {
+    transform: translateY(0.0625rem) rotate(225deg);
+  }
+
+  select.settings-select option {
+    min-block-size: 2rem;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.3125rem 0.625rem;
+    border-radius: 0.4375rem;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    cursor: pointer;
+  }
+
+  select.settings-select option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+    flex: none;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    font-weight: 400;
+    line-height: 1;
+  }
+
+  select.settings-select option:disabled {
+    color: var(--text-muted);
+    cursor: default;
+  }
+
+  @media (hover: hover) {
+    select.settings-select option:enabled:hover {
+      background: var(--surface-hover);
+    }
+  }
+
+  select.settings-select option:enabled:focus-visible {
+    background: var(--surface-hover);
+    outline: 1px solid var(--focus-ring);
+    outline-offset: -1px;
+  }
+
+  @media (forced-colors: none) {
+    .settings-center:not([data-keyboard-focus])
+      select.settings-select
+      option:enabled:focus-visible {
+      outline: none;
+    }
+
+    .settings-center:not([data-keyboard-focus])
+      select.settings-select
+      option:enabled:focus-visible:not(:hover, :active) {
+      background: transparent;
+    }
+  }
+
+  select.settings-select option:enabled:active {
+    background: var(--surface-active);
+  }
+}
+
+@media (forced-colors: active) {
+  :root select.settings-select {
+    border-color: ButtonText;
+  }
+
+  :root select.settings-select:disabled {
+    color: GrayText;
+    border-color: GrayText;
+  }
+
+  .settings-center select.settings-select:focus-visible,
+  select.settings-select:focus-visible {
+    outline-color: Highlight;
+    outline-width: 2px;
+  }
+
+  @supports (appearance: base-select) and selector(::picker(select)) {
+    select.settings-select::picker(select) {
+      border-color: ButtonText;
+    }
+
+    select.settings-select:disabled::picker-icon,
+    select.settings-select option:disabled {
+      color: GrayText;
+    }
+
+    select.settings-select option:enabled:is(:hover, :focus-visible, :active) {
+      outline: 1px solid Highlight;
+      outline-offset: -1px;
+    }
+  }
+}

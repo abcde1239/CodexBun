@@ -1,0 +1,148 @@
+/*! Windows palette adapted from Dimillian/CodexMonitor dd61b9a, src/styles/
+ * themes.{light,dark}.css, base.css, messages.css, sidebar.css, composer.css
+ * and diff-viewer.css. Copyright (c) 2026 Thomas Ricouard. The full MIT
+ * license is retained in the importing renderer/style.css. */
+:root,
+:where(.theme-wallpaper-surface[data-preview-mode]) {
+  color-scheme: light;
+  --scrollbar-thumb: #888;
+  --scrollbar-hover: #696969;
+  --scrollbar-active: #515151;
+  --font-ui: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  --sidebar-item-font-size: 13.4px;
+  --font-mono: Consolas, "Microsoft YaHei UI", ui-monospace, monospace;
+  --motion-feedback: 120ms;
+  --motion-disclosure: 200ms;
+
+  /* Opaque Windows desktop surfaces. Keep selection, focus and status accents separate. */
+  --surface-page: #ffffff;
+  --surface-sidebar: #fafafa;
+  --rail-background: #f7f7f7;
+  --rail-hover: #eeeeee;
+  --rail-selected: #e5e5e5;
+  --nav-text: #505050;
+  --nav-label: #626262;
+  --nav-caption: var(--nav-label);
+  --nav-emphasis: #252525;
+  --input-surface: #ffffff;
+  --send-fill: #242424;
+  --send-ink: #ffffff;
+  --send-hover: #404040;
+  --send-pressed: #505050;
+  --send-disabled-fill: #848484;
+  --send-disabled-ink: #ffffff;
+  --surface-card: rgb(255 255 255 / 72%);
+  --active-base: rgb(77 153 255 / 18%);
+  --surface-command: rgb(245 245 245 / 95%);
+  --surface-diff-hunk: rgb(255 255 255 / 70%);
+  --surface-hover: rgb(24 24 24 / 6%);
+  --border-subtle: rgb(24 24 24 / 8%);
+  --border-strong: rgb(24 24 24 / 14%);
+  --border-accent: rgb(77 153 255 / 50%);
+  --text-primary: #1a1d24;
+  --text-selected: #151515;
+  --text-muted: rgb(17 20 28 / 70%);
+  --status-offline: #717783;
+  --status-online: #21805d;
+  --text-resource-mention: #0868aa;
+  --accent: #2e5389;
+  --accent-hover: #23426e;
+  --text-on-accent: white;
+  --focus-ring: #63666b;
+  --text-error: #a22c32;
+  --shadow-card: 0 2px 7px rgb(24 24 24 / 6%);
+
+  /* base.css cm-surface recipes mix the translucent base, not opaque white. */
+  --surface-row: color-mix(in srgb, var(--surface-card) 44%, transparent);
+  --surface-panel-strong: color-mix(in srgb, var(--surface-card) 72%, transparent);
+  --surface-panel-elevated: color-mix(in srgb, var(--surface-card) 78%, transparent);
+  --surface-panel-hover: color-mix(in srgb, var(--surface-card) 90%, transparent);
+  --surface-active: color-mix(in srgb, var(--active-base) 96%, transparent);
+  --surface-selected: var(--surface-active);
+  --surface-message-user: #f2f2f2;
+  --text-transcript: var(--text-primary);
+  --surface-selected-hover: color-mix(in srgb, var(--surface-panel-hover) 76%, white);
+  --surface-topbar: var(--surface-page);
+  --surface-composer: var(--surface-page);
+  --border-composer: color-mix(in srgb, var(--border-subtle) 88%, transparent);
+  --surface-command-panel: color-mix(in srgb, var(--surface-command) 94%, transparent);
+  --surface-tool-hover: var(--surface-hover);
+  --text-icon: var(--text-muted);
+  --surface-icon: var(--surface-hover);
+
+  /* Raw diff fallback line fills; keep stronger text colors for whole CJK lines. */
+  --surface-diff-add: rgb(46 160 67 / 25%);
+  --surface-diff-remove: rgb(248 81 73 / 25%);
+  --text-diff-add: #175538;
+  --text-diff-remove: #842d35;
+}
+
+/* The renderer resolves system preference to light/dark on documentElement. */
+:root[data-theme="dark"],
+:where(.theme-wallpaper-surface[data-preview-mode="dark"]) {
+  color-scheme: dark;
+  --scrollbar-thumb: #515151;
+  --scrollbar-hover: #656565;
+  --scrollbar-active: #777;
+  --surface-page: #181818;
+  --surface-sidebar: var(--surface-page);
+  --rail-background: #1c1c1c;
+  --rail-hover: #252525;
+  --rail-selected: #2e2e2e;
+  --nav-text: #b7b7b7;
+  --nav-label: #8d8d8d;
+  --nav-caption: #a0a0a0;
+  --nav-emphasis: #dfdfdf;
+  --input-surface: #343434;
+  --surface-message-user: #222222;
+  --text-transcript: #dfdfdf;
+  --send-fill: #dfdfdf;
+  --send-ink: #2d2d2d;
+  --send-hover: #f2f2f2;
+  --send-pressed: #c7c7c7;
+  --send-disabled-fill: #898989;
+  --send-disabled-ink: #303030;
+  --surface-card: rgb(255 255 255 / 4%);
+  --active-base: rgb(100 200 255 / 14%);
+  --surface-command: rgb(16 16 16 / 70%);
+  --surface-diff-hunk: rgb(255 255 255 / 6%);
+  --surface-hover: rgb(255 255 255 / 5%);
+  --border-subtle: rgb(255 255 255 / 8%);
+  --border-strong: rgb(255 255 255 / 14%);
+  --border-accent: rgb(100 200 255 / 60%);
+  --text-primary: #e6e7ea;
+  --text-selected: white;
+  --text-muted: rgb(255 255 255 / 70%);
+  --status-offline: #989da7;
+  --status-online: #78ebbe;
+  --text-resource-mention: #70bbff;
+  --accent: #a4c3ff;
+  --accent-hover: #c6dbff;
+  --text-on-accent: #101520;
+  --focus-ring: #b4b7ba;
+  --text-error: #ff8484;
+  --shadow-card: 0 2px 7px rgb(0 0 0 / 24%);
+  --text-diff-add: #47d488;
+  --text-diff-remove: #ff9691;
+}
+
+/* These paint existing in-page surfaces only. The Windows frame stays opaque. */
+:root[data-reduce-transparency="true"] {
+  --surface-card: #f7f7f7;
+  --surface-command: #f5f5f5;
+  --surface-row: #fafafa;
+  --surface-command-panel: var(--surface-command);
+}
+
+:root[data-theme="dark"][data-reduce-transparency="true"] {
+  --surface-card: #242424;
+  --surface-command: #171717;
+  --surface-row: #222222;
+}
+
+@media (forced-colors: active) {
+  :root,
+  :root[data-theme="dark"] {
+    --focus-ring: Highlight;
+  }
+}

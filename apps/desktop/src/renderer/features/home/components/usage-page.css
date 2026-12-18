@@ -1,0 +1,198 @@
+.usage-page {
+  min-inline-size: 0;
+  overflow: auto;
+  height: var(--shell-height, 100dvh);
+  background: var(--surface-page);
+  color: var(--text-primary);
+}
+.window-frame[data-navigation-rail="true"] > .usage-page {
+  grid-column: 2;
+}
+.usage-content {
+  max-inline-size: 1050px;
+  margin: auto;
+  padding: clamp(18px, 4vw, 52px);
+}
+.usage-content header,
+.usage-actions,
+.usage-axis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.usage-content header {
+  margin: 20px 0 28px;
+}
+.usage-content h1 {
+  font-size: 26px;
+  letter-spacing: -0.03em;
+}
+/* Moving focus announces the page title. It is not an interactive control. */
+.usage-content h1:focus {
+  outline: none;
+}
+.usage-content :is(button, select, input, summary, .usage-table):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.usage-content p,
+.usage-content small,
+.usage-axis,
+.usage-metrics dt {
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.usage-content button,
+.usage-content select,
+.usage-content input {
+  color: inherit;
+  background: var(--surface-page);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 13px;
+}
+.usage-content button:enabled,
+.usage-content select,
+.usage-content summary {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .usage-content button:hover:enabled,
+  .usage-content select:hover:where(:not(:disabled, [aria-disabled="true"])),
+  .usage-content summary:hover {
+    background: var(--surface-hover);
+  }
+}
+.usage-content button:active:enabled {
+  background: var(--rail-selected);
+}
+.usage-content button:disabled {
+  opacity: 0.55;
+}
+.usage-content .usage-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+.usage-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(130px, (100% - 36px) / 4)), 1fr));
+  gap: 12px;
+  margin: 0;
+}
+.usage-metrics div,
+.usage-trend {
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 16px;
+}
+.usage-metrics dd {
+  margin: 5px 0 0;
+  font-size: clamp(19px, 2.3vw, 28px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.usage-pricing-choice,
+.usage-pricing-form label {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+  font-size: 13px;
+}
+.usage-pricing-choice {
+  max-inline-size: 360px;
+  margin-block: 12px;
+}
+.usage-pricing-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 12px;
+}
+.usage-pricing-form input {
+  min-inline-size: 0;
+}
+.usage-pricing-form .usage-actions {
+  grid-column: 1 / -1;
+  justify-content: start;
+}
+.usage-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 14px;
+  margin: 18px 0 10px;
+}
+.usage-trend {
+  margin: 0;
+  min-width: 0;
+}
+.usage-trend figcaption {
+  margin-bottom: 14px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.usage-trend svg {
+  display: block;
+  width: 100%;
+  color: var(--accent);
+}
+.usage-trend:nth-child(2) svg {
+  color: var(--status-online);
+}
+.usage-gridline {
+  stroke: var(--border-strong);
+  stroke-dasharray: 3 4;
+}
+.usage-axis {
+  font-size: 12px;
+}
+.usage-content details {
+  margin-top: 22px;
+  border-block-start: 1px solid var(--border-strong);
+}
+.usage-content summary {
+  padding-block: 12px;
+}
+.usage-table {
+  overflow: auto;
+  max-height: 50vh;
+}
+.usage-table table {
+  border-spacing: 0;
+  width: 100%;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.usage-table th,
+.usage-table td {
+  white-space: nowrap;
+  padding: 8px;
+  text-align: end;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.usage-table th:first-child {
+  text-align: start;
+}
+.usage-table thead {
+  position: sticky;
+  top: 0;
+  background: var(--surface-page);
+}
+@media (forced-colors: active) {
+  .usage-content :is(button, select, input, summary, .usage-table):focus-visible {
+    outline-color: Highlight;
+  }
+  .usage-trend svg {
+    color: CanvasText;
+  }
+  .usage-gridline {
+    stroke: GrayText;
+  }
+}

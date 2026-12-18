@@ -1,0 +1,53 @@
+.header-thread-actions {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.header-thread-menu-anchor {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.header-thread-menu-anchor > .sidebar-thread-more {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .header-thread-menu-anchor > .sidebar-thread-more:hover {
+    background: var(--rail-hover);
+    color: var(--text-primary);
+  }
+}
+.header-thread-menu-anchor > .sidebar-thread-more:focus-visible {
+  background: var(--rail-hover);
+  color: var(--text-primary);
+}
+.header-thread-menu-anchor > .sidebar-thread-more:is(:active, [aria-expanded="true"]) {
+  background: var(--rail-selected);
+  color: var(--text-primary);
+}
+.header-thread-menu-anchor > .sidebar-thread-more:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+.header-thread-menu-anchor > .sidebar-thread-action-feedback:not(:empty) {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: 100%;
+  inset-inline-end: 0;
+  width: max-content;
+  max-inline-size: min(16rem, 80vw);
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-page);
+}

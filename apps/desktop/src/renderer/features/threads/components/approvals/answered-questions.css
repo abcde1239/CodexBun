@@ -1,0 +1,73 @@
+/* A transcript disclosure, not a second prompt or another composer surface. */
+.answered-questions {
+  min-inline-size: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+}
+.answered-questions > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  padding: 3px 5px;
+  border-radius: 5px;
+  list-style: none;
+  cursor: pointer;
+}
+.answered-questions > summary::-webkit-details-marker {
+  display: none;
+}
+@media (hover: hover) {
+  .answered-questions > summary:hover {
+    color: var(--text-primary);
+    background: var(--rail-hover);
+  }
+}
+.answered-questions > summary:active {
+  color: var(--text-primary);
+  background: var(--rail-selected);
+}
+.answered-questions > summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.answered-questions > summary svg {
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+  stroke: currentColor;
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.answered-questions > summary .answered-questions-chevron {
+  inline-size: 11px;
+  block-size: 11px;
+}
+.answered-questions-chevron:dir(rtl) {
+  transform: scaleX(-1);
+}
+.answered-questions[open] > summary .answered-questions-chevron {
+  transform: rotate(90deg);
+}
+.answered-questions > dl {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 0;
+}
+.answered-questions :is(dt, dd) {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.answered-questions dd {
+  color: var(--text-transcript);
+}
+@media (forced-colors: active) {
+  .answered-questions > summary:focus-visible {
+    outline-color: Highlight;
+  }
+}

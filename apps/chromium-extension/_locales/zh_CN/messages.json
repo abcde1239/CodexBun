@@ -1,0 +1,191 @@
+{
+  "extensionName": {
+    "message": "CodexBun 标签页共享"
+  },
+  "extensionDescription": {
+    "message": "从 Chrome 工具栏将当前标签页在当前来源内共享给 CodexBun。离开该来源后会停止共享。"
+  },
+  "shareTitle": {
+    "message": "管理 CodexBun 标签页共享"
+  },
+  "connectingTitle": {
+    "message": "正在连接 CodexBun，点击管理共享"
+  },
+  "stopTitle": {
+    "message": "正在向 CodexBun 共享标签页，点击管理"
+  },
+  "stopOriginTitle": {
+    "message": "正在共享 $ORIGIN$，点击管理",
+    "placeholders": {
+      "origin": {
+        "content": "$1"
+      }
+    }
+  },
+  "loadingTitle": {
+    "message": "网页正在加载，完成后可尝试共享"
+  },
+  "unsupportedTitle": {
+    "message": "Chrome 限制共享此页面，请打开普通网页后重试"
+  },
+  "unavailableTitle": {
+    "message": "未能连接 CodexBun，可能有其他 Chrome 资料正在共享。请到 CodexBun 设置 → 浏览器检查或修复桥接，再重试"
+  },
+  "disconnectedTitle": {
+    "message": "CodexBun 连接中断，共享已停止。请到 CodexBun 设置 → 浏览器检查桥接，再重试"
+  },
+  "shareBadge": {
+    "message": "共享"
+  },
+  "popupIdle": {
+    "message": "CodexBun 在线 · 尚未共享"
+  },
+  "popupDesktopOffline": {
+    "message": "CodexBun 离线"
+  },
+  "popupDesktopOfflineHint": {
+    "message": "请先启动 CodexBun，再重新检测。"
+  },
+  "popupDesktopUnavailableHint": {
+    "message": "无法确认连接。请到 CodexBun「设置 → 浏览器」检查 Chrome 桥接。"
+  },
+  "popupChecking": {
+    "message": "正在检查…"
+  },
+  "popupConnecting": {
+    "message": "正在连接…"
+  },
+  "popupActive": {
+    "message": "正在共享"
+  },
+  "popupTabUnshared": {
+    "message": "未共享"
+  },
+  "popupTabShared": {
+    "message": "已共享"
+  },
+  "popupTabUsing": {
+    "message": "CodexBun 正在使用此页"
+  },
+  "popupDebugEnable": {
+    "message": "启用增强控制"
+  },
+  "popupDebugDisable": {
+    "message": "关闭增强控制"
+  },
+  "popupDebugOff": {
+    "message": "增强控制已关闭。启用后，Chrome 可能在执行获准操作时显示调试提示。"
+  },
+  "popupDebugEnabled": {
+    "message": "此页已启用增强控制，Chrome 调试器当前未连接。"
+  },
+  "popupDebugAttached": {
+    "message": "CodexBun 正在调试此页。"
+  },
+  "popupDebugRetryRelease": {
+    "message": "重试断开调试"
+  },
+  "popupDebugReleaseFailed": {
+    "message": "Chrome 未确认已断开调试。请在 Chrome 调试横幅中取消。"
+  },
+  "popupDebugInterrupted": {
+    "message": "Chrome 已结束调试。继续前请重新启用增强控制。"
+  },
+  "popupPaused": {
+    "message": "已暂停"
+  },
+  "popupError": {
+    "message": "不可用"
+  },
+  "popupCurrentTab": {
+    "message": "当前标签页"
+  },
+  "popupSharedTab": {
+    "message": "共享的标签页"
+  },
+  "popupOtherTab": {
+    "message": "正在共享其他标签页"
+  },
+  "popupUntitled": {
+    "message": "无标题标签页"
+  },
+  "popupPageUnavailable": {
+    "message": "此页面尚无法共享。请打开普通网页，等待加载完成。"
+  },
+  "popupConnectionLost": {
+    "message": "无法确认共享状态。请刷新以重新连接。"
+  },
+  "popupShare": {
+    "message": "共享标签页"
+  },
+  "popupStop": {
+    "message": "停止共享"
+  },
+  "popupPause": {
+    "message": "暂停"
+  },
+  "popupResume": {
+    "message": "恢复"
+  },
+  "popupFocus": {
+    "message": "返回共享标签页"
+  },
+  "popupRefresh": {
+    "message": "重新检测"
+  },
+  "popupAdd": {
+    "message": "也共享此标签页"
+  },
+  "popupSharedTabs": {
+    "message": "已共享的标签页"
+  },
+  "popupRemove": {
+    "message": "移除"
+  },
+  "popupStopAll": {
+    "message": "停止全部共享"
+  },
+  "popupGroup": {
+    "message": "创建 Chrome 标签组"
+  },
+  "popupGroupUnavailable": {
+    "message": "只能将当前窗口中尚未分组的共享页加入新 Chrome 标签组。"
+  },
+  "popupGroupFull": {
+    "message": "共享标签页数量已达上限。请先移除一个共享页。"
+  },
+  "popupFocusNamed": {
+    "message": "返回 $TAB$",
+    "placeholders": {
+      "tab": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupRemoveNamed": {
+    "message": "停止共享 $TAB$",
+    "placeholders": {
+      "tab": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupMore": {
+    "message": "更多共享操作"
+  },
+  "popupCapture": {
+    "message": "共享一次可见截图"
+  },
+  "popupCaptureReady": {
+    "message": "一次性截图短时有效，切换标签页即取消。"
+  },
+  "popupActionUnknown": {
+    "message": "操作结果未知。请先核对共享状态，再决定是否重试。"
+  },
+  "popupActionFailed": {
+    "message": "未能完成共享操作。"
+  },
+  "popupCaptureFailed": {
+    "message": "无法共享截图。请确认当前是已共享的标签页，再重试。"
+  }
+}

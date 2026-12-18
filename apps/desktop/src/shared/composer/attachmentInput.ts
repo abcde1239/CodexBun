@@ -1,0 +1,73 @@
+export const MAX_FILE_ATTACHMENTS = 4;
+export const MAX_FILE_ATTACHMENT_BYTES = 2 * 1024 * 1024;
+export const MAX_FILE_ATTACHMENTS_TOTAL_BYTES = 4 * 1024 * 1024;
+
+export const previewDocumentName = /\.(?:pdf|docx|xlsx|pptx)$/i;
+
+export type ComposerFileAttachment = { name: string; mimeType: string; base64: string };
+export type FileAttachmentDisplay = { name: string; index: number; messageIndex?: number };
+
+const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const maxEncoded = 4 * Math.ceil(MAX_FILE_ATTACHMENT_BYTES / 3);
+
+export function isAttachmentName(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 255 &&
+    value === value.trim() &&
+    value !== "." &&
+    value !== ".." &&
+    !/[\\/:\p{Cc}\p{Cf}]/u.test(value)
+  );
+}
+
+function decodedSize(value: unknown): number {
+  if (typeof value !== "string" || value.length > maxEncoded || value.length % 4) return -1;
+  if (value.length === 0) return 0;
+  const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
+  const end = value.length - padding;
+  if (/[^A-Za-z0-9+/]/u.test(value.slice(0, end))) return -1;
+  const last = alphabet.indexOf(value.charAt(end - 1));
+  if ((padding === 2 && (last & 15) !== 0) || (padding === 1 && (last & 3) !== 0)) return -1;
+  return (value.length / 4) * 3 - padding;
+}
+
+export function validateFileAttachments(value: unknown): ComposerFileAttachment[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_FILE_ATTACHMENTS)
+    throw new Error("每条消息最多添加 4 个文件附件。");
+  const files: ComposerFileAttachment[] = [];
+  let total = 0;
+  for (const file of value as unknown[]) {
+    if (
+      !file ||
+      typeof file !== "object" ||
+      !("name" in file) ||
+      !("mimeType" in file) ||
+      !("base64" in file) ||
+      !Object.hasOwn(file, "name") ||
+      !Object.hasOwn(file, "mimeType") ||
+      !Object.hasOwn(file, "base64") ||
+      Object.keys(file).length !== 3 ||
+      !isAttachmentName(file.name) ||
+      typeof file.mimeType !== "string" ||
+      file.mimeType.length > 127 ||
+      !/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i.test(
+        file.mimeType || "application/octet-stream",
+      )
+    )
+      throw new Error("文件附件格式无效。");
+    const size = decodedSize(file.base64);
+    if (typeof file.base64 !== "string" || size < 0 || size > MAX_FILE_ATTACHMENT_BYTES)
+      throw new Error("文件附件编码无效或超过 2 MiB。");
+    total += size;
+    if (total > MAX_FILE_ATTACHMENTS_TOTAL_BYTES) throw new Error("文件附件合计不能超过 4 MiB。");
+    files.push({
+      name: file.name,
+      mimeType: file.mimeType || "application/octet-stream",
+      base64: file.base64,
+    });
+  }
+  return files;
+}

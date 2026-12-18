@@ -1,0 +1,266 @@
+.loading-skeleton {
+  display: block;
+  min-inline-size: 0;
+  pointer-events: none;
+}
+.skeleton-art {
+  display: grid;
+  visibility: hidden;
+  color: color-mix(in srgb, var(--text-muted) 36%, transparent);
+}
+.skeleton-ready + .skeleton-art {
+  visibility: visible;
+}
+.skeleton-art i {
+  display: block;
+  min-inline-size: 0;
+  block-size: 0.5rem;
+  border-radius: 4px;
+  background: currentColor;
+}
+.skeleton-row {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+}
+.skeleton-row svg {
+  flex: none;
+}
+.loading-skeleton[data-scene="resource-list"] .skeleton-row {
+  min-block-size: 2rem;
+  gap: 0.5rem;
+  padding-inline: 0.5rem;
+}
+.skeleton-art .skeleton-resource-icon {
+  flex: none;
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+}
+.skeleton-settings-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+  min-block-size: 3.5rem;
+  border-block-end: 1px solid var(--border-subtle);
+}
+.skeleton-settings-row > span {
+  display: grid;
+  gap: 0.5rem;
+}
+.skeleton-settings-row > span > i:last-child {
+  inline-size: 75%;
+  opacity: 0.65;
+}
+.skeleton-settings-row > i {
+  inline-size: 2rem;
+  block-size: 1rem;
+  border-radius: 1rem;
+}
+.loading-skeleton[data-scene="label"] {
+  display: inline-block;
+  inline-size: 5em;
+  vertical-align: middle;
+}
+.loading-skeleton[data-scene="control"] {
+  display: inline-block;
+  inline-size: 3rem;
+  vertical-align: middle;
+}
+.loading-skeleton[data-scene="storage"] .skeleton-settings-row > i {
+  inline-size: 5rem;
+  block-size: 0.5rem;
+  border-radius: 4px;
+}
+.loading-skeleton[data-scene="pet-preview"] .skeleton-art {
+  justify-items: center;
+  align-content: center;
+  min-block-size: 8rem;
+  gap: 0.5rem;
+}
+.skeleton-art .skeleton-pet-sprite {
+  inline-size: 6rem;
+  block-size: auto;
+  aspect-ratio: 192 / 208;
+  border-radius: 1rem;
+}
+.skeleton-art .skeleton-pet-caption {
+  inline-size: 4rem;
+}
+.loading-skeleton[data-scene="pet-library"] .skeleton-art {
+  grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr));
+  gap: 0.625rem;
+  margin-block: 0.5rem 1.5rem;
+}
+.skeleton-pet-card,
+.skeleton-usage-metrics > span {
+  display: grid;
+  align-content: center;
+  gap: 0.5rem;
+  min-block-size: 3.75rem;
+  padding: 0.875rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.875rem;
+}
+.skeleton-pet-card i:first-child,
+.skeleton-usage-metrics i:first-child {
+  inline-size: 52%;
+}
+.skeleton-usage-metrics,
+.skeleton-usage-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+  gap: 0.75rem;
+  margin-block-end: 1rem;
+}
+.skeleton-usage-charts i {
+  block-size: 10rem;
+  opacity: 0.38;
+}
+.loading-skeleton[data-scene="extension-list"] .skeleton-settings-row {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  min-block-size: 4rem;
+}
+.skeleton-settings-row > .skeleton-extension-icon {
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: 0.5rem;
+}
+.loading-skeleton[data-scene="projects"] .skeleton-art {
+  gap: 8px;
+}
+.loading-skeleton[data-scene="projects"] .skeleton-row {
+  min-height: 30px;
+  gap: 8px;
+  padding-inline: 8px;
+}
+.loading-skeleton[data-scene="threads"] .skeleton-row {
+  min-height: 30px;
+  padding-inline: 30px 8px;
+}
+.loading-skeleton[data-scene="chat"] {
+  display: grid;
+  grid-area: 1 / 1 / -1 / -1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.loading-skeleton[data-scene="chat"] .skeleton-art {
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+}
+.skeleton-chat-history {
+  display: grid;
+  align-content: start;
+  gap: 1.5rem;
+  inline-size: min(100% - 2 * var(--chat-inset), var(--chat-column));
+  margin-inline: auto;
+  padding-block-start: 2rem;
+  overflow: clip;
+}
+.skeleton-art .skeleton-chat-prompt {
+  justify-self: end;
+  inline-size: 48%;
+  block-size: 2.5rem;
+  border-radius: 1rem;
+  opacity: 0.58;
+}
+.skeleton-chat-reply {
+  display: grid;
+  gap: 0.75rem;
+}
+.skeleton-chat-reply i:nth-child(2) {
+  inline-size: 87%;
+}
+.skeleton-chat-reply i:nth-child(3) {
+  inline-size: 57%;
+}
+.sidebar-notice:has(.loading-skeleton) {
+  margin: 0;
+}
+.loading-skeleton[data-scene="tree"] .skeleton-row {
+  min-height: 28px;
+  gap: 6px;
+  padding-inline: 7px;
+}
+.loading-skeleton[data-scene="tree"] svg {
+  width: 14px;
+  height: 14px;
+}
+.project-files-list details > [role="status"]:has([data-scene="tree"]) {
+  margin-inline-start: 14px;
+}
+.loading-skeleton:is([data-scene="source"], [data-scene="document"], [data-scene="diff"])
+  .skeleton-row {
+  min-height: 18px;
+}
+.loading-skeleton[data-scene="source"] .skeleton-row:nth-child(2) {
+  padding-inline-start: 2ch;
+}
+.skeleton-canvas {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  inline-size: min(78%, 22rem);
+  aspect-ratio: 16 / 9;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+}
+.skeleton-art .skeleton-heading {
+  inline-size: 6em;
+  margin-block: 8px;
+}
+.loading-skeleton[data-scene="changes"] .skeleton-row {
+  gap: 8px;
+  padding: 5px 8px;
+}
+.skeleton-art .skeleton-status {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: transparent;
+}
+.skeleton-coordinates {
+  display: flex;
+  gap: 0.6em;
+  padding-inline: 0.45em;
+  margin-inline-end: 0.55em;
+  border-inline-end: 1px solid var(--border-subtle);
+}
+.skeleton-coordinates i {
+  inline-size: 1ch;
+}
+.loading-skeleton[data-scene="repository"] .skeleton-row {
+  gap: 10px;
+  min-height: 30px;
+}
+.skeleton-art .skeleton-count {
+  margin-inline-start: auto;
+  inline-size: 2em;
+}
+.composer-model-name:has(.model-loading-slot),
+.model-loading-slot {
+  display: inline-block;
+  inline-size: 4em;
+}
+.model-loading-slot {
+  vertical-align: middle;
+}
+.startup-title-slot {
+  inline-size: 8rem;
+}
+.thread-summary-pending {
+  margin-block-start: 3px;
+}
+@media (forced-colors: active) {
+  .skeleton-art {
+    color: GrayText;
+  }
+  .skeleton-art i {
+    border: 1px solid GrayText;
+  }
+  .skeleton-chat-composer {
+    color: CanvasText;
+  }
+}

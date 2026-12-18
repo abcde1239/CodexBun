@@ -1,0 +1,259 @@
+.queued-messages {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  inline-size: min(calc(100% - 2 * var(--chat-inset, 24px)), var(--chat-column, 46rem));
+  margin-inline: auto;
+  padding: 4px 6px;
+  border-radius: 14px;
+  background: color-mix(
+    in srgb,
+    var(--workbench-composer-fill, var(--input-surface)) 40%,
+    var(--rail-hover)
+  );
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.chat > .chat-input-tools:has(> .queued-messages:last-child) + .chat-composer {
+  padding-block-start: 4px;
+}
+
+/* With only the queue present, scroll its rows, not the composer-tools track or the heading.
+   When notices share the track, its existing scrollbar is the only one. */
+.chat > .chat-input-tools:has(> .queued-messages:only-child) {
+  max-block-size: none;
+  overflow: visible;
+}
+
+.chat > .chat-input-tools > .queued-messages:only-child {
+  max-block-size: max(3.75rem, 35cqh);
+}
+
+.queued-messages > ol {
+  padding: 2px;
+  margin: 1px 0 0;
+  list-style: none;
+}
+
+.chat > .chat-input-tools > .queued-messages:only-child > ol {
+  min-block-size: 0;
+  max-block-size: 13rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.queued-messages > ol > li {
+  display: flex;
+  align-items: start;
+  gap: 4px;
+  min-inline-size: 0;
+  padding: 2px 3px 2px 6px;
+  border-radius: 8px;
+}
+
+.queue-content {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  align-self: center;
+}
+
+.queued-messages .queue-toggle,
+.queued-messages .queue-prompt,
+.queued-messages .queue-actions > button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+}
+
+.queued-messages button:enabled {
+  cursor: pointer;
+}
+
+.queued-messages .queue-toggle {
+  display: flex;
+  flex: none;
+  align-self: start;
+  align-items: center;
+  gap: 5px;
+  max-inline-size: 100%;
+  min-block-size: 24px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+
+.queue-toggle[aria-expanded="true"] > svg {
+  rotate: 180deg;
+}
+
+.queued-messages .queue-prompt {
+  display: block;
+  inline-size: 100%;
+  padding: 2px 0;
+  border-radius: 4px;
+  overflow: hidden;
+  color: var(--text-primary);
+  line-height: 1.45;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queued-messages .queue-prompt[aria-expanded="true"] {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.queue-attachments {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.queue-attachments > * {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.queue-pause {
+  flex: none;
+  margin: 1px 6px 2px;
+}
+
+.queue-status {
+  align-self: start;
+  padding-block: 4px;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.queue-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+}
+
+.queued-messages .queue-actions > button {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  padding: 0;
+  border-radius: 6px;
+}
+
+.queued-messages .queue-actions > button:disabled {
+  color: var(--status-offline);
+}
+
+@media (hover: hover) {
+  .queued-messages > ol > li:hover {
+    background: color-mix(in srgb, var(--rail-hover) 75%, transparent);
+  }
+
+  .queued-messages button:enabled:hover {
+    background: var(--rail-hover);
+    color: var(--text-primary);
+  }
+}
+
+.queued-messages button:enabled:active,
+.queued-messages button[aria-haspopup="menu"][aria-expanded="true"] {
+  background: var(--rail-selected);
+  color: var(--text-selected);
+}
+
+.queued-messages button:focus-visible,
+.queued-messages textarea:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .queued-messages li:not(:hover, :focus-within) .queue-quick-edit:not(:focus-visible) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+.queue-editor > textarea,
+.queue-editor::after {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: calc(1lh + 8px);
+  max-block-size: min(8lh, 20dvh);
+  padding: 4px 5px;
+  border: 0;
+  font: inherit;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.queue-editor > textarea {
+  display: block;
+  field-sizing: content;
+  block-size: auto;
+  overflow-y: auto;
+  resize: none;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--rail-hover) 70%, transparent);
+  color: var(--text-primary);
+  box-shadow: none;
+}
+
+@supports not (field-sizing: content) {
+  .queue-editor {
+    display: grid;
+  }
+
+  .queue-editor > textarea,
+  .queue-editor::after {
+    grid-area: 1 / 1;
+  }
+
+  .queue-editor::after {
+    content: attr(data-value) " ";
+    visibility: hidden;
+    overflow: hidden;
+    pointer-events: none;
+  }
+}
+
+.sidebar-thread-menu[aria-label="排队消息操作"] {
+  box-shadow: none;
+}
+
+@media (forced-colors: active) {
+  .queued-messages {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+
+  .queued-messages button:enabled {
+    color: ButtonText;
+  }
+
+  .queued-messages .queue-actions > button:disabled {
+    color: GrayText;
+  }
+
+  .queued-messages button:enabled:is(:hover, :active),
+  .queued-messages button[aria-haspopup="menu"][aria-expanded="true"] {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+
+  .queued-messages button:focus-visible,
+  .queued-messages textarea:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}

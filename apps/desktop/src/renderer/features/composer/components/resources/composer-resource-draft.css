@@ -1,0 +1,71 @@
+.composer-text-field {
+  position: relative;
+  min-width: 0;
+}
+.composer-text-field textarea {
+  display: block;
+}
+.composer-text-field[data-inline] textarea {
+  color: transparent;
+  caret-color: var(--text-primary);
+}
+.composer-text-field .composer-text-mirror {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+  user-select: none;
+}
+.composer-inline-mention {
+  color: var(--text-resource-mention);
+  /* Keep glyph advances identical to the editable text. */
+  -webkit-text-stroke: 0.025em currentColor;
+}
+.composer-mention-icon {
+  position: relative;
+}
+.composer-mention-icon :is(svg, img) {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1.1667em;
+  height: 1.1667em;
+}
+/* Reserve first-line space in both layers without inserting characters in the command. */
+.composer-text-field:has([data-kind="computer"]) :is(textarea, .composer-text-mirror) {
+  text-indent: 0.4em;
+}
+.composer-inline-mention[data-kind="computer"] .computer-icon {
+  inset-inline-start: -0.4em;
+}
+/* The hidden @ retains its exact advance for caret, selection and wrapping. */
+.composer-mention-marker {
+  visibility: hidden;
+}
+.composer-remove-mention:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  border: 0;
+}
+.composer-remove-mention:focus-visible {
+  color: var(--text-primary);
+  background: var(--input-surface);
+  outline: 2px solid var(--focus-ring);
+}
+@media (forced-colors: active) {
+  .composer-text-field[data-inline] textarea {
+    forced-color-adjust: none;
+    caret-color: CanvasText;
+  }
+  .composer-inline-mention {
+    color: LinkText;
+  }
+}

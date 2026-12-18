@@ -1,0 +1,13 @@
+{
+  "name": "@codexbun/mobile-protocol",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./status.ts",
+    "./pairing": "./pairing.ts",
+    "./chats": "./chats.ts",
+    "./computerApproval": "./computerApproval.ts",
+    "./resources": "./resources.ts",
+    "./notifications": "./notifications.ts"
+  }
+}

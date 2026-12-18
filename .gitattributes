@@ -1,0 +1,13 @@
+# Keep source, hooks and packaged text identical on every checkout.
+* text=auto eol=lf
+*.cmd text eol=crlf
+/.vite-hooks/pre-commit text eol=lf
+
+*.png binary
+*.webp binary
+*.ico binary
+*.ttf binary
+*.pdf binary
+*.docx binary
+*.pptx binary
+*.xlsx binary

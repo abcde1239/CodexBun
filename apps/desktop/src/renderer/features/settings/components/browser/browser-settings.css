@@ -1,0 +1,280 @@
+.settings-center-content:has(.browser-history) > header {
+  display: none;
+}
+
+.browser-history-title,
+.browser-profile-launch,
+.browser-clear-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.browser-history .settings-heading-actions {
+  margin-block: 1rem;
+}
+
+.browser-history h2 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.browser-history input[type="search"] {
+  inline-size: 100%;
+}
+
+.browser-history ul {
+  list-style: none;
+  padding: 0;
+}
+
+.browser-history li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.browser-history .browser-history-site {
+  flex: 1;
+  min-width: 0;
+  padding: 0.375rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+  border-radius: 0.375rem;
+}
+
+.browser-history li,
+.browser-clear-choice {
+  padding-block: 0.875rem;
+  border-block-start: 1px solid var(--border-subtle);
+}
+
+.browser-history-empty {
+  margin: 2rem auto;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.browser-clear-dialog {
+  box-sizing: border-box;
+  width: min(27rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  padding: 1.25rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 1rem;
+  background: var(--surface-page);
+  color: var(--text-primary);
+}
+
+.browser-clear-dialog::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+
+.browser-clear-dialog h3 {
+  margin: 0 0 1rem;
+}
+
+.browser-clear-choice {
+  cursor: pointer;
+}
+
+.browser-clear-choice small {
+  display: block;
+  margin-block-start: 0.25rem;
+  color: var(--text-muted);
+}
+
+.browser-clear-dialog .settings-organization-actions {
+  margin-block-start: 1rem;
+  justify-content: end;
+}
+
+.browser-clear-dialog button:last-child:enabled {
+  color: var(--send-ink);
+  background: var(--send-fill);
+}
+
+@media (forced-colors: active) {
+  .browser-clear-dialog {
+    border-color: CanvasText;
+  }
+}
+
+.chrome-tab-settings > p,
+.chrome-tab-choices p {
+  margin: 0.375rem 0 0.75rem;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.chrome-tab-settings > [role="alert"] {
+  color: var(--text-primary);
+}
+
+.chrome-tab-choices {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.chrome-tab-choices legend {
+  padding: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.chrome-tab-choice {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.375rem 0;
+  cursor: pointer;
+}
+
+.chrome-tab-settings bdi {
+  overflow-wrap: anywhere;
+}
+
+.chrome-tab-choice input {
+  flex: none;
+  margin: 0;
+}
+
+.chrome-tab-choice:has(:disabled) {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.chrome-tab-actions {
+  justify-content: end;
+}
+
+@media (forced-colors: active) {
+  .chrome-tab-choice:has(:disabled) {
+    color: GrayText;
+  }
+}
+
+.chrome-tab-status-refresh {
+  display: block;
+  margin-inline-start: auto;
+}
+
+.settings-center-section .chromium-bridge-row {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.chromium-bridge-row > span:first-child {
+  flex: 1 1 18rem;
+}
+
+.chromium-bridge-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.settings-center-section .chromium-bridge-row > span:first-child > .chromium-bridge-status {
+  display: flex;
+  align-items: start;
+  gap: 0.4rem;
+  line-height: 1.45;
+}
+
+.chromium-bridge-dot {
+  flex: none;
+  inline-size: 0.48rem;
+  block-size: 0.48rem;
+  margin-block-start: 0.36rem;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.chromium-bridge-dot[data-tone="active"] {
+  background: light-dark(#14734b, #6bd8a5);
+}
+
+.chromium-bridge-dot[data-tone="attention"] {
+  background: light-dark(#9a5700, #efb768);
+}
+
+.chromium-bridge-heading-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.chromium-bridge .chromium-bridge-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  white-space: nowrap;
+}
+
+.chromium-bridge-back svg {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+
+.chromium-bridge-details {
+  box-sizing: border-box;
+  margin-block: 0.25rem;
+  padding-block: 0.25rem;
+  font-size: 0.8125rem;
+}
+
+.chromium-bridge-details > summary {
+  width: fit-content;
+  padding: 0.375rem;
+  border-radius: 0.375rem;
+  cursor: pointer;
+}
+
+.chromium-bridge-details > summary:hover {
+  background: var(--surface-hover);
+}
+
+.chromium-bridge-details > summary:active {
+  background: var(--surface-active);
+}
+
+.chromium-bridge-details ol {
+  padding-inline-start: 1.6rem;
+  color: var(--text-muted);
+  line-height: 1.65;
+}
+
+.browser-chrome-options .settings-center-form-row {
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.chromium-bridge
+  :is(.settings-center-action, summary, [data-settings-chrome-bridge]):focus:not(:focus-visible) {
+  outline: none;
+}
+
+.chromium-bridge
+  :is(.settings-center-action, summary, [data-settings-chrome-bridge]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.chromium-bridge [data-settings-chrome-bridge] {
+  border-radius: 0.25rem;
+}
+
+@media (forced-colors: active) {
+  .chromium-bridge-dot {
+    border: 1px solid CanvasText;
+  }
+  .chromium-bridge
+    :is(.settings-center-action, summary, [data-settings-chrome-bridge]):focus-visible {
+    outline-color: Highlight;
+  }
+}

@@ -1,0 +1,290 @@
+import type { WorkspaceRuntime } from "../lanes/runtime.ts";
+import { homedir } from "node:os";
+import { readHookCatalog } from "../../codex/resources/hookCatalog.ts";
+import { readEffectivePolicy } from "../../codex/turns/effectivePolicy.ts";
+import type { ComposerResourceRequest } from "@shared/composer/composerResources.ts";
+import type { McpSource } from "@shared/resources/mcpApps.ts";
+import { isCodexThreadId } from "@shared/conversation/codexThreadId.ts";
+import type {
+  ChildTasksRequest,
+  ChildTasksSnapshot,
+  StopChildTaskRequest,
+} from "@shared/conversation/childThreadStatus.ts";
+import { inspectSavedChildTasks } from "../../codex/threads/childThreadStatus.ts";
+import { rejectComposerResourceHandles } from "../../codex/resources/composerResources.ts";
+import type { MainChatPermissionMode } from "@shared/settings/permissions.ts";
+import type { SideChatRequest } from "@shared/conversation/sidechat.ts";
+import { availableSendPolicies } from "../../codex/turns/permissionAdapter.ts";
+import { discoverMcpDirectory } from "../../codex/resources/mcpDirectory.ts";
+import { isArchivedRoute, rejectArchivedRoute } from "../threads/threadCatalog.ts";
+export function createResourceCommands({
+  state,
+  engineCwd,
+  assertProjectRoot,
+  options,
+  retired,
+  ownedThreadId,
+  selectedTarget,
+  discovery,
+  selectedProject,
+  store,
+  sideChat,
+  sharedSideChat,
+  sideConversationTools,
+  requestIds,
+  mcp,
+}: WorkspaceRuntime) {
+  function childRoute(workspacePath: string, parent: string, ids: string[]) {
+    if (
+      !isCodexThreadId(parent) ||
+      !Array.isArray(ids) ||
+      !ids.length ||
+      ids.length > 12 ||
+      !ids.every(
+        (id) => isCodexThreadId(id) && id === id.toLowerCase() && id !== parent.toLowerCase(),
+      )
+    )
+      throw new Error("子会话标识无效。");
+    const owner = selectedProject(workspacePath);
+    const assertCurrent = (target?: string) => {
+      if (selectedProject(workspacePath) !== owner || ownedThreadId(owner) !== parent)
+        throw new Error("父会话已切换。");
+      const catalog = store?.projectThreads(owner.path);
+      if (catalog) {
+        rejectArchivedRoute(catalog, parent);
+        if (target) rejectArchivedRoute(catalog, target);
+      }
+      return catalog;
+    };
+    const session = state.session;
+    return {
+      assertCurrent,
+      live:
+        session?.threadId === parent && !retired.has(session) && !session.isDisconnected?.()
+          ? session
+          : undefined,
+    };
+  }
+  return {
+    async getChildTasks(
+      this: void,
+      { workspacePath, parentThreadId, childIds }: ChildTasksRequest,
+    ): Promise<ChildTasksSnapshot> {
+      const { live, assertCurrent } = childRoute(workspacePath, parentThreadId, childIds);
+      const before = assertCurrent();
+      const visibleIds = before ? childIds.filter((id) => !isArchivedRoute(before, id)) : childIds;
+      if (!visibleIds.length) return { live: false, tasks: [] };
+      const controller = new AbortController();
+      state.childStatusRead?.abort();
+      state.childStatusRead = controller;
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]);
+      try {
+        const tasks = live?.inspectChildTasks
+          ? await live.inspectChildTasks(visibleIds, signal)
+          : await inspectSavedChildTasks(
+              workspacePath,
+              options.binary,
+              parentThreadId,
+              visibleIds,
+              signal,
+            );
+        signal.throwIfAborted();
+        const after = assertCurrent();
+        if (live && (state.session !== live || live.isDisconnected?.()))
+          throw new Error("会话连接已切换。");
+        return {
+          live: Boolean(live?.inspectChildTasks),
+          tasks: after ? tasks.filter((task) => !isArchivedRoute(after, task.id)) : tasks,
+        };
+      } finally {
+        if (state.childStatusRead === controller) state.childStatusRead = undefined;
+      }
+    },
+    async stopChildTask(
+      this: void,
+      { workspacePath, parentThreadId, childThreadId, expectedTurnId }: StopChildTaskRequest,
+    ) {
+      const { live, assertCurrent } = childRoute(workspacePath, parentThreadId, [childThreadId]);
+      assertCurrent(childThreadId);
+      if (!live?.interruptChildTask || typeof expectedTurnId !== "string") return false;
+      return live.interruptChildTask(
+        childThreadId,
+        expectedTurnId,
+        AbortSignal.timeout(10000),
+        () => {
+          assertCurrent(childThreadId);
+          if (state.session !== live || retired.has(live) || live.isDisconnected?.())
+            throw new Error("会话连接已切换。");
+        },
+      );
+    },
+    async listWorkspaceHooks(
+      this: void,
+      { workspacePath }: { workspacePath?: string },
+      signal: AbortSignal,
+    ) {
+      const owner = state.current;
+      if (workspacePath !== owner?.path || state.windowClosed || state.changing)
+        throw new Error("工作区已切换。");
+      const cwd = owner ? engineCwd(owner) : homedir();
+      if (owner) assertProjectRoot(cwd);
+      const catalog = await readHookCatalog(cwd, options.binary, signal);
+      if (state.current !== owner || state.windowClosed || state.changing)
+        throw new Error("工作区已切换。");
+      return catalog;
+    },
+
+    async getEffectivePolicy(
+      this: void,
+      { workspacePath }: { workspacePath?: string },
+      signal: AbortSignal,
+    ) {
+      const owner = state.current;
+      if (workspacePath !== owner?.path || state.windowClosed || state.changing)
+        throw new Error("工作区已切换。");
+      const cwd = owner ? engineCwd(owner) : homedir();
+      if (owner) assertProjectRoot(cwd);
+      const report = await readEffectivePolicy(
+        cwd,
+        options.binary,
+        signal,
+        options.readEngineOverrides?.() ?? {},
+      );
+      if (state.current !== owner || state.windowClosed || state.changing)
+        throw new Error("工作区已切换。");
+      const verifiedMode =
+        owner &&
+        state.session &&
+        !retired.has(state.session) &&
+        !state.session.isDisconnected?.() &&
+        state.session.threadId === ownedThreadId(owner)
+          ? state.session.verifiedMode
+          : undefined;
+      return { cwd, ...report, verifiedMode };
+    },
+
+    getMainChatPermissionModes: ({
+      workspacePath,
+    }: {
+      workspacePath: string;
+    }): MainChatPermissionMode[] => {
+      const owner = selectedTarget(workspacePath);
+      if (owner.kind === "projectless") {
+        engineCwd(owner);
+        return ["request-approval", "read-only"];
+      }
+      assertProjectRoot(owner.path);
+      return availableSendPolicies(options.fullAccessAvailable?.());
+    },
+
+    diagnoseAutoReviewPrerequisites: discovery.diagnoseAutoReviewPrerequisites,
+
+    async listMcpDirectory(this: void, { workspacePath }: { workspacePath: string }) {
+      const owner = selectedProject(workspacePath);
+      assertProjectRoot(owner.path);
+      const loaded = state.session;
+      if (
+        state.mcpRead?.owner === owner &&
+        state.mcpRead.session === loaded &&
+        !state.mcpRead.controller.signal.aborted
+      )
+        return state.mcpRead.result;
+      state.mcpRead?.controller.abort();
+      const controller = new AbortController();
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]);
+      async function read() {
+        let abort = () => {};
+        try {
+          // Bound connection setup and cleanup too; every inventory page also
+          // uses this signal to abandon its own receipt.
+          signal.throwIfAborted();
+          const expired = new Promise<never>((_, reject) => {
+            abort = () => reject(new Error("Expired MCP query"));
+            signal.addEventListener("abort", abort, { once: true });
+          });
+          const result = await Promise.race([
+            expired,
+            loaded
+              ? loaded.listMcpDirectory(signal)
+              : discoverMcpDirectory(owner.path, options.binary, signal),
+          ]);
+          if (
+            signal.aborted ||
+            owner !== selectedProject(workspacePath) ||
+            state.session !== loaded
+          )
+            throw new Error();
+          return result;
+        } catch {
+          throw new Error("无法读取当前项目的 MCP 工具目录。");
+        } finally {
+          signal.removeEventListener("abort", abort);
+          if (state.mcpRead?.controller === controller) state.mcpRead = undefined;
+        }
+      }
+      const result = read();
+      state.mcpRead = { owner, session: loaded, controller, result };
+      return result;
+    },
+
+    listComposerModels: discovery.listComposerModels,
+
+    listComposerCatalog: discovery.listComposerCatalog,
+
+    listComposerResources: discovery.listComposerResources,
+    readComposerResourceTarget: discovery.readComposerResourceTarget,
+
+    listMobileResources: (request: ComposerResourceRequest, _threadId: string) =>
+      discovery.listComposerResources(request),
+
+    getPlanModeAvailability: discovery.getPlanModeAvailability,
+
+    async sendSideChat(this: void, request: SideChatRequest) {
+      rejectComposerResourceHandles(request);
+      const { workspacePath } = request;
+      const owner = selectedProject(workspacePath);
+      assertProjectRoot(owner.path);
+      const send = () =>
+        sideChat.send(
+          { ...request, workspacePath: owner.path },
+          sideConversationTools(owner, request.requestId, request.computerUse, request.text),
+        );
+      const result = await (request.requestId ? requestIds.issue(request.requestId, send) : send());
+      if (!sharedSideChat && (state.windowClosed || state.current?.path !== owner.path))
+        throw new Error("侧聊项目已切换。");
+      return result;
+    },
+
+    async resetSideChat(
+      this: void,
+      {
+        workspacePath,
+        conversationId,
+        detach,
+      }: {
+        workspacePath: string;
+        conversationId?: string;
+        detach?: true;
+      },
+    ) {
+      selectedProject(workspacePath);
+      if (detach && conversationId) await sideChat.detach(workspacePath, conversationId);
+      else await sideChat.reset(workspacePath, conversationId);
+    },
+
+    openMcpResource: (source: McpSource & { index: number }) => mcp.open(source),
+
+    closeMcpResource: (request: { workspacePath: string; handle: string }) =>
+      mcp.close(request.workspacePath, request.handle),
+
+    callMcpAppTool: (request: {
+      workspacePath: string;
+      handle: string;
+      name: string;
+      arguments: unknown;
+    }) => mcp.call(request.workspacePath, request.handle, request.name, request.arguments),
+
+    readMcpAppResource: (request: { workspacePath: string; handle: string; uri: string }) =>
+      mcp.read(request.workspacePath, request.handle, request.uri),
+  };
+}

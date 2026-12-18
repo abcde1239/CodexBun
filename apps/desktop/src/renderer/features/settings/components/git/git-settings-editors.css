@@ -1,0 +1,86 @@
+.settings-center-section .git-settings-prefix-row.settings-center-form-row {
+  border-block-start: 0;
+}
+
+.settings-center-section > form:has(.git-settings-writing-header) + h3 {
+  margin-block-start: 1.25rem;
+}
+
+.git-settings-writing-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 1rem;
+}
+
+.git-settings-writing-label {
+  flex: 1 1 18rem;
+  min-inline-size: 0;
+}
+
+.git-settings-editor-description,
+.git-settings-editor-status {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.git-settings-editor-description {
+  margin-block-start: 0.25rem;
+}
+
+.git-settings-editor-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+}
+
+.git-settings-writing-header > .git-settings-editor-feedback {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin-inline-start: auto;
+}
+
+.git-settings-prefix-row
+  + .git-settings-editor-feedback:has(button, .git-settings-editor-status:not(:empty)) {
+  margin-block-start: 0.5rem;
+}
+
+.git-settings-editor-status[data-saved] {
+  margin-inline-start: auto;
+}
+
+.git-settings-editor-status:empty,
+.git-settings-editor-feedback:not(:has(button, .git-settings-editor-status:not(:empty))) {
+  position: absolute;
+}
+
+.git-settings-saved-message {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.git-settings-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-inline-start: auto;
+}
+
+.settings-center-content .git-settings-editor-actions .settings-center-action {
+  min-block-size: 1.75rem;
+  font-size: 0.8125rem;
+}
+
+@media (forced-colors: active) {
+  .settings-center-content .git-settings-editor-actions .settings-center-action {
+    border-color: ButtonText;
+  }
+}

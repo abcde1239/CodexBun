@@ -1,0 +1,191 @@
+{
+  "extensionName": {
+    "message": "CodexBun Tab Sharing"
+  },
+  "extensionDescription": {
+    "message": "Use the toolbar to share the current tab on this origin with CodexBun. Leaving the origin ends sharing."
+  },
+  "shareTitle": {
+    "message": "Manage CodexBun tab sharing"
+  },
+  "connectingTitle": {
+    "message": "Connecting to CodexBun. Click to manage sharing."
+  },
+  "stopTitle": {
+    "message": "Sharing a tab with CodexBun. Click to manage."
+  },
+  "stopOriginTitle": {
+    "message": "Sharing $ORIGIN$. Click to manage.",
+    "placeholders": {
+      "origin": {
+        "content": "$1"
+      }
+    }
+  },
+  "loadingTitle": {
+    "message": "This page is still loading. Try sharing when it is ready."
+  },
+  "unsupportedTitle": {
+    "message": "Chrome restricts sharing this page. Try a regular website."
+  },
+  "unavailableTitle": {
+    "message": "Can't connect to CodexBun. Another Chrome profile may be sharing. Check or repair the bridge in CodexBun Settings → Browser, then try again."
+  },
+  "disconnectedTitle": {
+    "message": "Lost the CodexBun connection. Sharing stopped. Check the bridge in CodexBun Settings → Browser, then try again."
+  },
+  "shareBadge": {
+    "message": "ON"
+  },
+  "popupIdle": {
+    "message": "CodexBun online · Not sharing"
+  },
+  "popupDesktopOffline": {
+    "message": "CodexBun offline"
+  },
+  "popupDesktopOfflineHint": {
+    "message": "Open CodexBun, then check again."
+  },
+  "popupDesktopUnavailableHint": {
+    "message": "Couldn’t confirm the connection. Check the Chrome bridge in CodexBun Settings → Browser."
+  },
+  "popupChecking": {
+    "message": "Checking…"
+  },
+  "popupConnecting": {
+    "message": "Connecting…"
+  },
+  "popupActive": {
+    "message": "Sharing"
+  },
+  "popupTabUnshared": {
+    "message": "Not shared"
+  },
+  "popupTabShared": {
+    "message": "Shared"
+  },
+  "popupTabUsing": {
+    "message": "CodexBun is using this page"
+  },
+  "popupDebugEnable": {
+    "message": "Enable enhanced control"
+  },
+  "popupDebugDisable": {
+    "message": "Disable enhanced control"
+  },
+  "popupDebugOff": {
+    "message": "Enhanced control is off. When enabled, Chrome may show a debugging notice during an approved action."
+  },
+  "popupDebugEnabled": {
+    "message": "Enhanced control is enabled for this page. Chrome debugger is disconnected."
+  },
+  "popupDebugAttached": {
+    "message": "CodexBun is debugging this page."
+  },
+  "popupDebugRetryRelease": {
+    "message": "Retry disconnecting the debugger"
+  },
+  "popupDebugReleaseFailed": {
+    "message": "Chrome did not confirm disconnection. Use the Chrome debugging banner to cancel."
+  },
+  "popupDebugInterrupted": {
+    "message": "Chrome ended debugging. Enable enhanced control again to continue."
+  },
+  "popupPaused": {
+    "message": "Paused"
+  },
+  "popupError": {
+    "message": "Unavailable"
+  },
+  "popupCurrentTab": {
+    "message": "Current tab"
+  },
+  "popupSharedTab": {
+    "message": "Shared tab"
+  },
+  "popupOtherTab": {
+    "message": "Sharing another tab"
+  },
+  "popupUntitled": {
+    "message": "Untitled tab"
+  },
+  "popupPageUnavailable": {
+    "message": "This page is unavailable for sharing. Open a regular website and wait for it to load."
+  },
+  "popupConnectionLost": {
+    "message": "Couldn’t check sharing. Refresh to reconnect."
+  },
+  "popupShare": {
+    "message": "Share tab"
+  },
+  "popupStop": {
+    "message": "Stop sharing"
+  },
+  "popupPause": {
+    "message": "Pause"
+  },
+  "popupResume": {
+    "message": "Resume"
+  },
+  "popupFocus": {
+    "message": "Go to shared tab"
+  },
+  "popupRefresh": {
+    "message": "Check again"
+  },
+  "popupAdd": {
+    "message": "Share this tab too"
+  },
+  "popupSharedTabs": {
+    "message": "Shared tabs"
+  },
+  "popupRemove": {
+    "message": "Remove"
+  },
+  "popupStopAll": {
+    "message": "Stop all sharing"
+  },
+  "popupGroup": {
+    "message": "Create Chrome tab group"
+  },
+  "popupGroupUnavailable": {
+    "message": "Only ungrouped shared tabs in the current window can be added to a new Chrome group."
+  },
+  "popupGroupFull": {
+    "message": "The share has reached its tab limit. Remove a shared tab first."
+  },
+  "popupFocusNamed": {
+    "message": "Go to $TAB$",
+    "placeholders": {
+      "tab": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupRemoveNamed": {
+    "message": "Remove $TAB$ from sharing",
+    "placeholders": {
+      "tab": {
+        "content": "$1"
+      }
+    }
+  },
+  "popupMore": {
+    "message": "More sharing actions"
+  },
+  "popupCapture": {
+    "message": "Share visible screenshot once"
+  },
+  "popupCaptureReady": {
+    "message": "One screenshot is ready briefly. Switching tabs cancels it."
+  },
+  "popupActionUnknown": {
+    "message": "The action result is unknown. Check the sharing status before trying again."
+  },
+  "popupActionFailed": {
+    "message": "Could not complete the sharing action."
+  },
+  "popupCaptureFailed": {
+    "message": "Couldn’t share the screenshot. Confirm the shared tab is active, then try again."
+  }
+}

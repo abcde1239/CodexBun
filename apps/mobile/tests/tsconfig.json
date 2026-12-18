@@ -1,0 +1,5 @@
+{
+  "extends": "../native/tsconfig.json",
+  "compilerOptions": { "allowImportingTsExtensions": true, "types": ["node", "react"] },
+  "include": ["./**/*.ts", "./**/*.tsx"]
+}

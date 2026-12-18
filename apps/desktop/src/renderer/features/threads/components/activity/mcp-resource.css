@@ -1,0 +1,40 @@
+.mcp-resource {
+  margin-block: 8px;
+  min-inline-size: 0;
+}
+.mcp-resource p {
+  overflow-wrap: anywhere;
+}
+.mcp-resource button {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--surface-card);
+  padding: 6px 10px;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .mcp-resource button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    background: var(--surface-hover);
+  }
+}
+.mcp-resource button:active {
+  background: var(--surface-selected);
+}
+.mcp-resource button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.mcp-resource img {
+  max-inline-size: 100%;
+  max-block-size: 30rem;
+  object-fit: contain;
+}
+.mcp-resource-view iframe {
+  inline-size: 100%;
+  min-block-size: 120px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: Canvas;
+}

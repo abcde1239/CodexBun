@@ -1,0 +1,24 @@
+{
+  "marketplace": "codexbun-office",
+  "version": "1.0.0",
+  "plugins": [
+    {
+      "name": "word",
+      "official": "documents",
+      "title": "Word",
+      "description": "Read, create and append to DOCX files offline."
+    },
+    {
+      "name": "excel",
+      "official": "spreadsheets",
+      "title": "Excel",
+      "description": "Read, create and update XLSX worksheets offline."
+    },
+    {
+      "name": "powerpoint",
+      "official": "presentations",
+      "title": "PowerPoint",
+      "description": "Read, create and update PPTX slide text offline."
+    }
+  ]
+}

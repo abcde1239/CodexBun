@@ -1,0 +1,292 @@
+.composer-model-controls {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.composer-input-actions:has(> .composer-model-controls) {
+  flex-wrap: nowrap;
+}
+.composer-input-actions:has(> .composer-model-controls) > .composer-action {
+  flex: none;
+}
+.sidechat-actions > .composer-model-controls {
+  margin-inline-start: auto;
+}
+.composer-model-controls .composer-model-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  min-height: 28px;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--text-muted);
+  background: transparent;
+  font: var(--composer-control-font);
+  cursor: pointer;
+}
+.composer-model-controls .composer-model-trigger {
+  max-width: 100%;
+  gap: 6px;
+  padding-inline: 10px;
+  color: var(--text-primary);
+  border-radius: 999px;
+}
+.composer-model-trigger :is(.composer-model-name, .composer-model-effort),
+.composer-model-entry > span {
+  min-width: 0;
+  overflow: hidden;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-model-trigger .composer-model-effort {
+  flex: none;
+  max-width: 50%;
+  color: var(--text-muted);
+}
+@media (hover: hover) {
+  .composer-model-controls .composer-model-button:hover:enabled {
+    color: var(--text-primary);
+    background: color-mix(in srgb, currentColor 13%, transparent);
+  }
+}
+.composer-model-controls .composer-model-trigger:focus-visible:enabled {
+  color: var(--text-primary);
+  background: color-mix(in srgb, currentColor 13%, transparent);
+}
+.composer-model-controls .composer-model-button:active:enabled,
+.composer-model-controls:has(.composer-model-panel:popover-open) .composer-model-trigger {
+  color: var(--text-primary);
+  background: color-mix(in srgb, currentColor 17%, transparent);
+}
+.composer-model-controls .composer-model-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.composer-model-controls .composer-model-trigger:disabled {
+  color: var(--text-primary);
+  opacity: 1;
+}
+.composer-model-trigger:disabled .composer-model-effort {
+  color: inherit;
+}
+.composer-model-controls :is(button, input):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.composer-model-panel {
+  --effort-accent: #0076be;
+  --effort-track: #e7e7e7;
+  --effort-track-edge: #818181;
+  --effort-thumb: #fff;
+  position: fixed;
+  inset: auto 0.5rem 5rem auto;
+  box-sizing: border-box;
+  width: min(17.5rem, calc(100vw - 1rem));
+  max-height: min(19rem, calc(100dvh - 1rem));
+  overflow: auto;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface-page) 30%, var(--input-surface));
+  color: var(--text-primary);
+  font: 13px/1.4 var(--font-ui);
+  text-align: center;
+}
+:root[data-theme="dark"] .composer-model-panel {
+  --effort-accent: #00aaff;
+  --effort-track: #3e3e3e;
+  --effort-track-edge: #515151;
+}
+@supports (position-area: block-start span-inline-start) {
+  .composer-model-panel {
+    inset: auto;
+    position-area: block-start span-inline-start;
+    justify-self: end;
+    margin-block: 4px;
+    position-try-fallbacks:
+      flip-inline,
+      flip-block,
+      flip-block flip-inline;
+  }
+}
+.composer-model-current {
+  display: block;
+  padding-inline: 30px;
+  font: var(--composer-control-font);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.composer-model-current[data-override="true"] {
+  color: var(--effort-accent);
+}
+.composer-model-effort-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  margin-block-start: 6px;
+}
+.composer-model-controls .composer-model-reset {
+  position: absolute;
+  inset: 6px 6px auto auto;
+  width: 28px;
+  padding: 0;
+  border-radius: 50%;
+}
+.composer-model-controls .composer-model-reset svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.composer-model-controls .composer-model-entry[aria-expanded="false"] {
+  /* Equal side tracks center the name itself, not the name and chevron together. */
+  display: inline-grid;
+  grid-template-columns: 12px minmax(0, auto) 12px;
+}
+.composer-model-entry[aria-expanded="false"] > span {
+  grid-column: 2;
+}
+.composer-model-controls .composer-model-entry[aria-expanded="true"] {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  font-weight: 600;
+}
+.composer-model-controls .composer-model-entry > svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.composer-model-panel:has(.composer-model-list:not([hidden])) {
+  max-height: min(22rem, calc(100dvh - 1rem));
+  overscroll-behavior: contain;
+}
+.composer-model-list:not([hidden]) {
+  display: grid;
+  gap: 3px;
+  margin-block: 4px;
+}
+.composer-model-controls .composer-model-choice {
+  justify-content: flex-start;
+  text-align: start;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.composer-model-controls .composer-model-choice[aria-pressed="true"] {
+  color: var(--text-primary);
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.composer-model-feedback {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.composer-model-feedback:empty {
+  margin: 0;
+}
+.composer-model-slider {
+  --effort-thumb-size: 28px;
+  --effort-track-size: 22px;
+  --effort-fill: linear-gradient(
+    to right,
+    var(--effort-accent) var(--effort-progress),
+    var(--effort-track) var(--effort-progress)
+  );
+  position: relative;
+  margin-block-start: 3px;
+}
+.composer-model-slider:dir(rtl) {
+  --effort-fill: linear-gradient(
+    to left,
+    var(--effort-accent) var(--effort-progress),
+    var(--effort-track) var(--effort-progress)
+  );
+}
+.composer-model-slider input {
+  display: block;
+  width: 100%;
+  height: 35px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--effort-accent);
+  cursor: pointer;
+}
+.composer-model-slider input:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.composer-model-ticks {
+  display: none;
+}
+@media (forced-colors: none) {
+  @supports selector(input::-webkit-slider-thumb) {
+    .composer-model-slider input {
+      appearance: none;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+    }
+    .composer-model-slider input::-webkit-slider-runnable-track {
+      height: var(--effort-track-size);
+      border-radius: 999px;
+      background: var(--effort-fill);
+      box-shadow: inset 0 0 0 1px var(--effort-track-edge);
+    }
+    .composer-model-slider input::-webkit-slider-thumb {
+      position: relative;
+      z-index: 1;
+      appearance: none;
+      width: var(--effort-thumb-size);
+      height: var(--effort-thumb-size);
+      margin-block-start: calc((var(--effort-track-size) - var(--effort-thumb-size)) / 2);
+      border: 2px solid var(--effort-accent);
+      border-radius: 50%;
+      background: var(--effort-thumb);
+    }
+    .composer-model-ticks {
+      position: absolute;
+      inset: 0 calc(var(--effort-thumb-size) / 2 - 2px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+    .composer-model-ticks > span {
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: color-mix(in srgb, currentColor 50%, transparent);
+    }
+  }
+}
+@media (forced-colors: active) {
+  .composer-model-controls :is(.composer-model-trigger, .composer-model-reset) {
+    border-color: ButtonText;
+  }
+  .composer-model-controls .composer-model-button:disabled {
+    color: GrayText;
+    border-color: GrayText;
+    opacity: 1;
+  }
+  .composer-model-controls:has(.composer-model-panel:popover-open) .composer-model-trigger,
+  .composer-model-controls .composer-model-choice[aria-pressed="true"],
+  .composer-model-controls :is(button, input):focus-visible {
+    border-color: Highlight;
+    outline-color: Highlight;
+  }
+  .composer-model-slider input:disabled {
+    opacity: 1;
+  }
+}
