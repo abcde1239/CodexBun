@@ -1,8 +1,9 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import {
+  assertBundledPets,
   assertPublicAssets,
   releaseEnvironment,
 } from "../../../../../scripts/package-environment.mjs";
@@ -61,6 +62,23 @@ test("rejects private configuration even inside a nested asset directory", () =>
     }
     writeFileSync(join(dir, "example.CODEXBUN-THEME"), "fixture");
     expect(() => assertPublicAssets(root)).toThrow("User theme packages");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Windows stages only the original Bun rabbit assets", () => {
+  const root = mkdtempSync(join(tmpdir(), "codexbun-pets-"));
+  try {
+    const bun = join(root, "bun");
+    cpSync(new URL("../../../../../asset/pets/bun/", import.meta.url), bun, { recursive: true });
+    expect(() => assertBundledPets(root)).not.toThrow();
+    writeFileSync(join(bun, "spritesheet.png"), "replacement");
+    expect(() => assertBundledPets(root)).toThrow("does not match");
+    writeFileSync(join(bun, "extra.png"), "extra");
+    expect(() => assertBundledPets(root)).toThrow("only the Bun manifest");
+    mkdirSync(join(root, "other"));
+    expect(() => assertBundledPets(root)).toThrow("Only the Bun rabbit");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -1,3 +1,7 @@
+<p align="right">
+  <a href="./README.en.md"><strong>Read in English →</strong></a>
+</p>
+
 <p align="center">
   <img src="asset/CodexBun-mobile.png" width="128" alt="CodexBun" />
 </p>
@@ -18,9 +22,20 @@
   <img src="https://img.shields.io/badge/Expo-000020?style=flat&logo=expo&logoColor=white" alt="Expo" />
 </p>
 
-<p align="center">
-  <strong>简体中文</strong> | <a href="./README.en.md">English</a>
-</p>
+<table align="center">
+  <tr>
+    <td align="center" width="50%">
+      <a href="./asset/screenshots/desktop-light.png"><img width="100%" src="./asset/screenshots/desktop-light.png" alt="CodexBun 默认浅色界面：示例会话与文件变更" /></a>
+      <br />
+      <strong>默认</strong>
+    </td>
+    <td align="center" width="50%">
+      <a href="./asset/screenshots/desktop-mist-blue.png"><img width="100%" src="./asset/screenshots/desktop-mist-blue.png" alt="同一示例会话在「蓝铅稿・雾蓝」浅色主题下的效果" /></a>
+      <br />
+      <strong>个性化主题</strong>
+    </td>
+  </tr>
+</table>
 
 <p align="center">
   <a href="#features">功能特性</a> ·
@@ -29,8 +44,6 @@
   <a href="#codex-integration">Codex/ChatGPT 兼容</a> ·
   <a href="#roadmap">后续计划</a>
 </p>
-
-<!-- Product preview: one wide desktop screenshot followed by Android chat and approval views. -->
 
 ---
 

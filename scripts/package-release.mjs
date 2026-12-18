@@ -39,7 +39,6 @@ if (target === "android") {
     });
   assertPublicAssets(join(desktop, "public"));
   assertPublicAssets(join(root, "asset/pets/bun"));
-  assertPublicAssets(join(root, "asset/pets/codexbun"));
   vp("run", "--no-cache", "build");
   vp("run", "--no-cache", "build:notification");
   assertPublicAssets(join(desktop, "dist"));

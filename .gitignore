@@ -19,7 +19,6 @@ dist-ssr
 
 # Editor directories and files
 .vscode/*
-!.vscode/extensions.json
 .idea
 .DS_Store
 *.suo
@@ -42,6 +41,14 @@ dist-ssr
 .hutch/
 # Portable user themes are local data, including copies exported outside artifacts.
 *.codexbun-theme
+# Only the built-in Bun rabbit belongs in the repository.
+/asset/pets/*
+!/asset/pets/bun/
+/asset/pets/bun/*
+!/asset/pets/bun/pet.json
+!/asset/pets/bun/spritesheet.png
+/asset/CodexBun.ico
+/asset/CodexBun-tray.png
 /coverage/
 /build/
 !.env.sample
@@ -55,3 +62,12 @@ Thumbs.db
 .expo/
 /apps/mobile/android/
 /apps/mobile/modules/*/android/build/
+
+# Local signing, device pairing and push configuration
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.dpapi
+google-services.json
+binding.sqlite*

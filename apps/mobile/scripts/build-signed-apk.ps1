@@ -6,7 +6,7 @@ $repo = (Resolve-Path (Join-Path $mobile '../..')).Path
 $output = Join-Path $repo 'build'
 $android = Join-Path $mobile 'android'
 $abis = if ($Arm64Only) { 'arm64-v8a' } else { 'arm64-v8a,x86_64' }
-$sdk = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, "$env:LOCALAPPDATA/Android/Sdk", 'D:/DevSetup/Android/Sdk') |
+$sdk = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, "$env:LOCALAPPDATA/Android/Sdk") |
     Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_ 'build-tools/37.0.0/apksigner.bat')) } |
     Select-Object -First 1
 if (!$sdk) { throw 'Set ANDROID_HOME to the project Android SDK with Build Tools 37.0.0.' }

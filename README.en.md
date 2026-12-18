@@ -1,3 +1,7 @@
+<p align="right">
+  <a href="./README.md"><strong>阅读中文版 →</strong></a>
+</p>
+
 <p align="center">
   <img src="asset/CodexBun-mobile.png" width="128" alt="CodexBun" />
 </p>
@@ -18,9 +22,20 @@
   <img src="https://img.shields.io/badge/Expo-000020?style=flat&logo=expo&logoColor=white" alt="Expo" />
 </p>
 
-<p align="center">
-  <a href="./README.md">简体中文</a> | <strong>English</strong>
-</p>
+<table align="center">
+  <tr>
+    <td align="center" width="50%">
+      <a href="./asset/screenshots/desktop-light.png"><img width="100%" src="./asset/screenshots/desktop-light.png" alt="CodexBun in the default light theme, showing a sample conversation and file changes" /></a>
+      <br />
+      <strong>Default</strong>
+    </td>
+    <td align="center" width="50%">
+      <a href="./asset/screenshots/desktop-mist-blue.png"><img width="100%" src="./asset/screenshots/desktop-mist-blue.png" alt="The same sample conversation with the Mist Blue theme applied" /></a>
+      <br />
+      <strong>Custom Theme</strong>
+    </td>
+  </tr>
+</table>
 
 <p align="center">
   <a href="#features">Features</a> ·
@@ -29,8 +44,6 @@
   <a href="#codex-integration">Codex/ChatGPT Integration</a> ·
   <a href="#roadmap">Roadmap</a>
 </p>
-
-<!-- Product preview: one wide desktop screenshot followed by Android chat and approval views. -->
 
 ---
 

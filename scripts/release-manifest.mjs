@@ -73,7 +73,6 @@ function verifyAndroid(android) {
     process.env.ANDROID_HOME,
     process.env.ANDROID_SDK_ROOT,
     process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, "Android/Sdk"),
-    "D:/DevSetup/Android/Sdk",
   ];
   const aapt = sdk
     .filter(Boolean)

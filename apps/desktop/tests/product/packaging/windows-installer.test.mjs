@@ -21,7 +21,6 @@ const iscc =
   process.platform === "win32" &&
   [
     process.env.ISCC,
-    "D:/DevSetup/InnoSetup/ISCC.exe",
     process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, "Programs/Inno Setup 6/ISCC.exe"),
     process.env["ProgramFiles(x86)"] &&
       join(process.env["ProgramFiles(x86)"], "Inno Setup 6/ISCC.exe"),

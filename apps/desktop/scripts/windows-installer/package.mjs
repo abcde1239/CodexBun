@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertPublicAssets } from "../../../../scripts/package-environment.mjs";
+import { assertBundledPets, assertPublicAssets } from "../../../../scripts/package-environment.mjs";
 import { prunePackages } from "../../../../scripts/prune-packages.mjs";
 import { stageInstallerNotices } from "./notices.mjs";
 
@@ -15,7 +15,6 @@ const tar = join(process.env.SystemRoot, "System32/tar.exe");
 const iscc =
   [
     process.env.ISCC,
-    "D:/DevSetup/InnoSetup/ISCC.exe",
     join(process.env.LOCALAPPDATA, "Programs/Inno Setup 6/ISCC.exe"),
     join(process.env["ProgramFiles(x86)"], "Inno Setup 6/ISCC.exe"),
   ].find((file) => file && existsSync(file)) ?? "ISCC.exe";
@@ -26,6 +25,7 @@ try {
     stdio: "inherit",
   });
   assertPublicAssets(join(temp, "CodexBun"));
+  assertBundledPets(join(temp, "CodexBun/Resources/app/pets"));
   stageInstallerNotices(join(temp, "CodexBun"));
   const chromeIntegrationFiles = {
     "chromium-extension": [

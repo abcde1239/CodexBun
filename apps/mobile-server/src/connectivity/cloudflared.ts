@@ -13,7 +13,6 @@ export function findCloudflared(configured: string | undefined) {
   if (process.platform !== "win32") return Bun.which("cloudflared");
   // The official MSI can finish before a running installer sees the new PATH.
   const candidates = [
-    "D:/DevSetup/Cloudflare/cloudflared.exe",
     "cloudflared.exe",
     ...[process.env.ProgramW6432, process.env.ProgramFiles, process.env["ProgramFiles(x86)"]]
       .filter((dir): dir is string => Boolean(dir))
