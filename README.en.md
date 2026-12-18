@@ -5,7 +5,7 @@
 <h1 align="center">CodexBun</h1>
 
 <p align="center">
-  A coding assistant built with Bun, Electrobun, and Codex.<br />
+  A lightweight workbench for coding agents, powered by Codex.
 </p>
 
 <p align="center">
@@ -39,9 +39,9 @@
 ## Features
 
 - **Everyday coding**: Revisit conversations, plan tasks, queue messages, and approve commands. Work with plugins, Skills, file previews, a terminal, Git diffs, and worktrees.
-- **Linked projects**: Link projects to share conversations with Codex/ChatGPT.
-- **Remote access on Android**: Follow replies as they stream in, create projects, start or continue conversations, and respond to approval requests from your phone.
-- **Desktop and browser control**: Use cua-driver to interact with desktop apps or connect to browser tabs through the Chromium extension.
+- **Linked projects**: Link a local project to share conversations between CodexBun and Codex/ChatGPT.
+- **Remote access on Android**: Create projects, start or resume conversations, follow live replies, and handle approval requests from your phone.
+- **Desktop and browser control**: Use cua-driver to control desktop apps, or use the Chromium extension to automate and debug web pages in a tab you choose.
 - **Workspace themes**: Adjust colors and opacity, use your own images as wallpaper, and import or export theme packs.
 
 <a id="getting-started"></a>
@@ -70,13 +70,15 @@
 ### Installation and Launch
 
 1. Run the installer and follow the prompts.
-2. Open CodexBun and start a conversation, or open a local project folder to pick up where you left off.
+2. Launch CodexBun, then start a conversation or open a local project folder.
 
 <a id="mobile"></a>
 
 ## Mobile
 
-The desktop app starts the pairing service automatically. The Android app uses HTTPS to fetch project lists, conversations, and chat history, and WSS to receive live updates. Keep your computer, the desktop app, and the tunnel running while connected.
+The Android app is still in development.
+
+The pairing service starts automatically when you open CodexBun on your computer. The Android app fetches projects and conversation history over HTTPS and receives live updates over WSS. Keep your computer, the desktop app, and the tunnel running while connected.
 
 ### Configure the Service Address
 
@@ -121,5 +123,6 @@ When another app holds a write lock on a conversation, CodexBun displays a notic
 
 ## Roadmap
 
-- Add an observability layer to track how agents perform across tasks.
+- Track agent performance across tasks with built-in observability.
 - Bring the desktop app to macOS and the mobile app to iOS.
+- Add voice input.
