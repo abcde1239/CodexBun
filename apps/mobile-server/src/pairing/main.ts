@@ -7,8 +7,6 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
-import qr from "qrcode-terminal";
 import { httpsOrigin } from "@codexbun/mobile-protocol/pairing";
 import { validAlias } from "@codexbun/mobile-protocol";
 import { digest, pairing } from "./session.ts";
@@ -16,6 +14,8 @@ import { notificationPushPath } from "@codexbun/mobile-protocol/notifications";
 import { expoWakeSender, notificationPush } from "../push.ts";
 import { pairingApi } from "../phone/http.ts";
 import { pairingAdmin } from "./admin.ts";
+import { pairingAccess } from "./access.ts";
+import { startPairingCli } from "./cli.ts";
 import { findCloudflared, cloudflaredEndpoint } from "../connectivity/cloudflared.ts";
 import type { PublicEndpointLease, PublicEndpointState } from "../connectivity/publicEndpoint.ts";
 import { externalHttpsEndpoint, publicOriginStore } from "../connectivity/publicOrigin.ts";
@@ -73,6 +73,7 @@ const chats = sharedChats(
   grants.permissions,
   push.baseline,
 );
+const access = pairingAccess(grants, commits, chats, push, temporary);
 let http: ReturnType<typeof pairingApi>;
 let published: string | null = null;
 // Own the listener before publishing it; a port conflict cannot expose a different application.
@@ -141,70 +142,34 @@ if (updates) {
   }
 }
 grants.selectOrigin(origin);
-const session = pairing(host, origin, {
-  get: grants.get,
-  set(hash, allowFull) {
-    grants.set(hash, allowFull);
-    commits.clear();
-    push.invalidate(true);
-    chats.clear();
-  },
-  clear() {
-    grants.clear();
-    commits.clear();
-    push.invalidate(true);
-    chats.clear();
-  },
-});
+const session = pairing(host, origin, access.sessionGrants);
 const admin = key
   ? Bun.serve({
       hostname: "127.0.0.1",
       port: Number(process.env.MOBILE_PAIR_ADMIN_PORT ?? 8792),
       maxRequestBodySize: 1024,
-      fetch: pairingAdmin(
-        session,
-        {
-          ...grants,
-          updatePermission(change) {
-            if (!grants.updatePermission(change)) return false;
-            commits.clear();
-            return true;
-          },
-          setPersistent(value) {
-            grants.setPersistent(!temporary && value);
-            push.persist();
-          },
-        },
-        key,
-        host,
-        {
-          localOrigin: lan ? undefined : server.url.origin,
-          lanPin: lan?.pin,
-          invalidate: () => {
-            push.invalidate();
-            chats.clear();
-          },
-          persistOrigin:
-            savedOrigin && !useQuickTunnel
-              ? (value) => {
-                  const next = openExternal(value);
-                  try {
-                    grants.selectOrigin(value, savedOrigin.save);
-                  } catch (error) {
-                    void next.release();
-                    throw error;
-                  }
-                  void lease?.release();
-                  lease = next;
-                  published = value;
-                  commits.clear();
-                  chats.clear();
-                  push.invalidate(true);
+      fetch: pairingAdmin(session, access.adminGrants, key, host, {
+        localOrigin: lan ? undefined : server.url.origin,
+        lanPin: lan?.pin,
+        invalidate: access.invalidateClients,
+        persistOrigin:
+          savedOrigin && !useQuickTunnel
+            ? (value) => {
+                const next = openExternal(value);
+                try {
+                  grants.selectOrigin(value, savedOrigin.save);
+                } catch (error) {
+                  void next.release();
+                  throw error;
                 }
-              : undefined,
-          consumeCommit: commits.consume,
-        },
-      ),
+                void lease?.release();
+                lease = next;
+                published = value;
+                access.originChanged();
+              }
+            : undefined,
+        consumeCommit: commits.consume,
+      }),
     })
   : undefined;
 http = pairingApi(
@@ -235,11 +200,8 @@ async function monitorTunnel(states: AsyncIterator<PublicEndpointState>) {
     if (published === next) continue;
     published = next;
     session.changeOrigin(next);
-    if (!next) {
-      commits.clear();
-      chats.clear();
-      push.invalidate();
-    } else console.info("CODEXBUN_MOBILE_READY");
+    if (!next) access.originUnavailable();
+    else console.info("CODEXBUN_MOBILE_READY");
   }
 }
 if (useQuickTunnel && updates) void monitorTunnel(updates);
@@ -248,49 +210,17 @@ pushTimer?.unref();
 if (managed) {
   console.info("CODEXBUN_MOBILE_READY");
 } else {
-  const show = () => {
-    const invitation = session.invite();
-    qr.generate(JSON.stringify(invitation), { small: true }, (code) =>
-      console.info(`用 CodexBun 内的相机扫码（两分钟内有效）：\n${code}`),
-    );
-  };
-  console.info(
-    `配对服务 ${server.url.origin}，主机 ${host}。确认绑定即共享全部登记项目和未归档会话。unshare 暂停；share-all 恢复。输入 pair 生成二维码；cancel 拒绝；revoke 撤销已绑定手机；quit 退出。`,
-  );
-  const cli = createInterface({ input: process.stdin, output: process.stdout });
-  cli.on("line", (line) => {
-    const s = line.trim();
-    if (s === "share-all") {
-      if (grants.get()) {
-        grants.enable(true);
-        console.info("已恢复现有绑定的项目访问。");
-      } else console.info("请先在新版重新配对。");
-    } else if (s === "unshare") {
-      grants.enable(false);
-      commits.clear();
+  startPairingCli(session, access, {
+    host,
+    localOrigin: server.url.origin,
+    close() {
+      clearInterval(pushTimer);
       push.invalidate();
-      chats.clear();
-      console.info("已停止全部会话分享。");
-    } else if (s === "pair") show();
-    else if (s === "cancel") {
       session.cancel();
-      console.info("已取消邀请。");
-    } else if (s === "revoke") {
-      session.revoke();
-      console.info("已撤销授权。");
-    } else if (s === "quit") cli.close();
-    else if (/^approve \d{6}$/.test(s))
-      console.info(
-        session.approve(s.slice(8)) ? "已确认，等待手机领取。" : "请求不存在、已确认或已过期。",
-      );
-  });
-  cli.on("close", () => {
-    clearInterval(pushTimer);
-    push.invalidate();
-    session.cancel();
-    void admin?.stop(true);
-    void lease?.release();
-    void server.stop(true);
-    db.close();
+      void admin?.stop(true);
+      void lease?.release();
+      void server.stop(true);
+      db.close();
+    },
   });
 }
