@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="746" viewBox="0 0 420 746" role="img" aria-labelledby="title">
+  <title id="title">示例会话：为笔记添加快速搜索</title>
+  <rect width="420" height="746" fill="#fbfcfd"/>
+  <g font-family="system-ui, Microsoft YaHei, sans-serif" fill="#243647">
+    <text x="26" y="48" font-size="18" fill="#526e80">Papertrail</text>
+    <text x="394" y="48" text-anchor="end" font-size="16" fill="#526e80">会话示例</text>
+    <text x="26" y="96" font-size="30" font-weight="650">为笔记添加快速搜索</text>
+    <path d="M24 124H396" stroke="#d9e3e9"/>
+    <rect x="90" y="159" width="306" height="94" rx="22" fill="#e7eff5"/>
+    <g font-size="21"><text x="111" y="197">想从键盘直接搜索笔记，</text><text x="111" y="228">不用先点搜索框。</text></g>
+    <text x="26" y="311" font-size="17" fill="#537084" font-weight="650">CodexBun</text>
+    <g font-size="21"><text x="26" y="353">可以用快捷键打开搜索框。</text><text x="26" y="387">标题优先匹配，正文也会检索。</text></g>
+    <rect x="26" y="420" width="368" height="112" rx="15" stroke="#d5e0e7" fill="white"/>
+    <text x="47" y="463" font-size="21">打开搜索</text><text x="371" y="463" text-anchor="end" font-size="19" fill="#547184">Ctrl + K</text>
+    <path d="M47 478H372" stroke="#e7ecef"/>
+    <text x="47" y="511" font-size="21">打开选中的笔记</text><text x="371" y="511" text-anchor="end" font-size="19" fill="#547184">Enter</text>
+    <rect x="24" y="646" width="372" height="68" rx="22" stroke="#d5e0e7" fill="white"/>
+    <text x="46" y="688" font-size="20" fill="#667e90">继续对话…</text>
+  </g>
+</svg>
