@@ -41,7 +41,6 @@
   <a href="#getting-started">快速开始</a> ·
   <a href="#codex-integration">Codex/ChatGPT 兼容</a> ·
   <a href="#mobile">跨端会话</a> ·
-  <a href="#tech-stack">技术栈</a> ·
   <a href="#roadmap">后续计划</a>
 </p>
 
