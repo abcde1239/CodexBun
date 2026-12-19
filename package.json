@@ -21,7 +21,7 @@
     "test:git-host": "vp test run apps/desktop/tests/unit/host/git/ apps/desktop/tests/integration/host/git/ --maxWorkers=2",
     "test:project-tools": "vp test run apps/desktop/tests/integration/host/projectTools/ apps/desktop/tests/integration/renderer/projectTools/ apps/desktop/tests/integration/renderer/files/ apps/desktop/tests/integration/renderer/terminal/",
     "test:mobile": "vp test run apps/mobile/tests/",
-    "test:mobile-server": "vp test run apps/mobile-server/tests/ --exclude apps/mobile-server/tests/product/managed-pairing-bundle.test.ts",
+    "test:mobile-server": "vp test run apps/mobile-server/tests/ --exclude apps/mobile-server/tests/product/managed-pairing-bundle.test.ts --maxWorkers=1",
     "test:mobile-server:no-bundle": "vp run test:mobile-server",
     "test:mobile-relay:no-bundle": "vp test run apps/mobile/tests/ apps/mobile-server/tests/ apps/desktop/tests/integration/host/mobile/ apps/desktop/tests/unit/host/mobile/ apps/desktop/tests/product/mobile/ apps/desktop/tests/integration/renderer/settings/mobile-pairing-refresh.test.tsx apps/desktop/tests/unit/renderer/threads/mobile-input.test.ts --exclude apps/mobile-server/tests/product/managed-pairing-bundle.test.ts",
     "test:integration": "vp test run tests/integration/ --maxWorkers=2 --exclude apps/desktop/tests/integration/host/git/** --exclude apps/desktop/tests/integration/host/platform/notice-activation.test.ts",
