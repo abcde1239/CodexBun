@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
-import { refreshWhileVisible } from "../../native/refreshWhileVisible.ts";
+import { refreshWhileVisible } from "../../src/shared/refreshWhileVisible.ts";
 
 it("waits for a pending read, skips hidden work, backs off on failure and stops on navigation", async () => {
   vi.useFakeTimers();

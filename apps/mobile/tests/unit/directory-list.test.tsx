@@ -2,15 +2,10 @@
 import type { ComponentProps, ReactNode } from "react";
 import type { ChatEntry } from "@codexbun/mobile-protocol/chats";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
-import { DirectoryList } from "../../native/DirectoryList";
+import { DirectoryList } from "../../src/features/directory/DirectoryList";
 
 const desktop = await vi.hoisted(async () => ({
-  react: await vi.importActual<typeof import("react")>(
-    "../../../desktop/node_modules/react/index.js",
-  ),
-  dom: await vi.importActual<{
-    createRoot: (host: HTMLElement) => { render: (node: ReactNode) => void; unmount: () => void };
-  }>("../../../desktop/node_modules/react-dom/client.js"),
+  ...(await (await import("../support/desktopReact")).loadDesktopReact()),
   scheme: "light",
   reducedMotion: false,
   viewport: (_width: number) => {},
@@ -19,7 +14,7 @@ const desktop = await vi.hoisted(async () => ({
   changeQuery: (_query: string) => {},
 }));
 vi.mock("react", () => desktop.react);
-vi.mock("../../native/MotionPreferences", () => ({
+vi.mock("../../src/shared/ui/MotionPreferences", () => ({
   useReducedMotion: () => desktop.reducedMotion,
 }));
 vi.mock("expo-image", () => ({ Image: () => null }));
@@ -94,7 +89,7 @@ vi.mock("react-native", () => ({
     </>
   ),
 }));
-vi.mock("../../native/LoadingSkeleton", () => ({
+vi.mock("../../src/shared/ui/LoadingSkeleton", () => ({
   LoadingSkeleton: ({ label }: { label: string }) => <div>{label}</div>,
 }));
 

@@ -26,7 +26,7 @@ export default defineConfig({
       {
         files: [
           "apps/desktop/src/renderer/**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts}",
-          "apps/mobile/src/**/*.{ts,js}",
+          "apps/mobile/{src,web}/**/*.{ts,tsx,js}",
         ],
         plugins: ["import"],
         rules: {

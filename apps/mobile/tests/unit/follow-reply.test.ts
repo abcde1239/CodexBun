@@ -1,8 +1,8 @@
 import { it, expect, vi } from "vite-plus/test";
-import { followReply } from "../../native/followReply.ts";
+import { followReply } from "../../src/features/transcript/followReply.ts";
 
 const lanSocket = vi.hoisted(() => vi.fn());
-vi.mock("../../native/lanClient", () => ({
+vi.mock("../../src/platform/lan/lanClient", () => ({
   lanAvailable: () => true,
   lanFetch: vi.fn(),
   lanSocket,

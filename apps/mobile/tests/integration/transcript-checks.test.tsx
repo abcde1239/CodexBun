@@ -2,16 +2,14 @@
 import type { ReactNode } from "react";
 import { expect, test, vi } from "vite-plus/test";
 import { isProgress, type Progress } from "@codexbun/mobile-protocol/chats";
-import { TranscriptRows, type MobileTranscriptLine } from "../../native/TranscriptRows";
+import {
+  TranscriptRows,
+  type MobileTranscriptLine,
+} from "../../src/features/transcript/TranscriptRows";
 
-const desktop = await vi.hoisted(async () => ({
-  react: await vi.importActual<typeof import("react")>(
-    "../../../desktop/node_modules/react/index.js",
-  ),
-  dom: await vi.importActual<{
-    createRoot: (host: HTMLElement) => { render: (node: ReactNode) => void; unmount: () => void };
-  }>("../../../desktop/node_modules/react-dom/client.js"),
-}));
+const desktop = await vi.hoisted(async () =>
+  (await import("../support/desktopReact")).loadDesktopReact(),
+);
 vi.mock("react", () => desktop.react);
 vi.mock("react-native", () => ({
   StyleSheet: { create: (styles: object) => styles, hairlineWidth: 1 },
@@ -33,11 +31,9 @@ vi.mock("react-native", () => ({
     </>
   ),
 }));
-vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: () => null }));
-vi.mock("../../native/Controls", () => ({
+vi.mock("../../src/shared/ui/Controls", () => ({
   usePalette: () => ({}),
   Icon: () => null,
-  IconButton: () => null,
   ControlPressable: (props: {
     accessibilityLabel?: string;
     accessibilityState?: { expanded?: boolean };
@@ -53,13 +49,13 @@ vi.mock("../../native/Controls", () => ({
     </button>
   ),
 }));
-vi.mock("../../native/MotionPreferences", () => ({
-  MotionModal: () => null,
+vi.mock("../../src/shared/ui/MotionPreferences", () => ({
   useReducedMotion: () => true,
 }));
-vi.mock("../../native/LoadingSkeleton", () => ({ LoadingSkeleton: () => null }));
-vi.mock("../../native/MessageAttachments", () => ({ MessageAttachments: () => null }));
-vi.mock("../../native/ChatMessage", () => ({
+vi.mock("../../src/features/transcript/MessageAttachments", () => ({
+  MessageAttachments: () => null,
+}));
+vi.mock("../../src/features/transcript/ChatMessage", () => ({
   ChatMessage: ({ text }: { text: string }) => <p>{text}</p>,
 }));
 

@@ -13,7 +13,7 @@ import {
   savePermission,
   effectivePermission,
   forgetPermission,
-} from "../../native/startupSnapshot.ts";
+} from "../../src/infrastructure/storage/startupSnapshot.ts";
 it("restores bounded encrypted-store metadata only for its binding and ignores late writes after forgetting", async () => {
   const a = { origin: "https://host.example", token: "A".repeat(43) },
     b = { ...a, token: "B".repeat(43) };

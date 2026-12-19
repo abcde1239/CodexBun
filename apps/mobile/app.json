@@ -15,8 +15,8 @@
       "blockedPermissions": ["android.permission.RECORD_AUDIO"]
     },
     "plugins": [
-      "./native/withPlainAndroidSplash.cjs",
-      "./native/withWorkDatabase.cjs",
+      "./plugins/withPlainAndroidSplash.cjs",
+      "./plugins/withWorkDatabase.cjs",
       ["expo-camera", { "recordAudioAndroid": false }],
       "expo-secure-store",
       "expo-notifications",

@@ -2,16 +2,14 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
-import { ReturnToLatest, useTranscriptScroll } from "../../native/TranscriptScroll";
+import {
+  ReturnToLatest,
+  useTranscriptScroll,
+} from "../../src/features/transcript/TranscriptScroll";
 
-const desktop = await vi.hoisted(async () => ({
-  react: await vi.importActual<typeof import("react")>(
-    "../../../desktop/node_modules/react/index.js",
-  ),
-  dom: await vi.importActual<{
-    createRoot: (host: HTMLElement) => { render: (node: ReactNode) => void; unmount: () => void };
-  }>("../../../desktop/node_modules/react-dom/client.js"),
-}));
+const desktop = await vi.hoisted(async () =>
+  (await import("../support/desktopReact")).loadDesktopReact(),
+);
 vi.mock("react", () => desktop.react);
 vi.mock("react-native", () => ({
   StyleSheet: {
@@ -34,7 +32,7 @@ vi.mock("react-native", () => ({
     </div>
   ),
 }));
-vi.mock("../../native/Controls", () => ({
+vi.mock("../../src/shared/ui/Controls", () => ({
   usePalette: () => ({}),
   ControlPressable: (props: {
     accessibilityRole: string;

@@ -2,11 +2,11 @@
   "name": "mobile",
   "private": true,
   "type": "module",
-  "main": "native/index.ts",
+  "main": "src/index.ts",
   "scripts": {
-    "build": "tsc -p native/tsconfig.json && tsc -p tsconfig.json && vp build",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.web.json && vp build",
     "expo:go": "expo start --go --lan",
-    "native:check": "tsc -p native/tsconfig.json"
+    "native:check": "tsc -p tsconfig.json && tsc -p tsconfig.web.json && tsc -p tests/tsconfig.json"
   },
   "dependencies": {
     "@codexbun/mobile-protocol": "workspace:*",

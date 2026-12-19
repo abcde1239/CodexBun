@@ -2,19 +2,13 @@
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { lanPairingKind, readBinding } from "@codexbun/mobile-protocol/pairing";
-import App from "../../native/App";
-import { pairingMessages } from "../../native/messages/pairing";
-import { readPendingPairing, type PendingPairing } from "../../native/pendingPairing";
+import App from "../../src/app/App";
+import { pairingMessages } from "../../src/features/pairing/pairing";
+import { readPendingPairing, type PendingPairing } from "../../src/features/pairing/pendingPairing";
 
-type Root = { render: (node: ReactNode) => void; unmount: () => void };
-const desktop = await vi.hoisted(async () => ({
-  react: await vi.importActual<typeof import("react")>(
-    "../../../desktop/node_modules/react/index.js",
-  ),
-  dom: await vi.importActual<{ createRoot: (host: HTMLElement) => Root }>(
-    "../../../desktop/node_modules/react-dom/client.js",
-  ),
-}));
+const desktop = await vi.hoisted(async () =>
+  (await import("../support/desktopReact")).loadDesktopReact(),
+);
 vi.mock("react", () => desktop.react);
 const { act } = desktop.react;
 const fixture = vi.hoisted(() => ({
@@ -29,7 +23,7 @@ const fixture = vi.hoisted(() => ({
   lanSocket: vi.fn(),
   scan: undefined as ((result: { data: string }) => void) | undefined,
 }));
-vi.mock("../../native/lanClient", () => ({
+vi.mock("../../src/platform/lan/lanClient", () => ({
   lanAvailable: fixture.lanAvailable,
   lanFetch: fixture.lanFetch,
   lanSocket: fixture.lanSocket,
@@ -60,10 +54,10 @@ vi.mock("expo-camera", () => ({
   useCameraPermissions: () => [{ granted: true }],
 }));
 vi.mock("react-native-safe-area-context", () => ({ SafeAreaProvider: "div", SafeAreaView: "div" }));
-vi.mock("../../native/MotionPreferences", () => ({
+vi.mock("../../src/shared/ui/MotionPreferences", () => ({
   MotionPreferences: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("../../native/Controls", () => ({
+vi.mock("../../src/shared/ui/Controls", () => ({
   Action: ({
     label,
     disabled,
@@ -81,7 +75,7 @@ vi.mock("../../native/Controls", () => ({
   SettingSwitch: () => null,
   usePalette: () => ({}),
 }));
-vi.mock("../../native/SettingsCenter", () => ({
+vi.mock("../../src/features/settings/SettingsCenter", () => ({
   SettingsCenter: ({
     device,
     deviceSummary,
@@ -102,8 +96,8 @@ vi.mock("../../native/SettingsCenter", () => ({
       device
     ),
 }));
-vi.mock("../../native/LoadingSkeleton", () => ({ LoadingSkeleton: () => null }));
-vi.mock("../../native/Projects", () => ({
+vi.mock("../../src/shared/ui/LoadingSkeleton", () => ({ LoadingSkeleton: () => null }));
+vi.mock("../../src/features/projects/Projects", () => ({
   Projects: ({ connected, settings }: { connected: boolean; settings: () => void }) => (
     <>
       <span data-connected={connected}>Bound projects</span>
@@ -111,7 +105,7 @@ vi.mock("../../native/Projects", () => ({
     </>
   ),
 }));
-vi.mock("../../native/systemNotifications", () => ({
+vi.mock("../../src/platform/notifications/systemNotifications", () => ({
   bindingSlot: "codexbun.binding.v1",
   disableNotifications: fixture.disableNotifications,
   supported: false,
@@ -141,7 +135,7 @@ const refusal = () => json({}, { status: 403, headers: { "x-codexbun-instance": 
 const hostStatus = () => json({ host: "Office" });
 const pickup = () => json({ status: "bound", token, host: "Office" });
 const fetchRelay = vi.fn<(url: string, options: RequestInit) => Promise<Response>>();
-let root: Root | undefined;
+let root: ReturnType<typeof desktop.dom.createRoot> | undefined;
 let container: HTMLElement;
 async function launch() {
   root = desktop.dom.createRoot(container);

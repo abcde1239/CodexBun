@@ -35,7 +35,7 @@ beforeEach(() => {
   native.prepare.mockResolvedValue(true);
 });
 test("foreground checks coalesce and never download or open an installer without two distinct actions", async () => {
-  const { updateMobile } = await import("../../native/appUpdates");
+  const { updateMobile } = await import("../../src/platform/updates/appUpdates");
   await Promise.all([updateMobile(true), updateMobile(true)]);
   await updateMobile(true);
   expect(native.feed).toHaveBeenCalledOnce();
@@ -54,7 +54,7 @@ test("foreground checks coalesce and never download or open an installer without
   expect(native.install).toHaveBeenCalledOnce();
 });
 test("Android versionCode and signature gate installation independently of Windows", async () => {
-  const { updateMobile, changeAuto } = await import("../../native/appUpdates");
+  const { updateMobile, changeAuto } = await import("../../src/platform/updates/appUpdates");
   await changeAuto(false);
   await updateMobile(true);
   expect(native.feed).not.toHaveBeenCalled();
@@ -77,7 +77,7 @@ describe("foreground update scheduler", () => {
   beforeEach(async () => {
     vi.useFakeTimers();
     vi.stubGlobal("__DEV__", false);
-    const { startUpdateChecks } = await import("../../native/appUpdates");
+    const { startUpdateChecks } = await import("../../src/platform/updates/appUpdates");
     startUpdateChecks();
     await vi.advanceTimersByTimeAsync(0);
   });
@@ -88,7 +88,7 @@ describe("foreground update scheduler", () => {
   });
 
   test("re-enabling starts a check without a lifecycle event and overdue checks wait for foreground", async () => {
-    const { changeAuto } = await import("../../native/appUpdates");
+    const { changeAuto } = await import("../../src/platform/updates/appUpdates");
     await changeAuto(false);
     await vi.advanceTimersByTimeAsync(minute);
     await changeAuto(true);
@@ -108,7 +108,7 @@ describe("foreground update scheduler", () => {
   });
 
   test("a failed manual check retries in one hour, then resumes the twelve-hour interval", async () => {
-    const { updateMobile } = await import("../../native/appUpdates");
+    const { updateMobile } = await import("../../src/platform/updates/appUpdates");
     native.feed.mockResolvedValue(feed(expo.android.versionCode));
     await vi.advanceTimersByTimeAsync(minute);
     expect(native.feed).toHaveBeenCalledOnce();

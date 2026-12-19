@@ -8,7 +8,7 @@ import {
   refreshNotificationPush,
   syncNotificationWake,
   syncNotifications,
-} from "../../native/systemNotifications.ts";
+} from "../../src/platform/notifications/systemNotifications.ts";
 const {
   disk,
   schedule,
@@ -68,7 +68,9 @@ const lan = vi.hoisted(() => {
 vi.mock("expo", () => ({
   requireOptionalNativeModule: (name: string) => (name === "CodexBunLan" ? lan : {}),
 }));
-vi.mock("../../native/lanClient", () => vi.importActual("../../native/lanClient.native"));
+vi.mock("../../src/platform/lan/lanClient", () =>
+  vi.importActual("../../src/platform/lan/lanClient.native"),
+);
 vi.mock("expo-constants", () => ({ default: expo }));
 vi.mock("expo-secure-store", () => ({
   getItemAsync: async (k: string) => disk.get(k) ?? null,

@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vite-plus/test";
 import { fromByteArray } from "base64-js";
-import { attachmentTextPreview } from "../../native/attachmentData";
+import { attachmentTextPreview } from "../../src/shared/attachments/attachmentData";
 import {
   isMobileChatAttachments,
   isMobileMessageAttachment,
@@ -34,7 +34,10 @@ vi.mock("expo-file-system", () => ({
     }
   },
 }));
-import { pasteComposerImage, pickComposerAttachments } from "../../native/composerAttachments";
+import {
+  pasteComposerImage,
+  pickComposerAttachments,
+} from "../../src/features/composer/composerAttachments";
 
 function asset(name: string, mimeType: string | undefined, bytes: Uint8Array, size = bytes.length) {
   const uri = `content://fixture/${name}`;

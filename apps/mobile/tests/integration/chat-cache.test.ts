@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
-import { submittedPrompt, outstandingPrompts } from "../../native/threadDrafts.ts";
-import { createChatCache } from "../../native/chatCache.ts";
+import { submittedPrompt, outstandingPrompts } from "../../src/features/composer/threadDrafts.ts";
+import { createChatCache } from "../../src/infrastructure/storage/chatCache.ts";
 it("keeps receipt anchors without retaining historical bodies, including duplicate and follow-up prompts", () => {
   const anchor = { role: "assistant" as const, id: "a", text: "x".repeat(200_000) };
   const old = { role: "user" as const, text: "again" };

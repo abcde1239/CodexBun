@@ -9,7 +9,7 @@ vi.mock("react-native", () => ({
   ToastAndroid: { show, SHORT: 0 },
   AccessibilityInfo: { announceForAccessibility: announce },
 }));
-import { copyMessage } from "../../native/messageActions.ts";
+import { copyMessage } from "../../src/shared/clipboard.ts";
 
 it("copies only the original message after choosing copy and reports clipboard denial", async () => {
   const source = "**原文**\n\n`code`  ";

@@ -13,19 +13,13 @@ import {
   type TimelineLine,
 } from "@codexbun/mobile-protocol/chats";
 import { protocolHeader, protocolRange } from "@codexbun/mobile-protocol/pairing";
-import type { DraftReference } from "../../native/ResourceMention";
-import { Projects } from "../../native/Projects";
+import type { DraftReference } from "../../src/features/resources/ResourceMention";
+import { Projects } from "../../src/features/projects/Projects";
+import { copyMessage } from "../../src/shared/clipboard";
 
-type FixtureRoot = { render: (element: ReactNode) => void; unmount: () => void };
-
-const desktop = await vi.hoisted(async () => ({
-  react: await vi.importActual<typeof import("react")>(
-    "../../../desktop/node_modules/react/index.js",
-  ),
-  dom: await vi.importActual<{ createRoot: (host: HTMLElement) => FixtureRoot }>(
-    "../../../desktop/node_modules/react-dom/client.js",
-  ),
-}));
+const desktop = await vi.hoisted(async () =>
+  (await import("../support/desktopReact")).loadDesktopReact(),
+);
 vi.mock("react", () => desktop.react);
 const { act, useImperativeHandle } = desktop.react;
 const wallNow = performance.now.bind(performance);
@@ -227,7 +221,7 @@ vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: Box,
   useSafeAreaInsets: () => ({ top: 0 }),
 }));
-vi.mock("../../native/Controls", () => ({
+vi.mock("../../src/shared/ui/Controls", () => ({
   Action: Press,
   ControlPressable: Press,
   Icon: () => null,
@@ -255,25 +249,27 @@ vi.mock("../../native/Controls", () => ({
   ),
   usePalette: () => ({ bubble: "#f2f2f3", soft: "#626675", ink: "#20201f" }),
 }));
-vi.mock("../../native/MotionPreferences", () => ({
+vi.mock("../../src/shared/ui/MotionPreferences", () => ({
   MotionModal: ({ visible, children }: { visible: boolean; children: ReactNode }) =>
     visible ? <section role="dialog">{children}</section> : null,
 }));
-vi.mock("../../native/LoadingSkeleton", () => ({ LoadingSkeleton: () => null }));
-vi.mock("../../native/ResourcePreview", () => ({ ResourcePreview: () => null }));
-vi.mock("../../native/LinkedFilePreview", () => ({
+vi.mock("../../src/shared/ui/LoadingSkeleton", () => ({ LoadingSkeleton: () => null }));
+vi.mock("../../src/features/resources/ResourcePreview", () => ({ ResourcePreview: () => null }));
+vi.mock("../../src/features/resources/LinkedFilePreview", () => ({
   LinkedFilePreview: ({ link }: { link: { ticket: string } }) => (
     <div data-file-preview={link.ticket} />
   ),
 }));
-vi.mock("../../native/composerResourceFont", () => ({ useComposerResourceFont: () => undefined }));
-vi.mock("../../native/ResourcePicker", () => ({
+vi.mock("../../src/features/composer/composerResourceFont", () => ({
+  useComposerResourceFont: () => undefined,
+}));
+vi.mock("../../src/features/resources/ResourcePicker", () => ({
   ResourcePicker: (props: NonNullable<typeof picker>) => {
     picker = props;
     return props.localChoice ?? null;
   },
 }));
-vi.mock("../../native/ResourceMention", () => {
+vi.mock("../../src/features/resources/ResourceMention", () => {
   const ResourceDirectory = desktop.react.createContext<{ open?: (handle: string) => void }>({});
   return {
     ResourceDirectory,
@@ -287,7 +283,7 @@ vi.mock("../../native/ResourceMention", () => {
     },
   };
 });
-vi.mock("../../native/ThreadControls", () => ({
+vi.mock("../../src/features/transcript/ToolRows", () => ({
   ActivityRow: ({ item }: { item: Extract<TimelineLine, { role: "activity" }> }) => (
     <div>{item.text}</div>
   ),
@@ -305,6 +301,8 @@ vi.mock("../../native/ThreadControls", () => ({
       </div>
     );
   },
+}));
+vi.mock("../../src/features/conversation/ThreadControls", () => ({
   ThreadOptions: ({
     inherited,
     permissionMode,
@@ -330,12 +328,12 @@ vi.mock("../../native/ThreadControls", () => ({
     </div>
   ),
 }));
-vi.mock("../../native/PendingApprovals", () => ({
+vi.mock("../../src/features/approvals/PendingApprovals", () => ({
   PendingApprovals: () => <section data-approval-panel />,
 }));
-vi.mock("../../native/messageActions", () => ({ copyMessage: vi.fn() }));
-vi.mock("../../native/ChatMessage", async (load) => {
-  const { ChatMessage } = await load<typeof import("../../native/ChatMessage")>();
+vi.mock("../../src/shared/clipboard", () => ({ copyMessage: vi.fn() }));
+vi.mock("../../src/features/transcript/ChatMessage", async (load) => {
+  const { ChatMessage } = await load<typeof import("../../src/features/transcript/ChatMessage")>();
   return {
     ChatMessage: desktop.react.memo((props: import("react").ComponentProps<typeof ChatMessage>) => {
       if (measureTranscript) messageRenders++;
@@ -347,7 +345,7 @@ vi.mock("../../native/ChatMessage", async (load) => {
     }),
   };
 });
-vi.mock("../../native/ResponseStatus", () => ({
+vi.mock("../../src/features/conversation/ResponseStatus", () => ({
   ResponseStatus: ({ status, label }: { status: Progress["status"]; label?: string }) => (
     <div>
       {label ?? ({ failed: "回复失败", completed: "回复已完成" } as Record<string, string>)[status]}
@@ -360,7 +358,7 @@ const pickAttachments =
   vi.fn<(current: MobileChatAttachment[]) => Promise<{ items: MobileChatAttachment[] }>>();
 const pasteImage =
   vi.fn<(current: MobileChatAttachment[]) => Promise<{ items: MobileChatAttachment[] }>>();
-vi.mock("../../native/composerAttachments", () => ({
+vi.mock("../../src/features/composer/composerAttachments", () => ({
   pickComposerAttachments: pickAttachments,
   pasteComposerImage: pasteImage,
 }));
@@ -1955,7 +1953,6 @@ test("folds failed commands alongside successful commands and reveals unticketed
     `C:/Users/demo/Desktop/西瓜/${name}`,
   );
   await press("复制文件路径");
-  const { copyMessage } = await import("../../native/messageActions");
   expect(copyMessage).toHaveBeenCalledWith(`C:/Users/demo/Desktop/西瓜/${name}`);
   expect(host.querySelector('[role="dialog"]')).toBeNull();
   expect(reply.textContent).not.toContain("C:/");
@@ -1972,7 +1969,6 @@ test("selects reply text natively and scopes copy, dismissal and full selection 
   history.a = [{ role: "assistant", text }];
   await act(async () => render());
   await visit();
-  const { copyMessage } = await import("../../native/messageActions");
   expect(
     [...host.querySelectorAll('[data-selectable="true"]')].map((element) => element.textContent),
   ).toEqual(expect.arrayContaining(["第一段", "第二段", "const a = 1;"]));
@@ -1994,7 +1990,6 @@ test("selects reply text natively and scopes copy, dismissal and full selection 
 
 test("discloses web targets before opening, copies the actual URL and leaves non-web schemes inert", async () => {
   openWebUrl.mockClear();
-  const { copyMessage } = await import("../../native/messageActions");
   const url = "https://example.org/a?q=2#here";
   history.a = [
     { role: "user", text: `看看 ${url}` },

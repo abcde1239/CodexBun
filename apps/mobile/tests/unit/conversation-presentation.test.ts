@@ -2,7 +2,7 @@ import { it, expect } from "vite-plus/test";
 import { fileIcon, fileTones } from "@codexbun/presentation/fileIcons";
 import { messageFileDestinations } from "@codexbun/presentation/markdown";
 import { projectMarkdownTarget } from "@codexbun/presentation/projectFileLink";
-import { stableMarkdownEnd } from "../../native/conversation/streamingMarkdown";
+import { stableMarkdownEnd } from "../../src/features/transcript/streamingMarkdown";
 it("uses the same file kinds for mobile labels and desktop icons", () => {
   expect(
     ["Book.XLSX", "note.docx", "package.json", "src/app.test.ts", "unknown.zzz"].map(fileIcon),

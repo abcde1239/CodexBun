@@ -1,25 +1,16 @@
 // @vitest-environment jsdom
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vite-plus/test";
-import { Composer } from "../../native/Composer";
-import { ActivityRow, CommandRow, ThreadOptions } from "../../native/ThreadControls";
+import { Composer } from "../../src/features/composer/Composer";
+import { ThreadOptions } from "../../src/features/conversation/ThreadControls";
+import { ActivityRow, CommandRow } from "../../src/features/transcript/ToolRows";
 import type { ChatOptions } from "@codexbun/mobile-protocol/chats";
-import type { ChatCache } from "../../native/chatCache";
-import type { DraftReference } from "../../native/ResourceMention";
+import type { ChatCache } from "../../src/infrastructure/storage/chatCache";
+import type { DraftReference } from "../../src/features/resources/ResourceMention";
 
-type FixtureRoot = { render: (element: ReactNode) => void; unmount: () => void };
-
-const desktop = await vi.hoisted(async () => {
-  // Use the existing jsdom renderer and its matching React copy.
-  return {
-    react: await vi.importActual<typeof import("react")>(
-      "../../../desktop/node_modules/react/index.js",
-    ),
-    dom: await vi.importActual<{ createRoot: (host: HTMLElement) => FixtureRoot }>(
-      "../../../desktop/node_modules/react-dom/client.js",
-    ),
-  };
-});
+const desktop = await vi.hoisted(async () =>
+  (await import("../support/desktopReact")).loadDesktopReact(),
+);
 vi.mock("react", () => desktop.react);
 
 const { useImperativeHandle, useState } = desktop.react;
@@ -68,7 +59,7 @@ vi.mock("react-native", () => ({
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
-vi.mock("../../native/MotionPreferences", () => ({
+vi.mock("../../src/shared/ui/MotionPreferences", () => ({
   useReducedMotion: () => true,
   MotionModal: ({
     children,
@@ -81,7 +72,7 @@ vi.mock("../../native/MotionPreferences", () => ({
     return <section role="dialog">{children}</section>;
   },
 }));
-vi.mock("../../native/Controls", () => ({
+vi.mock("../../src/shared/ui/Controls", () => ({
   ControlPressable: ({
     children,
     onPress,
@@ -114,8 +105,9 @@ vi.mock("../../native/Controls", () => ({
   Icon: () => null,
   usePalette: () => ({}),
 }));
-vi.mock("../../native/ResourcePicker", async (load) => {
-  const { ResourcePicker } = await load<typeof import("../../native/ResourcePicker")>();
+vi.mock("../../src/features/resources/ResourcePicker", async (load) => {
+  const { ResourcePicker } =
+    await load<typeof import("../../src/features/resources/ResourcePicker")>();
   return {
     ResourcePicker: (props: import("react").ComponentProps<typeof ResourcePicker>) => {
       picker = props;
@@ -123,10 +115,10 @@ vi.mock("../../native/ResourcePicker", async (load) => {
     },
   };
 });
-vi.mock("../../native/ResourceMention", () => ({
+vi.mock("../../src/features/resources/ResourceMention", () => ({
   ResourceMention: ({ item }: { item: DraftReference }) => <span>{item.name}</span>,
 }));
-vi.mock("../../native/composerResourceFont", () => ({
+vi.mock("../../src/features/composer/composerResourceFont", () => ({
   useComposerResourceFont: () => font.family,
 }));
 

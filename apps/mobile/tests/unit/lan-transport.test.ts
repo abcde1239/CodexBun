@@ -42,7 +42,7 @@ it("is importable without the native module and never uses global transports", a
   const socket = vi.fn();
   vi.stubGlobal("fetch", fetch);
   vi.stubGlobal("WebSocket", socket);
-  const { lanAvailable, lanFetch, lanSocket } = await import("../../lan-transport/index.js");
+  const { lanAvailable, lanFetch, lanSocket } = await import("../../src/platform/lan/bridge.js");
   expect(lanAvailable()).toBe(false);
   await expect(lanFetch(https, {}, pin)).rejects.toThrow("LAN transport failed");
   expect(() => lanSocket(wss, {}, pin)).toThrow("LAN transport failed");
@@ -69,7 +69,7 @@ describe("LAN target boundary (JS preflight)", () => {
     "https://192.168.2.3:443\\@8.8.8.8/",
     "http://192.168.2.3:443/",
   ])("rejects %s before Expo", async (url) => {
-    const { lanFetch } = await import("../../lan-transport/index.js");
+    const { lanFetch } = await import("../../src/platform/lan/bridge.js");
     await expect(lanFetch(url, {}, pin)).rejects.toThrow("LAN transport failed");
     expect(fixture.native.startRequest).not.toHaveBeenCalled();
   });
@@ -77,7 +77,7 @@ describe("LAN target boundary (JS preflight)", () => {
   it.each(["a".repeat(63), "a".repeat(64) + "\n", pin.toUpperCase(), "z".repeat(64)])(
     "rejects noncanonical pins before Expo for both transports",
     async (bad) => {
-      const { lanFetch, lanSocket } = await import("../../lan-transport/index.js");
+      const { lanFetch, lanSocket } = await import("../../src/platform/lan/bridge.js");
       await expect(lanFetch(https, {}, bad)).rejects.toThrow("LAN transport failed");
       expect(() => lanSocket(wss, {}, bad)).toThrow("LAN transport failed");
       expect(fixture.native.startRequest).not.toHaveBeenCalled();
@@ -87,7 +87,7 @@ describe("LAN target boundary (JS preflight)", () => {
 });
 
 it("preserves an explicit default port, pin, headers, body, response status, and response headers", async () => {
-  const { lanAvailable, lanFetch } = await import("../../lan-transport/index.js");
+  const { lanAvailable, lanFetch } = await import("../../src/platform/lan/bridge.js");
   expect(lanAvailable()).toBe(true);
   const pending = lanFetch(
     https,
@@ -123,7 +123,7 @@ it("preserves an explicit default port, pin, headers, body, response status, and
 });
 
 it("aborts only its own native call, ignores a late result, and preserves other requests", async () => {
-  const { lanFetch } = await import("../../lan-transport/index.js");
+  const { lanFetch } = await import("../../src/platform/lan/bridge.js");
   const abort = new AbortController();
   const canceled = lanFetch(https, { signal: abort.signal }, pin);
   const active = lanFetch("https://172.31.1.1:65535/", {}, pin);
@@ -146,7 +146,7 @@ it("aborts only its own native call, ignores a late result, and preserves other 
 });
 
 it("rejects unsupported bodies and sanitizes native exceptions", async () => {
-  const { lanFetch, lanSocket } = await import("../../lan-transport/index.js");
+  const { lanFetch, lanSocket } = await import("../../src/platform/lan/bridge.js");
   await expect(lanFetch(https, { body: new Blob() }, pin)).rejects.toThrow("LAN transport failed");
   expect(fixture.native.startRequest).not.toHaveBeenCalled();
   fixture.native.startRequest.mockImplementationOnce(() => {
@@ -161,7 +161,7 @@ it("rejects unsupported bodies and sanitizes native exceptions", async () => {
 });
 
 it("routes socket events by ID, supports text send, and settles close once despite listener errors", async () => {
-  const { lanSocket } = await import("../../lan-transport/index.js");
+  const { lanSocket } = await import("../../src/platform/lan/bridge.js");
   const socket = lanSocket(wss, { Origin: https }, pin);
   const sid = idAt(fixture.native.startSocket);
   expect(fixture.native.startSocket).toHaveBeenCalledExactlyOnceWith(sid, wss, pin, {
@@ -203,7 +203,7 @@ it("routes socket events by ID, supports text send, and settles close once despi
 });
 
 it("closes a connecting socket once and ignores late open and message callbacks", async () => {
-  const { lanSocket } = await import("../../lan-transport/index.js");
+  const { lanSocket } = await import("../../src/platform/lan/bridge.js");
   const socket = lanSocket(wss, {}, pin);
   const id = idAt(fixture.native.startSocket);
   const open = vi.fn();
@@ -227,7 +227,7 @@ it("closes a connecting socket once and ignores late open and message callbacks"
 });
 
 it("does not expose or follow a redirect, even with RequestInit.redirect set to follow", async () => {
-  const { lanFetch } = await import("../../lan-transport/index.js");
+  const { lanFetch } = await import("../../src/platform/lan/bridge.js");
   const pending = lanFetch(https, { redirect: "follow" }, pin);
   const id = idAt(fixture.native.startRequest);
   fixture.emit({

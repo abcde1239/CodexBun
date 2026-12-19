@@ -1,5 +1,5 @@
 import { it, expect, vi } from "vite-plus/test";
-import { watchHost } from "../../native/bindingSocket.ts";
+import { watchHost } from "../../src/infrastructure/relay/bindingSocket.ts";
 
 it("connects to the bound host over WSS and leaves reconnection to the foreground owner", () => {
   vi.useFakeTimers();

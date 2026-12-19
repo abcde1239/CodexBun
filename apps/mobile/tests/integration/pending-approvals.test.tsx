@@ -11,16 +11,11 @@ import type { MobileApproval } from "@codexbun/mobile-protocol/chats";
 import type { Binding, DevicePermissions } from "@codexbun/mobile-protocol/pairing";
 import { sharedChats } from "../../../mobile-server/src/chats/shares";
 import { digest } from "../../../mobile-server/src/pairing/session";
-import { PendingApprovals } from "../../native/PendingApprovals";
+import { PendingApprovals } from "../../src/features/approvals/PendingApprovals";
 
-const desktop = await vi.hoisted(async () => ({
-  react: await vi.importActual<typeof import("react")>(
-    "../../../desktop/node_modules/react/index.js",
-  ),
-  dom: await vi.importActual<{
-    createRoot: (host: HTMLElement) => { render: (node: ReactNode) => void; unmount: () => void };
-  }>("../../../desktop/node_modules/react-dom/client.js"),
-}));
+const desktop = await vi.hoisted(async () =>
+  (await import("../support/desktopReact")).loadDesktopReact(),
+);
 vi.mock("react", () => desktop.react);
 const native = vi.hoisted(() => ({
   announce: vi.fn(),
@@ -30,7 +25,7 @@ const native = vi.hoisted(() => ({
   measure: undefined as ((width: number, height: number) => void) | undefined,
   reducedMotion: false,
 }));
-vi.mock("../../native/MotionPreferences", () => ({
+vi.mock("../../src/shared/ui/MotionPreferences", () => ({
   useReducedMotion: () => native.reducedMotion,
 }));
 vi.mock("react-native", () => ({
@@ -91,7 +86,7 @@ vi.mock("react-native", () => ({
     </span>
   ),
 }));
-vi.mock("../../native/Controls", () => ({
+vi.mock("../../src/shared/ui/Controls", () => ({
   usePalette: () => ({ send: "black", fill: "gray" }),
   ControlPressable: (props: {
     children: ReactNode;

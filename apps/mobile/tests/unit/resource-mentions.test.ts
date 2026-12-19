@@ -8,7 +8,7 @@ import {
   optimisticResourcePrompt,
   parseResourceBrowse,
   resourceGroups,
-} from "../../native/resourceCatalog.ts";
+} from "../../src/features/resources/resourceCatalog.ts";
 
 test("only the explicit selection in a mobile prompt becomes a mention, even with duplicate literal text", () => {
   const label = { kind: "plugins" as const, name: "demo", draftOffset: 9 };
@@ -115,7 +115,7 @@ test("history presentation uses exact identity when available and never chooses 
 
 test("mobile Computer is an inline choice, not a plugin handle or a privileged default", async () => {
   const { computerReference, computerPrompt, replaceComposer, presentComposer } =
-    await import("../../native/composerEdit.ts");
+    await import("../../src/features/composer/composerEdit.ts");
   const next = replaceComposer(presentComposer("请 @co 查看", []), [], 2, 5, "", computerReference);
   expect(computerPrompt(next.draft, next.references)).toBe("请 @Computer 查看");
   const removed = replaceComposer(next.rendered, next.references, 2, 3, "");

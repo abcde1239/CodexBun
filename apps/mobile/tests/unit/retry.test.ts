@@ -1,8 +1,8 @@
 import { it, expect, vi } from "vite-plus/test";
-import { fetchWithCooldown } from "../../native/retry.ts";
+import { fetchWithCooldown } from "../../src/infrastructure/relay/retry.ts";
 
 const lanFetch = vi.hoisted(() => vi.fn());
-vi.mock("../../native/lanClient", () => ({
+vi.mock("../../src/platform/lan/lanClient", () => ({
   lanAvailable: () => true,
   lanFetch,
   lanSocket: vi.fn(),

@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { modelSelection } from "../../native/modelSelection.ts";
+import { modelSelection } from "../../src/features/composer/modelSelection.ts";
 
 const models = [
   { id: "a", label: "Model A", efforts: ["low", "high"], defaultEffort: "low" },

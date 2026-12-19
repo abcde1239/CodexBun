@@ -7,7 +7,7 @@ vi.mock("expo-secure-store", () => ({
 }));
 
 it("preserves a newer turn receipt during late completion and isolates concurrent threads", async () => {
-  const { messageReceipt } = await import("../../native/creationIntent.ts");
+  const { messageReceipt } = await import("../../src/infrastructure/storage/creationIntent.ts");
   const a = messageReceipt("a"),
     b = messageReceipt("b");
   await Promise.all([a.save("first"), b.save("other")]);
@@ -19,11 +19,11 @@ it("preserves a newer turn receipt during late completion and isolates concurren
 });
 
 it("recovers the same encrypted intent after a reload and isolates names and bindings", async () => {
-  let { creationIntent } = await import("../../native/creationIntent.ts");
+  let { creationIntent } = await import("../../src/infrastructure/storage/creationIntent.ts");
   const binding = { origin: "https://device.test", token: "binding-a" };
   const first = await creationIntent(binding, "project", "name").prepare();
   vi.resetModules();
-  ({ creationIntent } = await import("../../native/creationIntent.ts"));
+  ({ creationIntent } = await import("../../src/infrastructure/storage/creationIntent.ts"));
   const intent = creationIntent(binding, "project", "name");
   expect(await intent.prepare()).toBe(first);
   expect(
@@ -38,7 +38,8 @@ it("recovers the same encrypted intent after a reload and isolates names and bin
 });
 
 it("does not adopt another pin's creation or send receipt at the same origin and thread", async () => {
-  const { creationIntent, messageReceipt } = await import("../../native/creationIntent.ts");
+  const { creationIntent, messageReceipt } =
+    await import("../../src/infrastructure/storage/creationIntent.ts");
   const plain = { origin: "https://192.168.5.7:8443", token: "C".repeat(43) };
   const first = { ...plain, lanPin: "ee".repeat(32) };
   const second = { ...plain, lanPin: "ff".repeat(32) };
