@@ -6,13 +6,22 @@ import { fileURLToPath } from "node:url";
 import { it } from "vite-plus/test";
 import { loopbackTestIdentity } from "../support/loopbackTestIdentity";
 
-it("bounds allocation and registration, reports edge recovery, and releases owned tunnels", () => {
-  execFileSync("bun", [fileURLToPath(new URL("../support/publicEndpoint.ts", import.meta.url))], {
-    cwd: fileURLToPath(new URL("../fixtures/cloudflared", import.meta.url)),
-    // This wrapper covers several Bun subprocesses and their teardown on Windows.
-    timeout: 20000,
-  });
-}, 22000);
+// publicEndpoint.ts spawns one child per case: allocation, registration, rate limit, reconnect.
+const tunnelChildCount = 4;
+// Windows Bun can block synchronously in spawn for about 4.6 s, before the allocation timer starts.
+const tunnelSubprocessTimeoutMs =
+  process.platform === "win32" ? 8_000 + tunnelChildCount * 6_000 : 20_000;
+
+it(
+  "bounds allocation and registration, reports edge recovery, and releases owned tunnels",
+  () => {
+    execFileSync("bun", [fileURLToPath(new URL("../support/publicEndpoint.ts", import.meta.url))], {
+      cwd: fileURLToPath(new URL("../fixtures/cloudflared", import.meta.url)),
+      timeout: tunnelSubprocessTimeoutMs,
+    });
+  },
+  tunnelSubprocessTimeoutMs + 2_000,
+);
 
 it("proves the exact WebSocket instance through TLS without following redirects or sending credentials", () => {
   const directory = mkdtempSync(join(tmpdir(), "codexbun-public-origin-"));
