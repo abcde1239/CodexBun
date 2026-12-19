@@ -26,8 +26,7 @@ import {
   prepareNewChat,
   useWindowNavigation,
 } from "./features/app/hooks/useWindowNavigation";
-import type { MainChatReveal } from "./features/home/components/ProjectWorkbench";
-import type { ChatBodyHit } from "@shared/conversation/chatBodySearch.ts";
+import { useMainChatReveal } from "./features/app/hooks/useMainChatReveal";
 import { Home } from "./features/home/components/Home";
 import type { NewChatPromptDraft } from "./features/home/hooks/usePluginPromptHandoff";
 import { ThreadRunningProvider } from "./features/threads/components/navigation/ThreadRunningProvider";
@@ -91,53 +90,16 @@ export function App() {
   } = useWindowSettingsNavigation(
     JSON.stringify([workspacePath, selectedThread, history.usageOpen]),
   );
-  const [mainChatReveal, setMainChatReveal] = useState<MainChatReveal>();
-  const [bodySearchNotice, setBodySearchNotice] = useState<{
-    path: string;
-    threadId: string;
-    message: string;
-  }>();
   const [editingProject, setEditingProject] = useState<Workspace | null>(null);
   const [projectEditMode, setProjectEditMode] = useState<boolean | "rename">(false);
   function editProject(project: Workspace, mode: boolean | "rename" = false) {
     setProjectEditMode(mode);
     setEditingProject(project);
   }
-  function revealChat() {
-    setMainChatReveal({ finish: () => setMainChatReveal(undefined) });
-  }
-  async function revealBodyHit(hit: ChatBodyHit) {
-    if (showSettings || editingProject || history.replaying || state.busy) return false;
-    const path = await state.openBodySearchThread(hit.workspacePath, hit.threadId);
-    if (!path) return false;
-    history.closeUsage();
-    setBodySearchNotice(undefined);
-    const reveal: MainChatReveal = {
-      target: { path, threadId: hit.threadId, turnId: hit.turnId },
-      finish(found) {
-        setMainChatReveal((current) => (current === reveal ? undefined : current));
-        if (found === false)
-          setBodySearchNotice({
-            path,
-            threadId: hit.threadId,
-            message: "找不到原始回合。会话历史可能已更新。",
-          });
-      },
-    };
-    setMainChatReveal(reveal);
-    return true;
-  }
-  useEffect(() => {
-    if (!mainChatReveal?.target) return;
-    const { path, threadId } = mainChatReveal.target;
-    if (workspacePath !== path || (state.navigation && selectedThread !== threadId)) {
-      mainChatReveal.finish();
-      return;
-    }
-    if (state.navigationError) {
-      mainChatReveal.finish(false);
-    }
-  }, [mainChatReveal, selectedThread, state.navigation, state.navigationError, workspacePath]);
+  const { mainChatReveal, bodySearchNotice, revealChat, revealBodyHit } = useMainChatReveal(state, {
+    blocked: showSettings || Boolean(editingProject) || history.replaying || state.busy,
+    closeUsage: history.closeUsage,
+  });
   const compact = useCompactSidebar();
   const rail = state.desktop && !compact;
   const hideSidebar = chrome.custom && rail && collapsed;

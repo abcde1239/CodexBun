@@ -842,13 +842,9 @@ const observations = new Set([
   "inspect_styles",
 ]);
 
-async function handle(session, message) {
-  if (message?.type === "ready" && active === session && !session.ready) {
-    clearTimeout(session.timer);
-    session.ready = true;
-    clearDesktopProbe();
-    desktopStatus = "checking";
-    publishGroup(session);
+async function routeNativeMessage(session, message) {
+  if (message?.type === "ready") {
+    markNativeShareReady(session);
     return;
   }
   if (
@@ -1160,11 +1156,24 @@ async function start(tab, client, port, remaining) {
     publishGroup(group);
     return;
   }
+  return openNativeShare(group);
+}
+
+function markNativeShareReady(group) {
+  if (active !== group || group.ready) return;
+  clearTimeout(group.timer);
+  group.ready = true;
+  clearDesktopProbe();
+  desktopStatus = "checking";
+  publishGroup(group);
+}
+
+function openNativeShare(group) {
   try {
     const native = chrome.runtime.connectNative(nativeHost);
     group.port = native;
     native.onMessage.addListener((message) => {
-      void handle(group, message).catch(() => finish(group, disconnected));
+      void routeNativeMessage(group, message).catch(() => finish(group, disconnected));
     });
     native.onDisconnect.addListener(() => {
       void chrome.runtime.lastError;
@@ -1531,7 +1540,28 @@ async function popupAction(port, client, message) {
   return "popupActionFailed";
 }
 
-chrome.runtime.onConnect.addListener((port) => {
+async function routePopupMessage(port, client, message) {
+  const id = message?.id;
+  if (popupClients.get(port) !== client || !Number.isSafeInteger(id) || id <= client.lastRequest)
+    return;
+  client.lastRequest = id;
+  let error;
+  try {
+    error = await popupAction(port, client, message);
+  } catch {
+    error = "popupActionFailed";
+  }
+  if (popupClients.get(port) !== client) return;
+  try {
+    port.postMessage({ type: "action-result", id, ...(error && { error }) });
+  } catch {
+    closePopup(port);
+    return;
+  }
+  sendSnapshot(port);
+}
+
+function connectPopup(port) {
   if (
     port.name !== popupName ||
     port.sender?.id !== chrome.runtime.id ||
@@ -1545,29 +1575,12 @@ chrome.runtime.onConnect.addListener((port) => {
   const client = { sequence: 0, lastRequest: 0 };
   popupClients.set(port, client);
   port.onDisconnect.addListener(() => closePopup(port));
-  port.onMessage.addListener(async (message) => {
-    const id = message?.id;
-    if (popupClients.get(port) !== client || !Number.isSafeInteger(id) || id <= client.lastRequest)
-      return;
-    client.lastRequest = id;
-    let error;
-    try {
-      error = await popupAction(port, client, message);
-    } catch {
-      error = "popupActionFailed";
-    }
-    if (popupClients.get(port) !== client) return;
-    try {
-      port.postMessage({ type: "action-result", id, ...(error && { error }) });
-    } catch {
-      closePopup(port);
-      return;
-    }
-    sendSnapshot(port);
-  });
+  port.onMessage.addListener((message) => routePopupMessage(port, client, message));
   if (popupClients.size === 1 && !active?.ready) observeDesktop();
   else sendSnapshot(port);
-});
+}
+
+chrome.runtime.onConnect.addListener(connectPopup);
 
 function closePopup(port) {
   const client = popupClients.get(port);

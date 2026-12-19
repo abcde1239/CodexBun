@@ -99,9 +99,8 @@ import { attachDesktopPets } from "../pets/desktopPets.ts";
 
 import { windowApprovals } from "../../workspace/turns/windowApprovals.ts";
 import { startWindowStartup } from "./windowStartup.ts";
-import { workspaceTrayMenu } from "./workspaceTrayMenu.ts";
-import type { DesktopActivation, DesktopTrayPreferences } from "@shared/app/notifications.ts";
-import type { ChatDirectoryEntry } from "@shared/workspace/workspace.ts";
+import { attachWorkspaceTray } from "./workspaceTray.ts";
+import type { DesktopActivation } from "@shared/app/notifications.ts";
 
 export async function openWorkspaceWindow(
   options?: Parameters<typeof createConcurrentWindowWorkspace>[1],
@@ -152,12 +151,7 @@ export async function openWorkspaceWindow(
   let backgrounded = false;
   let closing = false;
   let startup: ReturnType<typeof startWindowStartup> | undefined;
-  let tray: InstanceType<typeof Tray> | undefined;
-  let trayPreferences: DesktopTrayPreferences | undefined;
-  let trayRows: ChatDirectoryEntry[] = [];
-  let trayRoutes = workspaceTrayMenu([], [], { pinned: [], unread: [] }).routes;
-  let trayMenuSignature = "";
-  let trayRefresh: ReturnType<typeof setTimeout> | undefined;
+  let tray: ReturnType<typeof attachWorkspaceTray> | undefined;
   let installerProvisioning: Promise<void> | undefined;
   const plans = planProgressStore(join(Utils.paths.userData, "plan-progress.sqlite"));
   const notices = desktopNotifications(
@@ -298,7 +292,7 @@ export async function openWorkspaceWindow(
       catalogOwner.signal,
     );
   function catalogChanged(workspacePath: string, scope?: DesktopCatalogChanged["scope"]) {
-    scheduleTrayRefresh();
+    tray?.scheduleRefresh();
     publishCatalog(scope ? { workspacePath, scope } : { workspacePath });
     options?.onDesktopCatalogChanged?.(workspacePath, scope);
   }
@@ -403,7 +397,7 @@ export async function openWorkspaceWindow(
         message.event.type === "interrupted" ||
         message.event.type === "error"
       )
-        scheduleTrayRefresh();
+        tray?.scheduleRefresh();
       mobile.observeChats(message);
       rpc.send.conversationEvent(message);
       notices.observe(message, notificationFocused);
@@ -513,23 +507,7 @@ export async function openWorkspaceWindow(
         getDesktopNotices: notices.entries,
         takeDesktopNoticeActivation(preferences) {
           if (process.platform !== "win32") return null;
-          if (tray?.visible && preferences) {
-            const first = !trayPreferences;
-            const keys = (values: unknown) =>
-              Array.isArray(values)
-                ? values
-                    .slice(0, 200)
-                    .filter(
-                      (value): value is string => typeof value === "string" && value.length <= 2048,
-                    )
-                : [];
-            trayPreferences = {
-              pinned: keys(preferences.pinned),
-              unread: keys(preferences.unread),
-            };
-            if (first) scheduleTrayRefresh();
-            else updateTray();
-          }
+          tray?.updatePreferences(preferences);
           if (desktopActivation) {
             const route = desktopActivation;
             desktopActivation = null;
@@ -824,57 +802,24 @@ export async function openWorkspaceWindow(
     window.show();
     window.activate();
   }
-  function updateTray() {
-    if (!tray?.visible || closing) return;
-    const active = pets.activeRoutes();
-    const { menu, routes } = workspaceTrayMenu(
-      trayRows,
-      active,
-      trayPreferences ?? { pinned: [], unread: [] },
-    );
-    const signature = JSON.stringify(menu);
-    if (signature === trayMenuSignature) return;
-    try {
-      tray.setMenu(menu);
-      trayMenuSignature = signature;
-      trayRoutes = routes;
-    } catch (error) {
-      console.warn("Could not update the tray menu", error);
-    }
-  }
-  function scheduleTrayRefresh() {
-    if (!tray?.visible || !trayPreferences || closing || trayRefresh) return;
-    trayRefresh = setTimeout(async () => {
-      trayRefresh = undefined;
-      try {
-        trayRows = await workspace.listChatDirectory({ discover: false });
-        updateTray();
-      } catch (error) {
-        if (!closing) console.warn("Could not refresh the tray conversations", error);
-      }
-    }, 300);
-  }
-  tray = custom
-    ? new Tray({
+  if (custom) {
+    tray = attachWorkspaceTray(
+      new Tray({
         title: "CodexBun",
         image: "views://mainview/app.ico",
         template: false,
         width: 20,
         height: 20,
-      })
-    : undefined;
-  if (tray?.visible) {
-    updateTray();
-    tray.on("tray-clicked", (event) => {
-      const { action } = (event as { data: { action: string } }).data;
-      if (action === "open") restoreMainWindow();
-      else if (action === "quit") quit();
-      else if (action === "new-chat") activateDesktop({ command: action });
-      else {
-        const route = trayRoutes.get(action);
-        if (route) activateDesktop(route);
-      }
-    });
+      }),
+      {
+        isClosing: () => closing,
+        activeRoutes: pets.activeRoutes,
+        readChats: () => workspace.listChatDirectory({ discover: false }),
+        restoreWindow: restoreMainWindow,
+        activateDesktop,
+        quit,
+      },
+    );
   }
   const unsubscribeDiagnostics = diagnostics.subscribe(() => {
     if (!closing) rpc.send.agentDiagnosticsChanged(diagnostics.status());
@@ -883,7 +828,7 @@ export async function openWorkspaceWindow(
     unsubscribeDiagnostics();
     diagnostics.cancelExport(diagnosticsOwner);
     closing = true;
-    clearTimeout(trayRefresh);
+    tray?.cancelRefresh();
     clearTimeout(maintenance);
     appUpdates.close();
     startup?.close();
@@ -930,7 +875,7 @@ export async function openWorkspaceWindow(
     if (closing || backgrounded) return;
     windowClose.request(() => {
       if (closing || backgrounded) return;
-      if (tray?.visible) {
+      if (tray?.visible()) {
         notificationFocused = false;
         backgrounded = true;
         window.hide();
