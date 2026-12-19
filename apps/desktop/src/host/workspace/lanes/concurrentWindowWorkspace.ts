@@ -1,3 +1,7 @@
+import type {
+  LoadedExecutionTarget,
+  ReadLoadedExecution,
+} from "../../orchestration/execution/executionRecord.ts";
 import { createWindowRequestIds } from "../turns/windowRequestIds.ts";
 import { onceOnClose, releaseResources } from "../../platform/storage/resourceCleanup.ts";
 import { createComposerResourceHandles } from "../../codex/resources/composerResources.ts";
@@ -17,9 +21,18 @@ import {
   type WindowWorkspace,
 } from "./windowLanes.ts";
 
+import { createProjectChecks } from "../checks/checkEvidence.ts";
+import { readProjectCheckHistory } from "../checks/projectCheckHistory.ts";
+
+type ReadCheckHistory =
+  typeof import("../../codex/threads/projectThreads.ts").readProjectThreadHistory;
+
 export function createConcurrentWindowWorkspace(
   ...args: Parameters<typeof createWindowWorkspace>
-): Omit<WindowWorkspace, "concurrency"> {
+): Omit<WindowWorkspace, "concurrency"> & {
+  readProjectCheckHistory: ReadCheckHistory;
+  readLoadedExecution: ReadLoadedExecution;
+} {
   const [
     pickDirectory,
     options,
@@ -33,13 +46,28 @@ export function createConcurrentWindowWorkspace(
     sharedSideChat,
     resolveWorktreeParent,
   ] = args;
-  if (!store) return createWindowWorkspace(...args);
-  const index = store;
-  const composerHandles = providedComposerHandles ?? createComposerResourceHandles();
+  const projectChecks = options?.projectChecks ?? createProjectChecks();
+  const readCheckHistory: ReadCheckHistory = (...request) =>
+    readProjectCheckHistory(projectChecks, ...request);
   const conversationOptions = options ?? {
     binary: process.env.CODEXBUN_CODEX_BINARY,
     onEvent: () => {},
   };
+  if (!store) {
+    const [, , ...rest] = args;
+    const host = createWindowWorkspace(
+      pickDirectory,
+      { ...conversationOptions, projectChecks },
+      ...rest,
+    );
+    return {
+      ...host,
+      readLoadedExecution: host.concurrency.readLoadedExecution,
+      readProjectCheckHistory: readCheckHistory,
+    };
+  }
+  const index = store;
+  const composerHandles = providedComposerHandles ?? createComposerResourceHandles();
   const historyConnections = conversationOptions.historyConnections ?? createHistoryConnections();
   // Not every desktop event includes a thread ID (notably errors). Do not issue
   // the same request ID to two lanes, including queued requests.
@@ -66,6 +94,7 @@ export function createConcurrentWindowWorkspace(
       binary: conversationOptions.binary,
       onUsage: conversationOptions.onUsage,
       onFirstText: conversationOptions.onFirstText,
+      readExecutionObserver: conversationOptions.readExecutionObserver,
       fullAccessAvailable: conversationOptions.fullAccessAvailable,
       readEngineOverrides: conversationOptions.readEngineOverrides,
       artifactReceipts: conversationOptions.artifactReceipts,
@@ -87,7 +116,7 @@ export function createConcurrentWindowWorkspace(
     });
   const lanes = createWindowLanes({
     index,
-    conversationOptions: { ...conversationOptions, sidebarCatalog },
+    conversationOptions: { ...conversationOptions, projectChecks, sidebarCatalog },
     historyConnections,
     windowThreadScans,
     requestIds,
@@ -245,6 +274,7 @@ export function createConcurrentWindowWorkspace(
   }
 
   return {
+    readProjectCheckHistory: readCheckHistory,
     getWorkspace: () => lanes.selected.host.getWorkspace(),
     mobileSelection: () => foreground().host.mobileSelection(),
     getRegisteredGitWorktrees: forward((host) => host.getRegisteredGitWorktrees),
@@ -302,6 +332,15 @@ export function createConcurrentWindowWorkspace(
     getEffectivePolicy: forward((host) => host.getEffectivePolicy),
     getMainChatPermissionModes: forward((host) => host.getMainChatPermissionModes),
     diagnoseAutoReviewPrerequisites: forward((host) => host.diagnoseAutoReviewPrerequisites),
+    readLoadedExecution(target: LoadedExecutionTarget) {
+      if (closed) return;
+      // A timeline read must never allocate or reopen a lane.
+      const lane =
+        retained(target.workspacePath, target.threadId) ??
+        (navigating ? undefined : lanes.selected);
+      if (!lane || lane.closing) return;
+      return lane.host.concurrency.readLoadedExecution(target);
+    },
     async listMobileResources(request, threadId) {
       const lane = mobileLane(request.workspacePath, threadId);
       lane.mobileReaders++;

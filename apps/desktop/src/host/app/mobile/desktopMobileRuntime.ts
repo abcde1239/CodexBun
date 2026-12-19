@@ -1,3 +1,4 @@
+import type { ReadExecutionObserver } from "../../orchestration/execution/observation.ts";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +8,6 @@ import type { DesktopNotificationPreferences } from "@shared/app/notifications.t
 import { availableSendPolicies } from "../../codex/turns/permissionAdapter.ts";
 import { createHistoryConnections } from "../../codex/client/historyConnections.ts";
 import { createArtifactReceipts } from "../../codex/turns/artifactReceipts.ts";
-import { readProjectThreadHistory } from "../../codex/threads/projectThreads.ts";
 import {
   fetchComposerResources,
   type createComposerResourceHandles,
@@ -38,6 +38,7 @@ type BridgeOptions = {
   catalogChanged: NonNullable<Parameters<typeof chatBridge>[7]>;
   notificationPreferences: () => DesktopNotificationPreferences;
   desktopFocused: () => boolean;
+  readExecutionObserver?: ReadExecutionObserver;
 };
 
 export function createDesktopMobileRuntime() {
@@ -77,6 +78,7 @@ export function createDesktopMobileRuntime() {
       catalogChanged,
       notificationPreferences,
       desktopFocused,
+      readExecutionObserver,
     }: BridgeOptions) {
       if (bridgeKey) {
         const mobileThreads = createThreadCatalog(() => store, binary, signal);
@@ -111,9 +113,9 @@ export function createDesktopMobileRuntime() {
           store,
           publish,
           binary,
-          (workspace, binary, signal, id, bound, parents, artifacts, observeModel, _pool, page) =>
-            readProjectThreadHistory(
-              workspace,
+          (path, binary, signal, id, bound, parents, artifacts, observeModel, _pool, page) =>
+            workspace.readProjectCheckHistory(
+              path,
               binary,
               signal,
               id,
@@ -131,7 +133,13 @@ export function createDesktopMobileRuntime() {
           notificationPreferences,
           desktopFocused,
         );
-        listener = listenChatBridge(bridgeKey, bridge, undefined, pairing.commitOperation);
+        listener = listenChatBridge(
+          bridgeKey,
+          bridge,
+          undefined,
+          pairing.commitOperation,
+          readExecutionObserver,
+        );
       }
       bridgeUnavailable = !listener;
     },

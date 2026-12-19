@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { editTextarea } from "../../../support/editTextarea";
-import { act, type ComponentProps } from "react";
+import { act, useState, type ComponentProps } from "react";
 import type { Root } from "react-dom/client";
 import { createRendererRoot, removeRendererRoot } from "../../../support/rendererRoot";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
@@ -11,7 +11,9 @@ import {
   subscribeConversation,
 } from "@renderer/services/conversations/conversation";
 import { getMainChatPermissionModes } from "@renderer/services/permissions/mainChatPermissions";
-import { CONTINUE_PROMPT } from "@shared/conversation/conversation";
+import { ProjectWorkbench } from "@renderer/features/home/components/ProjectWorkbench";
+import { getChildTasks } from "@renderer/services/conversations/childThreadStatus";
+import { CONTINUE_PROMPT, type RestoredTurn } from "@shared/conversation/conversation";
 
 type ComposerProps = ComponentProps<
   typeof import("@renderer/features/composer/components/Composer").Composer
@@ -61,6 +63,15 @@ vi.mock("@renderer/services/conversations/conversation", () => ({
   getConversationHistory: vi.fn(),
   submitMessage: vi.fn(),
   subscribeConversation: vi.fn(() => () => {}),
+}));
+
+vi.mock("@renderer/services/conversations/childThreadStatus", () => ({
+  getChildTasks: vi.fn(),
+  stopChildTask: vi.fn(),
+}));
+vi.mock("@renderer/services/projectTools/gitWorktree", async (load) => ({
+  ...(await load<typeof import("@renderer/services/projectTools/gitWorktree")>()),
+  getGitWorktreeStatus: vi.fn(async () => ({ isRepository: false })),
 }));
 
 let container: HTMLDivElement;
@@ -192,4 +203,168 @@ test("retries a rejected continuation in the same thread with a fresh request an
     permissionMode: "full-access",
     text: "提交期间修改的草稿",
   });
+});
+
+test("opens saved child history from the right summary, sends explicitly read-only and returns focus to the parent row", async () => {
+  const workspace = { path: "D:/project", name: "Project" };
+  const parent = "019a0000-0000-7000-8000-000000000001";
+  const child = "019a0000-0000-7000-8000-000000000002";
+  const parentTurn = { threadId: parent, turnId: "parent-turn" };
+  const childTurn = { threadId: child, turnId: "child-turn" };
+  const turns: Record<string, RestoredTurn[]> = {
+    [parent]: [
+      {
+        ...parentTurn,
+        prompt: "Original parent prompt",
+        status: "completed",
+        events: [{ ...parentTurn, type: "childThreadsCreated", childThreadIds: [child] }],
+      },
+    ],
+    [child]: [
+      {
+        ...childTurn,
+        prompt: "Original child task",
+        status: "interrupted",
+        events: [
+          { ...childTurn, type: "message", itemId: "answer", text: "Persisted child reply" },
+        ],
+      },
+    ],
+  };
+  localStorage.removeItem("codexBun.permissions.showReadOnly");
+  vi.mocked(getMainChatPermissionModes).mockResolvedValue(["full-access"]);
+  vi.mocked(getChildTasks).mockResolvedValue({
+    live: false,
+    tasks: [{ id: child, name: "Child", state: "interrupted" }],
+  });
+  const submit = vi.mocked(submitMessage).mockClear().mockRejectedValueOnce(new Error("fixture"));
+  let select: (id: string) => void;
+  const activate = vi.fn(async (id: string | null) => {
+    if (!id || !turns[id]) return false;
+    select(id);
+    return true;
+  });
+  function Workbench() {
+    const [route, setRoute] = useState({ threadId: parent, version: 0 });
+    select = (id) => setRoute(({ version }) => ({ threadId: id, version: version + 1 }));
+    return (
+      <ProjectWorkbench
+        workspace={workspace}
+        threadActions={null}
+        notice={null}
+        navigationLock=""
+        projectSelectionPending={false}
+        onProjectNavigationLock={() => {}}
+        busy={false}
+        selectionVersion={route.version}
+        activeThreadId={route.threadId}
+        onActivate={activate}
+      >
+        {(
+          threadSummary,
+          _file,
+          _slash,
+          _review,
+          _summaryButton,
+          _reviewSidebar,
+          onReadChildRoute,
+        ) => (
+          <Chat
+            key={route.threadId}
+            workspacePath={workspace.path}
+            route={{
+              id: route.version,
+              savedThreadId: route.threadId,
+              foreground: true,
+              onRetentionChange() {},
+            }}
+            registeredProject
+            threadSummary={threadSummary}
+            onReadChildRoute={onReadChildRoute}
+            routeHistory={{
+              threadId: route.threadId,
+              turns: turns[route.threadId],
+              revision: String(route.version),
+              ...(route.threadId === child && {
+                childRoute: { parentThreadId: parent, continuation: "read-only" },
+              }),
+            }}
+          />
+        )}
+      </ProjectWorkbench>
+    );
+  }
+  const button = (text: string) =>
+    [...container.querySelectorAll("button")].find((entry) => entry.textContent === text);
+  await act(async () => root.render(<Workbench />));
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>(".thread-summary-agent-overview")!.click(),
+  );
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>(".thread-summary-child")!.click(),
+  );
+  expect(activate).toHaveBeenNthCalledWith(1, child, { reportError: false });
+  expect(container.textContent).toContain("Persisted child reply");
+  expect(submit).not.toHaveBeenCalled();
+  expect(button("继续")).toBeUndefined();
+  await act(async () => button("完全访问")!.click());
+  expect(container.querySelector("output")?.textContent).toBe("read-only");
+  await act(async () =>
+    editTextarea(container.querySelector("textarea")!, "Manual child follow-up"),
+  );
+  await act(async () => button("普通发送")!.click());
+  expect(submit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      text: "Manual child follow-up",
+      expectedThreadId: child,
+      permissionMode: "read-only",
+    }),
+  );
+  await act(async () => button("返回父会话")!.click());
+  expect(activate).toHaveBeenNthCalledWith(2, parent, { reportError: true });
+  expect(container.textContent).toContain("Original parent prompt");
+  expect(container.textContent).not.toContain("Persisted child reply");
+  expect(document.activeElement).toBe(container.querySelector(".thread-summary-child"));
+  expect(button("返回父会话")).toBeUndefined();
+});
+
+test("a cold history-only child renders its durable history but no composer", async () => {
+  const threadId = "019a0000-0000-7000-8000-000000000002";
+  const childRoute = {
+    parentThreadId: "019a0000-0000-7000-8000-000000000001",
+    continuation: "history-only",
+  } as const;
+  vi.mocked(getMainChatPermissionModes).mockResolvedValue(["full-access"]);
+  vi.mocked(getConversationHistory).mockImplementationOnce(
+    async (_path, _model, thread, _mobile, child) => {
+      thread?.(threadId);
+      child?.(childRoute);
+      return [
+        {
+          threadId,
+          turnId: "saved",
+          prompt: "Persisted V2 history",
+          status: "completed",
+          events: [],
+        },
+      ];
+    },
+  );
+  const onReadChildRoute = vi.fn();
+  const submit = vi.mocked(submitMessage).mockClear();
+  await act(async () =>
+    root.render(
+      <Chat
+        workspacePath="D:/project"
+        registeredProject
+        route={{ id: 1, savedThreadId: threadId, foreground: true, onRetentionChange() {} }}
+        onReadChildRoute={onReadChildRoute}
+      />,
+    ),
+  );
+  expect(onReadChildRoute).toHaveBeenCalledWith(threadId, childRoute);
+  expect(container.textContent).toContain("Persisted V2 history");
+  expect(container.textContent).toContain("此子会话仅可查看历史");
+  expect(container.querySelector("textarea")).toBeNull();
+  expect(submit).not.toHaveBeenCalled();
 });

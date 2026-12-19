@@ -7,7 +7,8 @@ import { basename, isAbsolute, parse } from "node:path";
 import { openAppServer, type Packet } from "../client/appServer.ts";
 import { pluginMentionPath } from "./pluginMention.ts";
 import { readResourcePresentation } from "./composerResourceIcon.ts";
-import type { ResourcePresentation } from "@shared/resources/resourceLabels.ts";
+import type { ResourcePresentation } from "@codexbun/mobile-protocol/chats";
+import { serializableResourcePresentation } from "@codexbun/presentation/resources";
 import { unsupportedGuiResource } from "../../../shared/computer/computerUse.ts";
 import { builtinPluginIds, type BuiltinPluginCatalog } from "@shared/resources/builtinPlugins.ts";
 import { homedir } from "node:os";
@@ -118,10 +119,14 @@ export async function readComposerResources(
         return;
       }
       const pluginPath = resourcePath(kind, item, marketplace);
-      if (pluginPath)
-        pluginIdentityCounts.set(pluginPath, (pluginIdentityCounts.get(pluginPath) ?? 0) + 1);
+      const sightings = pluginPath ? (pluginIdentityCounts.get(pluginPath) ?? 0) + 1 : 0;
+      if (pluginPath) pluginIdentityCounts.set(pluginPath, sightings);
       const builtin = builtinPluginIds.find((id) => pluginPath === pluginMentionPath(id));
-      if (
+      if (builtin && sightings > 1) {
+        // Even an uninstalled duplicate can describe another source for the same ID.
+        delete builtinStates[builtin];
+        partial = true;
+      } else if (
         builtin &&
         (item.availability === "AVAILABLE" || item.availability === "DISABLED_BY_ADMIN")
       ) {
@@ -255,7 +260,11 @@ export async function readComposerResources(
   const presentations = new Map<string, ResourcePresentation>();
   if (!refresh) {
     for (const input of inputs) {
-      const presentation = await readResourcePresentation(input, rows.get(input.path)!);
+      const presentation = serializableResourcePresentation(
+        await readResourcePresentation(input, rows.get(input.path)!),
+        // A file-backed marketplace may be a remote checkout; discovery does not prove origin.
+        "discovered",
+      );
       if (presentation) presentations.set(input.path, presentation);
     }
   }
@@ -263,7 +272,8 @@ export async function readComposerResources(
     list: {
       names: [...names],
       partial: partial || incomplete,
-      ...(Object.keys(builtinStates).length > 0 && { builtinPlugins: builtinStates }),
+      ...(!incomplete &&
+        Object.keys(builtinStates).length > 0 && { builtinPlugins: builtinStates }),
     },
     inputs,
     ...(kind === "skills" &&

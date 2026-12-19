@@ -56,10 +56,16 @@ export type WorkspaceThreads = {
   // Cache reuse requires the same linked project and sharing mode.
   catalogScope?: string;
 };
+/** Display metadata from verified engine history, never a write grant. */
+export type ChildThreadRoute = {
+  parentThreadId: string;
+  continuation: "read-only" | "history-only";
+};
 export type RouteHistory = {
   threadId: string;
   turns: RestoredTurn[];
   modelDisplay?: import("../composer/composerModel.ts").ModelDisplay;
+  childRoute?: ChildThreadRoute;
   revision: string;
 };
 export type ThreadRoute = WorkspaceThreads & { routeHistory?: RouteHistory | null };

@@ -1,6 +1,11 @@
 import { LostTurnReceipt, recoveryNotice } from "../../codex/turns/turnReconciliation.ts";
 import { releaseResources } from "../../platform/storage/resourceCleanup.ts";
-import { openConversation, type ConversationOptions } from "../../codex/client/conversation.ts";
+import {
+  openConversation,
+  type ConversationOptions,
+  type TakeSupplementalTurnTerminal,
+} from "../../codex/client/conversation.ts";
+import { ConfirmedTurnFailure } from "../../codex/turns/turnFailure.ts";
 import { DesktopToolError } from "../../platform/toolContract.ts";
 import { engineOverrideArgs } from "../../codex/runtime/engineOverrides.ts";
 import { validateFileAttachments } from "@shared/composer/attachmentInput.ts";
@@ -28,6 +33,22 @@ import {
   resolveSendPolicy,
   type SendPolicy,
 } from "../../codex/turns/permissionAdapter.ts";
+import {
+  observeExecutionTerminal,
+  readExecutionRecord,
+  type ExecutionRecordSource,
+} from "../../orchestration/execution/executionRecord.ts";
+import {
+  observeExecutionEvent,
+  type MutableExecutionObservation,
+} from "../../orchestration/execution/observeExecutionEvent.ts";
+import { createExecutionHistory } from "../../orchestration/execution/executionHistory.ts";
+import {
+  beginApprovalChoice,
+  emitExecutionObservation,
+  observeExecutionActivity,
+  type ReadExecutionObserver,
+} from "../../orchestration/execution/observation.ts";
 import { collectReply, collectSideChatSummary } from "./reply.ts";
 
 type SideTools = Pick<ConversationOptions, "desktopConsent" | "desktopTools" | "computerTool"> & {
@@ -51,15 +72,21 @@ function createSession({
   readEngineOverrides,
   artifactReceipts,
   attachmentDirectory,
+  readExecutionObserver,
   publish,
 }: SideChatOptions) {
   let session: ReturnType<typeof startSession> | undefined;
   let threadId: string | undefined;
   const summary = collectSideChatSummary();
+  const executionHistory = createExecutionHistory(16);
   const approvals = new Map<string, SideChatApproval>();
   let active:
     | {
-        firstTextStart?: number;
+        execution: MutableExecutionObservation &
+          Pick<ExecutionRecordSource, "origin" | "workspace" | "requestId"> & {
+            recoveredTerminal?: ExecutionRecordSource["recoveredTerminal"];
+          };
+        takeSupplementalTerminal?: TakeSupplementalTurnTerminal;
         connection?: import("@shared/conversation/conversation.ts").TurnConnection;
         reply: ReturnType<typeof collectReply>;
         generatedArtifacts: GeneratedArtifactEvent[];
@@ -108,7 +135,7 @@ function createSession({
         currentThread: () => (threadId && current(threadId) ? threadId : undefined),
         signal: controller.signal,
         emit: (event) => {
-          if (turn === active) onEvent(event);
+          if (turn === active) onEvent(event, "tool");
         },
       });
       if (next.computerUse && !tools?.computerTool) throw new Error("侧聊电脑操控不可用。");
@@ -175,14 +202,29 @@ function createSession({
           session?.controller === controller &&
           !controller.signal.aborted &&
           Boolean(active?.computerSelected && active.conversation),
-        onEvent,
+        supplementalTurnTerminalEvidence: true,
+        onEvent: (event, takeSupplementalTerminal) =>
+          onEvent(event, "conversation", takeSupplementalTerminal),
       }).then(async (conversation) => {
         if (controller.signal.reason !== timeout) return conversation;
         await conversation.close().catch(() => {});
         throw timeout;
       }),
     ]).finally(() => clearTimeout(deadline));
-    function onEvent(event: ConversationEvent) {
+    function onEvent(
+      event: ConversationEvent,
+      source: "conversation" | "tool",
+      takeSupplementalTerminal?: TakeSupplementalTurnTerminal,
+    ) {
+      if (
+        source === "tool" &&
+        (event.type === "turn" ||
+          event.type === "delta" ||
+          event.type === "message" ||
+          event.type === "completed" ||
+          event.type === "interrupted")
+      )
+        return;
       const turn = active;
       if (
         controller.signal.aborted ||
@@ -190,19 +232,53 @@ function createSession({
         session?.controller !== controller ||
         !("threadId" in event) ||
         event.threadId !== threadId ||
-        !("turnId" in event)
-      )
+        !("turnId" in event) ||
+        (turn.turnId && turn.turnId !== event.turnId)
+      ) {
+        takeSupplementalTerminal?.();
         return;
-      if (turn.turnId && turn.turnId !== event.turnId) return;
+      }
       turn.turnId = event.turnId;
+      const observed =
+        source === "conversation" ||
+        event.type === "commandApprovalRequested" ||
+        event.type === "commandApprovalClosed" ||
+        event.type === "fileApprovalRequested" ||
+        event.type === "fileApprovalClosed"
+          ? observeExecutionEvent(turn.execution, event)
+          : undefined;
+      if (observed === "bound")
+        emitExecutionObservation(readExecutionObserver, turn.execution, "accepted");
+      else if (observed === "firstText")
+        emitExecutionObservation(
+          readExecutionObserver,
+          turn.execution,
+          "firstText",
+          turn.execution.firstTextMs,
+        );
+      else if (
+        source === "conversation" ||
+        event.type === "commandApprovalRequested" ||
+        event.type === "commandApprovalClosed"
+      )
+        observeExecutionActivity(readExecutionObserver, turn.execution, event);
+      if (takeSupplementalTerminal) {
+        if (observed === "terminal") turn.takeSupplementalTerminal = takeSupplementalTerminal;
+        else takeSupplementalTerminal();
+      }
       const connectionChanged = !!turn.connection || event.type === "connection";
       turn.connection = event.type === "connection" ? event.connection : undefined;
       summary.observe(event);
+      if (observed === "firstText" && onFirstText) {
+        const {
+          threadId,
+          turn: receipt,
+          host: { firstTextMs },
+        } = readExecutionRecord(turn.execution);
+        if (threadId !== undefined && receipt && firstTextMs !== undefined)
+          onFirstText(threadId, receipt.id, firstTextMs);
+      }
       if (event.type === "message" || event.type === "delta") {
-        if (event.text.trim() && turn.firstTextStart !== undefined) {
-          onFirstText?.(event.threadId, event.turnId, performance.now() - turn.firstTextStart);
-          delete turn.firstTextStart;
-        }
         turn.reply.update(event.itemId, event.text, event.type === "delta");
       }
       if (event.type === "generatedArtifact") {
@@ -231,8 +307,20 @@ function createSession({
           turn.answeredQuestions.set(event.itemId, event.answered);
       }
       if (event.type === "interrupted") turn.interrupted = true;
-      if (event.type === "turn" || event.type === "interrupted" || event.type === "completed")
-        publishApproval(event);
+      if (event.type === "turn" || event.type === "interrupted" || event.type === "completed") {
+        const { threadId, turn: receipt } = readExecutionRecord(turn.execution);
+        if (threadId !== undefined && receipt) {
+          const { id: turnId, status, durationMs } = receipt;
+          if (event.type === "turn") publishApproval({ ...event, threadId, turnId });
+          else if (status === event.type)
+            publishApproval({
+              type: status,
+              threadId,
+              turnId,
+              ...(durationMs === null ? {} : { durationMs }),
+            });
+        }
+      }
       if (
         connectionChanged ||
         request.conversationId ||
@@ -275,6 +363,11 @@ function createSession({
     retiring = cleanup;
     old.controller.abort();
     return cleanup;
+  }
+
+  function readLoadedExecution(path: string, targetThreadId: string, turnId: string) {
+    if (closed || threadId !== targetThreadId) return;
+    return executionHistory.read(path, targetThreadId, turnId, active?.execution);
   }
 
   function busy() {
@@ -323,7 +416,12 @@ function createSession({
     let lastPush = -Infinity;
     const turn: NonNullable<typeof active> = {
       requestId,
-      ...(onFirstText && { firstTextStart: performance.now() }),
+      execution: {
+        origin: "sidechat",
+        workspace: { path: workspacePath },
+        requestId,
+        firstTextStart: performance.now(),
+      },
       reply: collectReply(),
       generatedArtifacts: [],
       questions: new Map(),
@@ -373,6 +471,7 @@ function createSession({
     };
     detached = false;
     active = turn;
+    emitExecutionObservation(readExecutionObserver, turn.execution, "submitted");
     let lostReceipt = false;
     let succeeded = false;
     try {
@@ -409,13 +508,27 @@ function createSession({
       const newlyBound = threadId === undefined;
       threadId ??= conversation.threadId;
       turn.conversation = conversation;
+      turn.execution.conversation = { threadId: conversation.threadId };
       if (turn.computerSelected) owner.computerUsed = true;
       if (newlyBound && conversationId && requestId)
         onProgress?.({ workspacePath, requestId, conversationId, threadId, text: "" });
       assertFullAccessAvailable(mode, fullAccessAvailable);
-      if (attachments.length)
-        await conversation.sendMessage(text, images, options, undefined, undefined, attachments);
-      else await conversation.sendMessage(text, images.length ? images : undefined, options);
+      try {
+        if (attachments.length)
+          await conversation.sendMessage(text, images, options, undefined, undefined, attachments);
+        else await conversation.sendMessage(text, images.length ? images : undefined, options);
+      } finally {
+        // Seal the adapter's evidence before releasing the turn. This never replays delivery.
+        const supplemental = turn.takeSupplementalTerminal?.();
+        delete turn.takeSupplementalTerminal;
+        if (
+          owner === session &&
+          active === turn &&
+          supplemental?.threadId === conversation.threadId &&
+          supplemental.turnId === turn.execution.turnId
+        )
+          observeExecutionTerminal(turn.execution, supplemental);
+      }
       if (owner !== session) throw new Error("侧聊已重置。");
       if (turn.interrupted) throw new Error("侧聊回复已中断。");
       const modelDisplay = conversation.readModelDisplay?.();
@@ -430,18 +543,61 @@ function createSession({
         }),
         ...(turn.generatedArtifacts.length && { generatedArtifacts: [...turn.generatedArtifacts] }),
         ...(modelDisplay ? { modelDisplay } : {}),
-        ...(conversationId && { threadId, summary: summary.snapshot() }),
+        ...(conversationId && {
+          threadId:
+            (threadId && turn.execution.turnId
+              ? readLoadedExecution(workspacePath, threadId, turn.execution.turnId)?.threadId
+              : undefined) ?? threadId,
+          summary: summary.snapshot(),
+        }),
       };
     } catch (error) {
+      if (
+        error instanceof ConfirmedTurnFailure &&
+        active === turn &&
+        session &&
+        turn.execution.turnId !== undefined
+      )
+        observeExecutionTerminal(turn.execution, { type: "failed", durationMs: error.durationMs });
       if (error instanceof LostTurnReceipt && active === turn && session) {
         lostReceipt = true;
-        throw new Error(recoveryNotice[error.observed ?? "unknown"]);
+        const status = error.observed;
+        if (
+          turn.execution.turnId !== undefined &&
+          (status === "completed" || status === "interrupted" || status === "failed")
+        )
+          turn.execution.recoveredTerminal = status;
+        emitExecutionObservation(
+          readExecutionObserver,
+          turn.execution,
+          "reconciled",
+          undefined,
+          turn.execution.recoveredTerminal ?? "unknown",
+        );
+        throw new Error(recoveryNotice[status ?? "unknown"]);
       }
+      if (active === turn && turn.execution.terminal === undefined)
+        emitExecutionObservation(
+          readExecutionObserver,
+          turn.execution,
+          "terminal",
+          undefined,
+          "unknown",
+        );
       throw new Error(error instanceof Error ? error.message.slice(0, 512) : "侧聊请求失败。");
     } finally {
       turn.tools?.closeComputer?.();
       let drain: Promise<void> | undefined;
       if (active === turn) {
+        executionHistory.remember(turn.execution);
+        if (turn.execution.terminal !== undefined)
+          emitExecutionObservation(
+            readExecutionObserver,
+            turn.execution,
+            "terminal",
+            turn.execution.durationMs,
+            turn.execution.terminal,
+          );
         if (!succeeded && turn.conversation && session && (lostReceipt || session.computerUsed))
           drain = retire(session).catch(() => {});
         clearQuestions(turn);
@@ -525,15 +681,28 @@ function createSession({
       approval?.itemId !== answer.itemId
     )
       return false;
-    if (kind === "command" && approval?.type === "commandApprovalRequested") {
-      if (!turn.tools?.decideComputer?.(answer)) turn.conversation.decideCommandApproval(answer);
-    } else if (
-      kind === "file" &&
-      approval?.type === "fileApprovalRequested" &&
-      (answer.decision === "accept" || answer.decision === "decline")
+    if (
+      kind === "command" &&
+      approval?.type === "commandApprovalRequested" &&
+      turn.tools?.decideComputer?.(answer)
     )
-      turn.conversation.decideFileApproval({ ...answer, decision: answer.decision });
-    else return false;
+      return true;
+    const finish = beginApprovalChoice(readExecutionObserver, turn.execution, answer, kind);
+    let answered = false;
+    try {
+      if (kind === "command" && approval?.type === "commandApprovalRequested") {
+        turn.conversation.decideCommandApproval(answer);
+      } else if (
+        kind === "file" &&
+        approval?.type === "fileApprovalRequested" &&
+        (answer.decision === "accept" || answer.decision === "decline")
+      )
+        turn.conversation.decideFileApproval({ ...answer, decision: answer.decision });
+      else return false;
+      answered = true;
+    } finally {
+      finish?.(answered);
+    }
     return true;
   }
   function answerQuestion(answer: AnswerPlanQuestion) {
@@ -555,6 +724,7 @@ function createSession({
 
   return {
     send,
+    readLoadedExecution,
     busy,
     decide,
     answerQuestion,
@@ -575,6 +745,7 @@ type SideChatOptions = Pick<
   "binary" | "onUsage" | "fullAccessAvailable" | "artifactReceipts" | "attachmentDirectory"
 > & {
   readEngineOverrides?: () => ConversationOptions["engineOverrides"];
+  readExecutionObserver?: ReadExecutionObserver;
   publish?: (message: DesktopConversationEvent) => void;
   onFirstText?: (thread: string, turn: string, ms: number) => void;
   onProgress?: (message: SideChatProgress) => void;
@@ -612,6 +783,14 @@ export function createSideChat(options: SideChatOptions = {}) {
         project = request.workspacePath;
       }
       return session.send(request, configure);
+    },
+    readLoadedExecution(
+      path: string,
+      conversationId: string | undefined,
+      threadId: string,
+      turnId: string,
+    ) {
+      return sessions.get(key(path, conversationId))?.readLoadedExecution(path, threadId, turnId);
     },
     busy: () => [...sessions.values()].some((session) => session.busy()),
     decide: (answer: DecideCommandApproval | DecideFileApproval, kind: "command" | "file") =>

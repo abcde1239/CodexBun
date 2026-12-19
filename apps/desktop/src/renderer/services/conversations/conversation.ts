@@ -9,7 +9,7 @@ import type {
   SteerTurn,
   SubmitMessage,
 } from "@shared/conversation/conversation.ts";
-import type { ThreadPeekRequest } from "@shared/workspace/workspace.ts";
+import type { ChildThreadRoute, ThreadPeekRequest } from "@shared/workspace/workspace.ts";
 import { getDesktopRpc, isDesktop } from "../platform/electrobun";
 
 export { subscribeConversation } from "../platform/electrobun";
@@ -94,6 +94,7 @@ export async function getConversationHistory(
   observeMobile?: (
     value: import("@shared/conversation/conversation.ts").DesktopConversationEvent[],
   ) => void,
+  observeChildRoute?: (value: ChildThreadRoute) => void,
 ): Promise<RestoredTurn[]> {
   if (!isDesktop) throw new Error("请在 CodexBun 桌面窗口中读取对话记录。");
   const rpc = await getDesktopRpc();
@@ -106,6 +107,7 @@ export async function getConversationHistory(
   if (response.modelDisplay) observeModel?.(response.modelDisplay);
   if (response.threadId) observeThread?.(response.threadId);
   if (response.mobileEvents) observeMobile?.(response.mobileEvents);
+  if (response.threadId && response.childRoute) observeChildRoute?.(response.childRoute);
   return response.turns;
 }
 

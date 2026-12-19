@@ -81,7 +81,7 @@ test("picker ignores late categories, recovers from errors and inserts a plain n
         "notion@openai-curated": "installed",
         "slack@openai-curated": "not-installed",
       },
-      partial: false,
+      partial: true,
     });
     const add = vi.fn(() => true);
     await act(async () => button("技能").click());
@@ -98,6 +98,11 @@ test("picker ignores late categories, recovers from errors and inserts a plain n
       ),
     );
     expect(host.querySelector('[aria-label="引用 Word 文档"]')).toBeNull();
+    const wordRow = Array.from(host.querySelectorAll(".builtin-plugin-row")).find((row) =>
+      row.textContent?.startsWith("Word 文档"),
+    );
+    expect(wordRow?.textContent).toContain("待确认");
+    expect(wordRow?.querySelector("details")).toBeNull();
     expect(host.querySelectorAll('[aria-label="引用 Notion"]')).toHaveLength(1);
     expect(host.textContent).not.toContain("安装并启用");
     expect([...host.querySelectorAll("code")].map((code) => code.textContent)).toEqual([

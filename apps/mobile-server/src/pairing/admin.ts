@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import {
   devicePermissionKeys,
   httpsOrigin,
+  lanPairingKind,
   type DevicePermissionChange,
   type DevicePermissions,
   type MobilePairingState,
@@ -30,30 +31,68 @@ export function pairingAdmin(
   grants: Grants,
   key: string | undefined,
   host: string,
-  probe: (url: string, init: RequestInit) => Promise<Response> = fetch,
-  invalidate: () => void = () => {},
-  persistOrigin?: (value: string) => void,
-  consumeCommit?: (ticket: unknown) => boolean,
+  {
+    localOrigin,
+    lanPin,
+    probe,
+    upgrade,
+    invalidate = () => {},
+    persistOrigin,
+    consumeCommit,
+    now = Date.now,
+  }: Omit<NonNullable<Parameters<typeof probePublicOrigin>[2]>, "signal"> & {
+    localOrigin?: string;
+    lanPin?: string;
+    invalidate?: () => void;
+    persistOrigin?: (value: string) => void;
+    consumeCommit?: (ticket: unknown) => boolean;
+    now?: () => number;
+  } = {},
 ) {
   let tunnel: MobilePairingState["tunnel"];
-  let checking: Promise<void> | undefined;
+  let checking: { owner: AbortController; done: Promise<void> } | undefined;
   let revision = session.revision();
   function syncRevision() {
     if (revision === session.revision()) return;
     revision = session.revision();
+    checking?.owner.abort();
     checking = undefined;
     tunnel = undefined;
   }
-  async function checkTunnel(origin: string, started: number) {
-    const status = await probePublicOrigin(origin, session.instanceId, probe);
-    if (session.revision() === started) tunnel = { status, checkedAt: Date.now() };
+  function checkTunnel(origin: string) {
+    if (checking) return checking.done;
+    // Ordinary polling never probes. Coalesce explicit refresh bursts as well;
+    // the desktop automatically probes at 5–30 second intervals.
+    const age = tunnel && now() - tunnel.checkedAt;
+    if (age !== undefined && age >= 0 && age < 4000) return;
+    const owner = new AbortController();
+    const started = revision;
+    const done = probePublicOrigin(origin, session.instanceId, {
+      probe,
+      upgrade,
+      signal: owner.signal,
+    })
+      .then((status) => {
+        if (!owner.signal.aborted && session.revision() === started)
+          tunnel = { status, checkedAt: now() };
+      })
+      .finally(() => {
+        if (checking?.owner === owner) checking = undefined;
+      });
+    checking = { owner, done };
+    return done;
   }
+  // Only the owning process supplies the actual bound phone listener, never the
+  // request Host, a configured public endpoint or the admin server's own URL.
+  const localPort = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/.exec(localOrigin ?? "")?.[1];
+  const phoneOrigin = localPort && Number(localPort) <= 65535 ? localOrigin : undefined;
   const reply = (status: number, body: unknown = {}) =>
     Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
-  const state = () => ({
+  const state = (): MobilePairingState => ({
     available: true,
     origin: session.getOrigin() ?? undefined,
-    canConfigureOrigin: Boolean(persistOrigin),
+    ...(lanPin ? { lan: true } : { localOrigin: phoneOrigin }),
+    canConfigureOrigin: !lanPin && Boolean(persistOrigin),
     instanceId: session.instanceId,
     tunnel: revision === session.revision() ? tunnel : undefined,
     awaitingApproval: session.awaitingApproval(),
@@ -63,7 +102,7 @@ export function pairingAdmin(
     permissions: grants.permissions(grants.get() ?? ""),
     bound: Boolean(grants.get()),
     enabled: Boolean(grants.active()),
-    persistent: grants.persistent(),
+    persistent: !lanPin && grants.persistent(),
   });
   return async (req: Request) => {
     if (
@@ -81,7 +120,7 @@ export function pairingAdmin(
       return consumeCommit?.(body?.ticket) ? reply(200, { committed: true }) : reply(403);
     }
     if (path === "/v1/admin/origin" && req.method === "POST") {
-      if (!persistOrigin) return reply(409);
+      if (lanPin || !persistOrigin) return reply(409);
       if (req.headers.get("content-type")?.split(";")[0] !== "application/json") return reply(415);
       const body = (await req.json().catch(() => null)) as { origin?: unknown } | null;
       const value = httpsOrigin(body?.origin);
@@ -99,22 +138,19 @@ export function pairingAdmin(
     }
     if (path === "/v1/admin/state" && req.method === "GET") {
       const origin = session.getOrigin();
-      if (origin && req.headers.get("x-codexbun-check-tunnel") === "1") {
-        const started = revision;
-        checking ??= checkTunnel(origin, started).finally(() => {
-          if (revision === started) checking = undefined;
-        });
-        await checking;
-      }
+      if (!lanPin && origin && req.headers.get("x-codexbun-check-tunnel") === "1")
+        await checkTunnel(origin);
       return reply(200, state());
     }
     if (path === "/v1/admin/invite" && req.method === "POST") {
-      if (!session.getOrigin()) return reply(409);
+      if (!session.getOrigin() || session.awaitingApproval() || session.awaitingPickup())
+        return reply(409);
       const invitation = session.invite();
       const payload = {
-        kind: invitation.kind,
+        kind: lanPin ? lanPairingKind : invitation.kind,
         origin: invitation.origin,
         invite: invitation.invite,
+        ...(lanPin && { lanPin }),
       };
       return reply(201, {
         expiresAt: invitation.expiresAt,
@@ -151,6 +187,7 @@ export function pairingAdmin(
       return reply(200, state());
     }
     if (path === "/v1/admin/settings" && req.method === "POST") {
+      if (lanPin) return reply(409);
       if (req.headers.get("content-type")?.split(";")[0] !== "application/json") return reply(415);
       let persistent: unknown;
       try {
@@ -164,6 +201,7 @@ export function pairingAdmin(
     }
     if (path === "/v1/admin/revoke" && req.method === "POST") {
       session.revoke();
+      syncRevision();
       return reply(200, { revoked: true });
     }
     return reply(404);

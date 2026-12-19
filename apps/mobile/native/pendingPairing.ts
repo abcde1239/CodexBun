@@ -1,10 +1,10 @@
-import { httpsOrigin, isKey } from "@codexbun/mobile-protocol/pairing";
+import { httpsOrigin, isKey, isLanOrigin, isLanPin } from "@codexbun/mobile-protocol/pairing";
+import type { RelayTarget } from "./relayBinding";
 
 export const pairingLifetime = 120000;
 
-export type PendingPairing = {
+export type PendingPairing = RelayTarget & {
   kind: "pending";
-  origin: string;
   ticket: string;
   recovery?: string;
   short: string;
@@ -16,7 +16,13 @@ export type PendingPairing = {
 export function readPendingPairing(raw: string | null): PendingPairing | null {
   try {
     const value = raw && JSON.parse(raw);
-    const origin = httpsOrigin(value?.origin);
+    const pin = value?.lanPin;
+    const origin =
+      pin === undefined
+        ? httpsOrigin(value?.origin)
+        : isLanOrigin(value.origin) && isLanPin(pin)
+          ? value.origin
+          : null;
     if (
       !origin ||
       value.kind !== "pending" ||
@@ -31,6 +37,7 @@ export function readPendingPairing(raw: string | null): PendingPairing | null {
     return {
       kind: "pending",
       origin,
+      ...(pin !== undefined && { lanPin: pin }),
       ticket: value.ticket,
       recovery: value.recovery,
       short: value.short,

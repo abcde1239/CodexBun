@@ -1,8 +1,8 @@
 import { exposeHistoryBrowse } from "./historyBrowse.ts";
-import type { RestoredTurn } from "@shared/conversation/conversation.ts";
+import type { ChildThreadsCreatedEvent, RestoredTurn } from "@shared/conversation/conversation.ts";
 import { resourceKindNames, type ResourceLabel } from "@shared/resources/resourceLabels.ts";
 import { editableUserText } from "../turns/editResend.ts";
-import { readChildThreadsCreated } from "../events/childThreadsCreated.ts";
+import { readChildCompletion, readChildThreadsCreated } from "../events/childThreadsCreated.ts";
 import { readCollabActivityEvent } from "../events/collabActivity.ts";
 import { readCommandEvent } from "../events/commandExecution.ts";
 import { readFileChangeEvent } from "../events/fileChange.ts";
@@ -146,6 +146,17 @@ function bindHistoryBrowse(
   return expanded.slice(0, MAX_RESOURCE_LABELS);
 }
 
+const historyChildCompletions = new WeakMap<
+  ChildThreadsCreatedEvent,
+  Readonly<NonNullable<ReturnType<typeof readChildCompletion>>>
+>();
+
+// Host-only evidence on the original spawn object, never an event in the
+// serialized snapshot or live feed. No completion evidence means unknown.
+export function readHistoryChildCompletion(spawn: ChildThreadsCreatedEvent) {
+  return historyChildCompletions.get(spawn);
+}
+
 // Project durable item snapshots into display data only. Never route them through
 // the live notification handler: it also owns approval keys and turn lifetimes.
 export function readHistory(
@@ -181,6 +192,8 @@ export function readHistory(
     const events: RestoredTurn["events"] = [];
     const ids = new Set<string>();
     const artifactIds = new Set<string>();
+    let v2Spawns: Map<string, ChildThreadsCreatedEvent> | undefined;
+    let v2CompletionIds: Set<string> | undefined;
     for (const item of items as unknown[]) {
       if (!record(item)) throw new Error("Invalid item in thread/resume history");
       const { id, type } = item;
@@ -207,9 +220,25 @@ export function readHistory(
         continue;
       }
       if (type === "subAgentActivity") {
-        if (context?.includeV2ChildSpawns !== false) {
-          const spawn = readChildThreadsCreated(item, threadId, turnId);
-          if (spawn) events.push(spawn);
+        if (context?.includeV2ChildSpawns === false) continue;
+        const spawn = readChildThreadsCreated(item, threadId, turnId);
+        if (spawn) {
+          const child = spawn.childThreadIds[0];
+          v2Spawns ??= new Map();
+          if (!v2Spawns.has(child)) {
+            v2Spawns.set(child, spawn);
+            events.push(spawn);
+          }
+        } else {
+          const completion = readChildCompletion(item, threadId, turnId);
+          if (!completion || v2CompletionIds?.has(completion.itemId)) continue;
+          (v2CompletionIds ??= new Set()).add(completion.itemId);
+          const child = completion.childThreadId.toLowerCase();
+          // The enclosing snapshot owns the parent and turn; only an already
+          // observed V2 spawn in this turn can corroborate the completion.
+          const prior = v2Spawns?.get(child);
+          if (prior && !historyChildCompletions.has(prior))
+            historyChildCompletions.set(prior, { ...completion, childThreadId: child });
         }
         continue;
       }
@@ -260,8 +289,13 @@ export function readHistory(
             });
           } else if (input.type === "text" && typeof input.text === "string") {
             const { text, files } = readComposerAttachmentAppendix(input.text, input.text_elements);
-            for (const { name, preview, documentPath } of files) {
-              const file = { name, index: fileAttachments.length, ...placement };
+            for (const { name, preparation, preview, documentPath } of files) {
+              const file = {
+                name,
+                index: fileAttachments.length,
+                ...placement,
+                ...(preparation && { preparation }),
+              };
               if (preview !== undefined) composerAttachmentHistoryText.set(file, preview);
               if (documentPath) composerAttachmentHistoryPath.set(file, documentPath);
               fileAttachments.push(file);

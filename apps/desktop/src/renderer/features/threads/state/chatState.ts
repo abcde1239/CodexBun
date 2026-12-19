@@ -10,9 +10,10 @@ import {
   type RestoredTurn,
 } from "@shared/conversation/conversation.ts";
 import type { TurnOptions, ModelDisplay } from "@shared/composer/composerModel";
-import type { RouteHistory } from "@shared/workspace/workspace";
+import type { ChildThreadRoute, RouteHistory } from "@shared/workspace/workspace";
 import type { DetachedReviewUpdate } from "@renderer/services/conversations/detachedReview";
 import {
+  HistoryItems,
   isItemEvent,
   reconcileItem,
   settleContextCompactions,
@@ -44,6 +45,7 @@ export type QueuedDraft = FollowUpInput & {
   acknowledged?: true;
   abandoned?: boolean;
   recovered?: true;
+  persistenceUnconfirmed?: true;
   options?: TurnOptions;
 };
 export type QueueEdit = { action: "edit"; text: string } | { action: "up" | "down" };
@@ -102,7 +104,7 @@ type ChatTurn = {
 type History =
   | { status: "loading"; attempt: number }
   | { status: "failed"; attempt: number; message: string }
-  | { status: "ready"; threadId?: string };
+  | { status: "ready"; threadId?: string; childRoute?: ChildThreadRoute };
 export type ChatState = {
   modelDisplay?: ModelDisplay;
   workspacePath: string;
@@ -188,8 +190,10 @@ function hydrateTurn({
   liveReviewRequestId,
   answeredQuestions,
 }: RestoredTurn): ChatTurn {
-  let items: ChatItem[] = [];
-  let childThreadIds: string[] | undefined;
+  // Short turns are common in deep histories; avoid allocating per-family maps for them.
+  const indexed = events.length > 4 ? new HistoryItems() : undefined;
+  let items = indexed?.items ?? [];
+  let childThreadIds: Set<string> | undefined;
   let computerApprovalReceipts: ComputerApprovalClosed[] | undefined;
   const activityIndices: number[] = [];
   for (let eventIndex = 0; eventIndex <= events.length; eventIndex++) {
@@ -198,25 +202,29 @@ function hydrateTurn({
     const event = events[eventIndex];
     if (!event || event.threadId !== threadId || !("turnId" in event) || event.turnId !== turnId)
       continue;
-    if (event.type === "childThreadsCreated")
-      childThreadIds = mergeChildIds(childThreadIds, event.childThreadIds);
-    else if (event.type === "commandApprovalClosed" && event.computerApprovalReceipt)
+    if (event.type === "childThreadsCreated") {
+      childThreadIds ??= new Set();
+      for (const id of event.childThreadIds) childThreadIds.add(id);
+    } else if (event.type === "commandApprovalClosed" && event.computerApprovalReceipt)
       computerApprovalReceipts = mergeComputerApprovalReceipts(computerApprovalReceipts, [event]);
-    else if (isItemEvent(event)) items = reconcileItem(items, event);
+    else if (isItemEvent(event)) {
+      if (indexed) indexed.observe(event);
+      else items = reconcileItem(items, event);
+    }
   }
   // The first user message omits messageIndex, even when it owns every attachment.
-  const split = Boolean(
+  const breaks =
     promptBreaks?.length &&
     (promptEventOffsets?.length ||
       imageCount ||
       imageAttachments?.length ||
-      fileAttachments?.length),
-  );
-  const breaks = split ? (promptBreaks ?? []) : [];
-  const initialImages = split
+      fileAttachments?.length)
+      ? promptBreaks
+      : undefined;
+  const initialImages = breaks
     ? imageAttachments?.filter(({ messageIndex }) => !messageIndex)
     : imageAttachments;
-  const initialFiles = split
+  const initialFiles = breaks
     ? fileAttachments?.filter(({ messageIndex }) => !messageIndex)
     : fileAttachments;
   function labelsForMessage(start: number, end: number, first = false) {
@@ -227,8 +235,8 @@ function hydrateTurn({
       return [{ ...label, start: label.start - start }];
     });
   }
-  const initialLabels = split ? labelsForMessage(0, breaks[0] - 1, true) : resourceLabels;
-  const followUps = breaks.map((start, index) => {
+  const initialLabels = breaks ? labelsForMessage(0, breaks[0] - 1, true) : resourceLabels;
+  const followUps = breaks?.map((start, index) => {
     const next = breaks[index + 1];
     const end = next === undefined ? prompt.length : next - 1;
     const labels = labelsForMessage(start, end);
@@ -244,22 +252,22 @@ function hydrateTurn({
       fileAttachments: files,
     };
   });
-  const initialImageCount = split && imageAttachments?.length ? initialImages?.length : imageCount;
+  const initialImageCount = breaks && imageAttachments?.length ? initialImages?.length : imageCount;
   return {
     ...(historyBefore ? { historyBefore } : {}),
     requestId: liveReviewRequestId ?? JSON.stringify([threadId, turnId]),
     ...(liveReviewRequestId && status === "unknown" ? { liveReview: true } : {}),
     threadId,
     turnId,
-    prompt: split ? prompt.slice(0, breaks[0] - 1) : prompt,
+    prompt: breaks ? prompt.slice(0, breaks[0] - 1) : prompt,
     ...(editablePrompt === true ? { editablePrompt } : {}),
     ...(validStartTime(startedAtMs) ? { startedAtMs } : {}),
     ...(initialLabels?.length ? { resourceLabels: initialLabels } : {}),
     ...(initialImageCount ? { imageCount: initialImageCount } : {}),
     ...(initialImages?.length ? { imageAttachments: initialImages } : {}),
     ...(initialFiles?.length ? { fileAttachments: initialFiles } : {}),
-    ...(followUps.length ? { followUps } : {}),
-    ...(childThreadIds?.length ? { childThreadIds } : {}),
+    ...(followUps?.length ? { followUps } : {}),
+    ...(childThreadIds?.size ? { childThreadIds: [...childThreadIds] } : {}),
     ...(durationMs === undefined ? {} : { durationMs }),
     status,
     items: settleContextCompactions(items),
@@ -336,6 +344,7 @@ export type ChatAction =
   | {
       type: "historyLoaded";
       threadId?: string;
+      childRoute?: ChildThreadRoute;
       modelDisplay?: ModelDisplay;
       workspacePath: string;
       attempt: number;
@@ -517,7 +526,7 @@ function reduceChatState(state: ChatState, action: ChatAction): ChatState {
     return { ...state, history: { status: "loading", attempt: 1 } };
   }
   if (action.type === "routeHistory") {
-    const { threadId, turns, modelDisplay, revision } = action.value;
+    const { threadId, turns, modelDisplay, revision, childRoute } = action.value;
     if (
       history.status === "ready" &&
       history.threadId === threadId &&
@@ -532,6 +541,7 @@ function reduceChatState(state: ChatState, action: ChatAction): ChatState {
         workspacePath: state.workspacePath,
         attempt: 0,
         threadId,
+        childRoute,
         turns,
         modelDisplay,
       },
@@ -594,15 +604,18 @@ function reduceChatState(state: ChatState, action: ChatAction): ChatState {
         ]),
     );
     const turns = action.turns.map((turn) => {
-      const hydrated = {
-        ...hydrateTurn(turn),
-        ...(turn.threadId === threadId ? confirmedModels.get(turn.turnId) : undefined),
-      };
+      const hydrated = hydrateTurn(turn);
+      const model = turn.threadId === threadId ? confirmedModels.get(turn.turnId) : undefined;
+      if (model) Object.assign(hydrated, model);
       return reviewUpdate ? applyDetachedReviewUpdate(hydrated, reviewUpdate) : hydrated;
     });
     return {
       ...state,
-      history: { status: "ready", ...(threadId ? { threadId } : {}) },
+      history: {
+        status: "ready",
+        ...(threadId ? { threadId } : {}),
+        ...(threadId && action.childRoute && { childRoute: action.childRoute }),
+      },
       modelDisplay: action.modelDisplay,
       detachedReviewUpdate: undefined,
       mobileCursor: undefined,
@@ -963,13 +976,25 @@ function reduceChatState(state: ChatState, action: ChatAction): ChatState {
   }
   if (event?.type === "queuedMessageStarting" || event?.type === "queuedMessageAbandoned") {
     const entry = state.queue.find(({ id }) => id === requestId);
-    if (!entry || entry.abandoned || !sameTarget(entry.origin, event.origin)) return state;
-    if (event.type === "queuedMessageAbandoned")
+    if (!entry || !sameTarget(entry.origin, event.origin)) return state;
+    if (event.type === "queuedMessageAbandoned") {
+      if (entry.abandoned && (!event.persistenceUnconfirmed || entry.persistenceUnconfirmed))
+        return state;
       return {
         ...state,
-        queue: state.queue.map((row) => (row === entry ? { ...row, abandoned: true } : row)),
+        queue: state.queue.map((row) =>
+          row === entry
+            ? {
+                ...row,
+                abandoned: true,
+                ...(event.persistenceUnconfirmed && { persistenceUnconfirmed: true as const }),
+              }
+            : row,
+        ),
       };
+    }
     if (
+      entry.abandoned ||
       current?.status !== "completed" ||
       !matchesTurn(state, current, event.after) ||
       event.after.threadId !== entry.origin.threadId
@@ -1078,6 +1103,7 @@ function reduceChatState(state: ChatState, action: ChatAction): ChatState {
     else if (event.type !== "thread" && event.type !== "turn") delete next.connection;
     next.threadId = event.threadId;
     if (event.type === "turn") {
+      if (event.fileAttachments) next.fileAttachments = event.fileAttachments;
       if (event.modelDisplay) {
         if (!next.modelDisplay && state.turns.length > 1)
           next.previousModelDisplay = state.modelDisplay;

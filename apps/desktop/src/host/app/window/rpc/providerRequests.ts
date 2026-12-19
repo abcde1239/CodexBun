@@ -3,8 +3,8 @@ import { readAccountQuota } from "../../../codex/runtime/accountQuota.ts";
 import { createAccountLogin } from "../../../codex/runtime/accountLogin.ts";
 import { checkProviderSource } from "../../../codex/client/appServer.ts";
 import { readCcsFootprint } from "../../../codex/runtime/ccsFootprint.ts";
-import type { createProviderStore } from "../../../codex/runtime/providerStore.ts";
-import type { windowApprovals } from "../../../workspace/turns/windowApprovals.ts";
+import type { createProviderStore } from "@host/codex/runtime/providerStore.ts";
+import type { windowApprovals } from "@host/workspace/turns/windowApprovals.ts";
 import type { DesktopRequests, WindowWorkspace } from "./types.ts";
 
 type ProviderStore = ReturnType<typeof createProviderStore>;

@@ -36,7 +36,39 @@ const {
   pushToken: vi.fn(),
 }));
 vi.mock("react-native", () => ({ Platform: { OS: "android" } }));
-vi.mock("expo", () => ({ requireOptionalNativeModule: () => ({}) }));
+type LanEvent =
+  | { id: number; type: "response"; status: number; headers: [string, string][]; body: string }
+  | { id: number; type: "error" };
+const lan = vi.hoisted(() => {
+  let listener: ((event: LanEvent) => void) | undefined;
+  return {
+    startRequest:
+      vi.fn<
+        (
+          id: number,
+          url: string,
+          pin: string,
+          method: string,
+          headers: Record<string, string>,
+          body: string | null,
+        ) => boolean
+      >(),
+    cancelRequest: vi.fn(),
+    addListener: (_name: string, handler: (event: LanEvent) => void) => {
+      listener = handler;
+      return {
+        remove: () => {
+          listener = undefined;
+        },
+      };
+    },
+    emit: (event: LanEvent) => listener?.(event),
+  };
+});
+vi.mock("expo", () => ({
+  requireOptionalNativeModule: (name: string) => (name === "CodexBunLan" ? lan : {}),
+}));
+vi.mock("../../native/lanClient", () => vi.importActual("../../native/lanClient.native"));
 vi.mock("expo-constants", () => ({ default: expo }));
 vi.mock("expo-secure-store", () => ({
   getItemAsync: async (k: string) => disk.get(k) ?? null,
@@ -214,4 +246,84 @@ it("retries a failed relay cleanup when notifications are disabled again", async
   await disableNotifications(owner);
   await disableNotifications(owner);
   expect(revoke).toHaveBeenCalledTimes(3);
+});
+
+it("uses the saved LAN pin for notification feed, wake and push lifecycle without inheriting it by origin", async () => {
+  const owner = {
+    origin: "https://192.168.55.5:8443",
+    token: "A".repeat(43),
+    lanPin: "fe".repeat(32),
+  };
+  const instance = crypto.randomUUID();
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  expo.easConfig = { projectId: "project-fixture" };
+  pushToken.mockResolvedValueOnce({ data: "ExpoPushToken[" + "a".repeat(22) + "]" });
+  disk.set(bindingSlot, JSON.stringify(owner));
+  let latest = 0;
+  let fail = false;
+  lan.startRequest.mockImplementation((id, url, pin, method, headers, body) => {
+    const payload = url.endsWith("/push")
+      ? { status: body && JSON.parse(body).token === null ? "unregistered" : "registered" }
+      : { instance, latest, events: latest ? [{ sequence: latest, status: "completed" }] : [] };
+    queueMicrotask(() => {
+      lan.emit(
+        fail
+          ? { id, type: "error" }
+          : {
+              id,
+              type: "response",
+              status: 200,
+              headers: [["content-type", "application/json"]],
+              body: JSON.stringify(payload),
+            },
+      );
+    });
+    return true;
+  });
+  await expect(enableNotifications(owner)).resolves.toBe("registered");
+  expect(lan.startRequest.mock.calls).toHaveLength(3);
+
+  // A pin change is an owner change even with an identical address and token.
+  const replacement = { ...owner, lanPin: "00".repeat(32) };
+  disk.set(bindingSlot, JSON.stringify(replacement));
+  expect(await syncNotifications()).toBe(false);
+  expect(await notificationsEnabled(replacement)).toBe(false);
+  expect(lan.startRequest.mock.calls).toHaveLength(3);
+
+  disk.set(bindingSlot, JSON.stringify(owner));
+  latest = 1;
+  fail = true;
+  await expect(syncNotifications()).rejects.toThrow("LAN transport failed");
+  expect(schedule).not.toHaveBeenCalled();
+  fail = false;
+  await syncNotificationWake({ data: { dataString: '{"kind":"codexbun-notification-sync"}' } });
+  expect(schedule).toHaveBeenCalledOnce();
+  await disableNotifications(owner);
+
+  expect(
+    lan.startRequest.mock.calls.map(([, url, pin, method, headers, body]) => [
+      url.replace(owner.origin, ""),
+      pin,
+      method,
+      headers.authorization,
+      headers["x-codexbun-protocol"],
+      body && JSON.parse(body).token,
+    ]),
+  ).toEqual([
+    ["/v1/notifications", owner.lanPin, "GET", `Bearer ${owner.token}`, "1-2", null],
+    ["/v1/notifications/push", owner.lanPin, "GET", `Bearer ${owner.token}`, "1-2", null],
+    [
+      "/v1/notifications/push",
+      owner.lanPin,
+      "POST",
+      `Bearer ${owner.token}`,
+      "1-2",
+      "ExpoPushToken[" + "a".repeat(22) + "]",
+    ],
+    ["/v1/notifications", owner.lanPin, "GET", `Bearer ${owner.token}`, "1-2", null],
+    ["/v1/notifications", owner.lanPin, "GET", `Bearer ${owner.token}`, "1-2", null],
+    ["/v1/notifications/push", owner.lanPin, "POST", `Bearer ${owner.token}`, "1-2", null],
+  ]);
+  expect(fetcher).not.toHaveBeenCalled();
 });

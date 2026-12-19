@@ -23,6 +23,17 @@ function commandActivity(actions: unknown): CommandActivity | undefined {
     return type;
 }
 
+function itemTime(value: unknown) {
+  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return value;
+}
+
+// Host-side wire facts, not display data. Keep timing off exported timeline rows.
+const commandTiming = new WeakMap<object, { startedAtMs?: number; completedAtMs?: number }>();
+
+export function readCommandTiming(event: CommandExecutionEvent) {
+  return commandTiming.get(event);
+}
+
 export function readCommandEvent(
   method: string | undefined,
   params: NonNullable<Packet["params"]>,
@@ -57,10 +68,7 @@ export function readCommandEvent(
     method === "item/completed" && status === "completed" && exitCode === 0
       ? projectCommandFileLabels(item.commandActions, cwd, workspace)
       : [];
-  return {
-    ...(activity ? { activity } : {}),
-    ...(fileSourceLabels.length ? { fileSourceLabels } : {}),
-    type: method === "item/started" ? "commandStarted" : "commandCompleted",
+  const fact = {
     threadId,
     turnId,
     itemId: id,
@@ -69,5 +77,16 @@ export function readCommandEvent(
     status,
     aggregatedOutput: typeof aggregatedOutput === "string" ? aggregatedOutput : null,
     exitCode: typeof exitCode === "number" ? exitCode : null,
-  };
+  } as const;
+  const event = {
+    ...(activity ? { activity } : {}),
+    ...(fileSourceLabels.length ? { fileSourceLabels } : {}),
+    type: method === "item/started" ? "commandStarted" : "commandCompleted",
+    ...fact,
+  } satisfies CommandExecutionEvent;
+  const startedAtMs = itemTime(item.startedAtMs);
+  const completedAtMs = itemTime(item.completedAtMs);
+  if (startedAtMs !== undefined || completedAtMs !== undefined)
+    commandTiming.set(event, { startedAtMs, completedAtMs });
+  return event;
 }

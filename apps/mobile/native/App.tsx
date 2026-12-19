@@ -44,13 +44,16 @@ import {
 import { validAlias } from "@codexbun/mobile-protocol";
 import { notificationsMessages } from "./messages/notifications";
 import { pairingMessages } from "./messages/pairing";
+import { sameBinding, type RelayTarget } from "./relayBinding";
+import { LanUpgradeRequired, lanPinFor } from "./relayTransport";
 import { pairingLifetime, readPendingPairing, type PendingPairing } from "./pendingPairing";
 import { settingsMessages } from "./messages/settings";
 type Page =
   | { kind: "loading" | "home" | "scan" }
-  | { kind: "offer"; invite: string; origin: string }
+  | ({ kind: "offer"; invite: string } & RelayTarget)
   | PendingPairing
   | { kind: "bound"; binding: Binding };
+type HostConnection = "offline" | "httpOnly" | "recovering" | "live";
 class Denied extends Error {
   constructor(readonly instance?: string) {
     super("Pairing request refused");
@@ -69,7 +72,7 @@ function hostPermissions(value: unknown): DevicePermissions | undefined {
     return record as DevicePermissions;
 }
 async function api(
-  origin: string,
+  target: RelayTarget,
   path: string,
   method: string,
   token?: string,
@@ -79,7 +82,7 @@ async function api(
   const ctrl = new AbortController();
   const timeout = setTimeout(() => ctrl.abort(), 7000);
   try {
-    const res = await fetchWithCooldown(origin + path, {
+    const res = await fetchWithCooldown(target, path, {
       method,
       redirect: "error",
       signal: ctrl.signal,
@@ -122,7 +125,7 @@ function Companion() {
   const [page, setPage] = useState<Page>({ kind: "loading" });
   const [message, say] = useState("");
   const [host, setHost] = useState("");
-  const [connected, setConnected] = useState(false);
+  const [connection, setConnection] = useState<HostConnection>("offline");
   const [permissions, setPermissions] = useState<DevicePermissions>();
   const [busy, setBusy] = useState(false);
   const [active, setActive] = useState(AppState.currentState !== "background");
@@ -264,7 +267,7 @@ function Companion() {
         }
       });
     const sub = AppState.addEventListener("change", (s) => {
-      if (s !== "active") setConnected(false);
+      if (s !== "active") setConnection("offline");
       setActive(s === "active");
     });
     return () => {
@@ -295,19 +298,23 @@ function Companion() {
           if (Date.now() >= page.until) throw new Denied();
           const r = pickup
             ? { status: "bound" }
-            : await api(page.origin, "/v1/poll", "POST", page.ticket, undefined, page.recovery);
+            : await api(page, "/v1/poll", "POST", page.ticket, undefined, page.recovery);
           if (!alive || pending.current !== page) return;
           const binding =
             pickup ??
             (r.status === "bound" && isKey(r.token) && validAlias(r.host)
-              ? { origin: page.origin, token: r.token }
+              ? {
+                  origin: page.origin,
+                  token: r.token,
+                  ...(page.lanPin !== undefined && { lanPin: page.lanPin }),
+                }
               : undefined);
           if (binding) {
             // Older services consume the ticket; keep the token in memory for retries.
             // A recoverable ticket is checked again to catch revocation during a retry.
             if (!page.recovery) pickup = binding;
             // A tunnel can reconnect between the pickup and the first authorized request.
-            const verified = await api(binding.origin, "/v1/host", "GET", binding.token).catch(
+            const verified = await api(binding, "/v1/host", "GET", binding.token).catch(
               (error: unknown) => {
                 if (error instanceof Denied) throw new Error("Pairing pickup not yet reachable");
                 throw error;
@@ -328,7 +335,7 @@ function Companion() {
             }
             setHost(verified.host);
             setPermissions(hostPermissions(verified.permissions));
-            setConnected(true);
+            setConnection(verified.hostStream === true ? "recovering" : "httpOnly");
             say(pairingMessages.bindingConfirmed);
             showSettings(null);
             setPage({ kind: "bound", binding });
@@ -338,7 +345,7 @@ function Companion() {
           reconnectDelay = 1000;
           say(pairingMessages.verifyDesktopCode);
         } else {
-          const r = await api(page.binding.origin, "/v1/host", "GET", page.binding.token);
+          const r = await api(page.binding, "/v1/host", "GET", page.binding.token);
           if (!alive) return;
           if (!validAlias(r.host)) throw new Error();
           rejectedInstance = undefined;
@@ -346,39 +353,53 @@ function Companion() {
           setPermissions((previous) =>
             JSON.stringify(previous) === JSON.stringify(next) ? previous : next,
           );
-          if (r.hostStream === true && !stopWatching) {
-            stopWatching = watchHost(
-              page.binding,
-              (host) => {
-                if (!alive) return;
-                reconnectDelay = 1000;
-                setHost(host);
-                setConnected(true);
-                say("");
-              },
-              () => {
-                if (!alive) return;
-                stopWatching = undefined;
-                setConnected(false);
-                say(pairingMessages.reconnecting);
-                if (!checking) schedule(jitter(reconnectDelay));
-                reconnectDelay = Math.min(reconnectDelay * 2, 15000);
-              },
-            );
-          }
           setHost(r.host);
-          setConnected(true);
           say("");
-          if (r.hostStream !== true) reconnectDelay = 1000;
+          if (r.hostStream !== true) {
+            stopWatching?.();
+            stopWatching = undefined;
+            setConnection("httpOnly");
+            reconnectDelay = 1000;
+          } else {
+            // HTTPS keeps project actions usable; only valid presence establishes realtime.
+            setConnection((current) => (current === "live" ? current : "recovering"));
+            if (!stopWatching) {
+              try {
+                stopWatching = watchHost(
+                  page.binding,
+                  (host) => {
+                    if (!alive) return;
+                    reconnectDelay = 1000;
+                    setHost(host);
+                    setConnection("live");
+                  },
+                  () => {
+                    if (!alive) return;
+                    stopWatching = undefined;
+                    setConnection("recovering");
+                    if (!checking) schedule(jitter(reconnectDelay));
+                    reconnectDelay = Math.min(reconnectDelay * 2, 15000);
+                  },
+                );
+              } catch {
+                // A native socket constructor error must not discard HTTP reachability.
+              }
+            }
+          }
           delay = 10000;
         }
       } catch (e) {
         if (!alive) return;
         if (page.kind === "bound") {
-          setConnected(false);
+          setConnection("offline");
           stopWatching?.();
           stopWatching = undefined;
           if (!(e instanceof Denied)) rejectedInstance = undefined;
+        }
+        if (e instanceof LanUpgradeRequired) {
+          say(pairingMessages.lanUpgradeRequired);
+          showSettings("device");
+          return;
         }
         if (e instanceof Denied) {
           if (page.kind === "pending") {
@@ -405,10 +426,18 @@ function Companion() {
               schedule(1000);
               return;
             }
-            const stored = readBinding(await Store.getItemAsync(slot).catch(() => null));
-            if (!alive) return;
-            if (stored?.origin === page.binding.origin && stored.token === page.binding.token)
-              await Store.deleteItemAsync(slot).catch(() => {});
+            try {
+              const stored = readBinding(await Store.getItemAsync(slot));
+              if (!alive) return;
+              if (sameBinding(stored, page.binding)) await Store.deleteItemAsync(slot);
+            } catch {
+              // Do not return home claiming the binding is gone while the same
+              // credential could still be restored from SecureStore on restart.
+              say(pairingMessages.checkingBindingStatus);
+              schedule(jitter(reconnectDelay));
+              reconnectDelay = Math.min(reconnectDelay * 2, 15000);
+              return;
+            }
             await Promise.all([forgetPermission(page.binding), forgetSnapshot(page.binding)]);
             await disableNotifications(page.binding).catch(() => {});
           }
@@ -477,13 +506,15 @@ function Companion() {
       await fn();
     } catch (e) {
       say(
-        e instanceof ProtocolMismatch
-          ? e.message
-          : e instanceof Denied
-            ? pairingMessages.invalidInvitation
-            : e instanceof RetryLater
-              ? pairingMessages.retryAfter(Math.max(1, Math.ceil((e.until - Date.now()) / 1000)))
-              : pairingMessages.actionFailed,
+        e instanceof LanUpgradeRequired
+          ? pairingMessages.lanUpgradeRequired
+          : e instanceof ProtocolMismatch
+            ? e.message
+            : e instanceof Denied
+              ? pairingMessages.invalidInvitation
+              : e instanceof RetryLater
+                ? pairingMessages.retryAfter(Math.max(1, Math.ceil((e.until - Date.now()) / 1000)))
+                : pairingMessages.actionFailed,
       );
     } finally {
       lock.current = false;
@@ -521,8 +552,12 @@ function Companion() {
       setPage({ kind: "scan" });
     });
   const card = [styles.card, { backgroundColor: c.nav, borderColor: c.line }];
-  const deviceStatus =
-    active && connected ? pairingMessages.connected : pairingMessages.waitingForDesktop;
+  const httpReachable = active && connection !== "offline";
+  const deviceStatus = !httpReachable
+    ? pairingMessages.waitingForDesktop
+    : connection === "recovering"
+      ? pairingMessages.realtimeRecovering
+      : pairingMessages.connected;
   const pairingHint = pairingMessages.pairingHint;
   const activePushStatus = backgroundEnabled ? pushStatus : undefined;
   return (
@@ -532,8 +567,8 @@ function Companion() {
         <View style={{ flex: 1, display: settings ? "none" : "flex" }}>
           {page.kind === "bound" ? (
             <Projects
-              key={page.binding.token}
-              connected={active && connected}
+              key={JSON.stringify([page.binding.origin, page.binding.token, page.binding.lanPin])}
+              connected={httpReachable}
               devicePermissions={permissions}
               binding={page.binding}
               follow={follow}
@@ -644,7 +679,7 @@ function Companion() {
                         accessibilityLiveRegion="polite"
                         style={[
                           styles.deviceStatus,
-                          { backgroundColor: c.fill, color: active && connected ? c.ink : c.soft },
+                          { backgroundColor: c.fill, color: httpReachable ? c.ink : c.soft },
                         ]}
                       >
                         {deviceStatus}
@@ -698,6 +733,16 @@ function Companion() {
                               say(pairingMessages.invalidPairingCode);
                               return;
                             }
+                            try {
+                              lanPinFor(q);
+                            } catch (error) {
+                              say(
+                                error instanceof LanUpgradeRequired
+                                  ? pairingMessages.lanUpgradeRequired
+                                  : pairingMessages.invalidPairingCode,
+                              );
+                              return;
+                            }
                             scanned.current = true;
                             say("");
                             setPage({ kind: "offer", ...q });
@@ -723,13 +768,7 @@ function Companion() {
                         () =>
                           void action(async () => {
                             const until = Date.now() + pairingLifetime;
-                            const r = await api(
-                              page.origin,
-                              "/v1/claim",
-                              "POST",
-                              undefined,
-                              page.invite,
-                            );
+                            const r = await api(page, "/v1/claim", "POST", undefined, page.invite);
                             if (
                               !isKey(r.ticket) ||
                               typeof r.short !== "string" ||
@@ -739,6 +778,7 @@ function Companion() {
                             const next: PendingPairing = {
                               kind: "pending",
                               origin: page.origin,
+                              ...(page.lanPin !== undefined && { lanPin: page.lanPin }),
                               ticket: r.ticket,
                               recovery: isKey(r.recovery) ? r.recovery : undefined,
                               short: r.short,
@@ -797,14 +837,20 @@ function Companion() {
                               style: "destructive",
                               onPress: () =>
                                 void action(async () => {
-                                  await Store.deleteItemAsync(slot);
+                                  if (
+                                    sameBinding(
+                                      readBinding(await Store.getItemAsync(slot)),
+                                      page.binding,
+                                    )
+                                  )
+                                    await Store.deleteItemAsync(slot);
                                   await disableNotifications(page.binding).catch(() => {});
                                   await Promise.all([
                                     forgetPermission(page.binding),
                                     forgetSnapshot(page.binding),
                                   ]);
                                   setHost("");
-                                  setConnected(false);
+                                  setConnection("offline");
                                   setPermissions(undefined);
                                   say(pairingMessages.bindingCleared);
                                   setPage({ kind: "home" });

@@ -1,7 +1,7 @@
 import { historyOutputs } from "./historyOutputs.ts";
 import { createHash } from "node:crypto";
 import type { DesktopCatalogChanged } from "@shared/desktopRpc.ts";
-import type { planProgressStore } from "../../../codex/turns/planProgressStore.ts";
+import type { planProgressStore } from "@host/codex/turns/planProgressStore.ts";
 import type { DesktopRequests, WindowWorkspace } from "./types.ts";
 
 type NavigationOwner = Pick<

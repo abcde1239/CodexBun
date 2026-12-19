@@ -1,10 +1,16 @@
 import {
   mobileMessageAttachmentMaxCount,
   type Line,
+  type MobileAttachmentPreparation,
   type MobileMessageAttachment,
   type TimelineLine,
 } from "@codexbun/mobile-protocol/chats";
 import type { RestoredTurn } from "@shared/conversation/conversation.ts";
+import type { AttachmentPreparation } from "@shared/composer/attachmentInput.ts";
+import {
+  readExecutionDisplayDuration,
+  type ReadLoadedExecution,
+} from "../../orchestration/execution/executionRecord.ts";
 import {
   composerAttachmentHistoryPath,
   composerAttachmentHistoryText,
@@ -21,18 +27,48 @@ import {
   type TimelineAttachment,
 } from "./attachmentPreviews.ts";
 
+function mobilePreparation(
+  preparation: AttachmentPreparation | undefined,
+): MobileAttachmentPreparation | undefined {
+  if (!preparation) return;
+  if (preparation.kind !== "excerpt") return { kind: preparation.kind };
+  const range = preparation.range;
+  return {
+    kind: "excerpt",
+    range:
+      range.kind === "xlsx"
+        ? { kind: range.kind, sheet: range.sheet }
+        : { kind: range.kind, page: range.page },
+  };
+}
+
+type ReadCompletedDuration = (turn: RestoredTurn) => number | undefined;
+
+export function loadedTimelineDuration(
+  workspacePath: string,
+  read: ReadLoadedExecution,
+): ReadCompletedDuration {
+  return (turn) => {
+    if (turn.liveReviewRequestId || !turn.turnId) return;
+    const target = { workspacePath, threadId: turn.threadId, turnId: turn.turnId };
+    return readExecutionDisplayDuration(read(target), target, "completed");
+  };
+}
+
 function turnLines(
   turn: RestoredTurn,
   editKey: ((turn: RestoredTurn) => string | undefined) | undefined,
   browse: ((input: ComposerResourceInput) => string) | undefined,
   attachment: TimelineAttachment,
+  readDuration?: ReadCompletedDuration,
 ) {
   const transcript = new MobileTranscript(turn.threadId, turn.turnId, attachment);
   for (const event of turn.events) transcript.observe(event);
   const lines = transcript.lines(
     "history",
     false,
-    turn.status === "completed" ? turn.durationMs : undefined,
+    turn.status === "completed" ? (turn.durationMs ?? readDuration?.(turn)) : undefined,
+    turn.status === "interrupted",
   );
   if (turn.answeredQuestions?.length) {
     const ids = new Set(lines.map(({ id }) => id));
@@ -54,7 +90,11 @@ function turnLines(
     const attachments = [
       ...(turn.imageAttachments ?? [])
         .filter((entry) => (entry.messageIndex ?? 0) === i)
-        .map(({ name, url }) => ({ name, content: url ? { imageUrl: url } : undefined })),
+        .map(({ name, url }) => ({
+          name,
+          content: url ? { imageUrl: url } : undefined,
+          preparation: undefined,
+        })),
       ...(turn.fileAttachments ?? [])
         .filter((entry) => (entry.messageIndex ?? 0) === i)
         .map((entry) => {
@@ -62,12 +102,18 @@ function turnLines(
           const documentPath = composerAttachmentHistoryPath.get(entry);
           return {
             name: entry.name,
+            preparation: mobilePreparation(entry.preparation),
             content: text !== undefined ? { text } : documentPath ? { documentPath } : undefined,
           };
         }),
     ]
       .slice(0, mobileMessageAttachmentMaxCount)
-      .map(({ name, content }) => attachment(name, content));
+      .map(({ name, content, preparation }) => {
+        const entry = attachment(name, content);
+        // Preserve object identity for the page's preview lookup.
+        if (preparation) entry.preparation = preparation;
+        return entry;
+      });
     if (!prompt && !attachments.length) continue;
     const labels = turn.resourceLabels?.filter((label) =>
       label.start === undefined
@@ -154,6 +200,7 @@ export function timelinePage(
   sign?: (turn: RestoredTurn, offset: number) => string,
   browse?: (input: ComposerResourceInput) => string,
   attachment = attachmentMetadata,
+  readDuration?: ReadCompletedDuration,
 ) {
   let index = turns.length - 1;
   let end: number | undefined;
@@ -174,7 +221,7 @@ export function timelinePage(
   };
   for (; index >= 0; index--) {
     const turn = turns[index];
-    const items = turnLines(turn, editKey, browse, describe);
+    const items = turnLines(turn, editKey, browse, describe, readDuration);
     const limit = end ?? items.length;
     if (limit > items.length) throw Error("历史已变化，请刷新。");
     const start = Math.max(0, limit - (24 - lines.length));
@@ -186,7 +233,9 @@ export function timelinePage(
           ...row,
           attachments: row.attachments.map((entry) => {
             const content = previews.get(entry);
-            return content ? attachment(entry.name, content) : entry;
+            if (!content) return entry;
+            const described = attachment(entry.name, content);
+            return entry.preparation ? { ...described, preparation: entry.preparation } : described;
           }),
         };
       }),
@@ -201,7 +250,20 @@ export function timelinePage(
 export function recentText(turns: RestoredTurn[]): Line[] {
   const lines: Line[] = [];
   for (const t of turns.slice(-12)) {
-    if (t.prompt) lines.push({ role: "user", text: t.prompt.slice(0, 4000) });
+    // Legacy history still returns a plain text window. Only add prepared file
+    // metadata, without issuing tickets or inspecting content on this path.
+    const attachments = t.fileAttachments
+      ?.slice(0, mobileMessageAttachmentMaxCount)
+      .flatMap(({ name, preparation }) => {
+        const evidence = mobilePreparation(preparation);
+        return evidence ? [{ ...attachmentMetadata(name), preparation: evidence }] : [];
+      });
+    if (t.prompt || attachments?.length)
+      lines.push({
+        role: "user",
+        text: t.prompt.slice(0, 4000),
+        ...(attachments?.length && { attachments }),
+      });
     for (const e of t.events)
       if (e.type === "message" && e.text && e.threadId === t.threadId && e.turnId === t.turnId)
         lines.push({ role: "assistant", text: e.text.slice(0, 4000) });

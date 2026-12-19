@@ -21,14 +21,18 @@ it("connects to the bound host over WSS and leaves reconnection to the foregroun
     const connected = vi.fn(),
       disconnected = vi.fn();
     const stop = watchHost(
-      { origin: "https://host.test", token: "example" },
+      { origin: "https://[fd00::5]:8443", token: "example" },
       connected,
       disconnected,
     );
     const socket = sockets[0];
-    expect(socket.url).toBe("wss://host.test/v1/host/live");
+    expect(socket.url).toBe("wss://[fd00::5]:8443/v1/host/live");
     expect(socket.options).toEqual({
-      headers: { Authorization: "Bearer example", "X-CodexBun-Protocol": "1-2" },
+      headers: {
+        Authorization: "Bearer example",
+        Origin: "https://[fd00::5]:8443",
+        "X-CodexBun-Protocol": "1-2",
+      },
     });
     socket.onmessage({ data: JSON.stringify({ host: "电脑" }) });
     expect(connected).toHaveBeenCalledWith("电脑");

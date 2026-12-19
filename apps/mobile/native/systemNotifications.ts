@@ -12,6 +12,7 @@ import {
 } from "@codexbun/mobile-protocol/notifications";
 import { request, RequestError } from "./chatCache";
 import { notificationsMessages } from "./messages/notifications";
+import { sameBinding } from "./relayBinding";
 
 export const bindingSlot = "codexbun.binding.v1";
 const preference = "codexbun.backgroundResponses.v1";
@@ -27,7 +28,6 @@ export const supported =
   !!requireOptionalNativeModule("ExpoBackgroundTask") &&
   !!requireOptionalNativeModule("ExpoTaskManager");
 type Saved = { owner: Binding; instance: string; latest: number; push?: NotificationPushStatus };
-const same = (a: Binding | null, b: Binding) => a?.origin === b.origin && a.token === b.token;
 const current = async () => readBinding(await Store.getItemAsync(bindingSlot));
 let queue = Promise.resolve();
 function serialize<T>(work: () => Promise<T>) {
@@ -42,7 +42,8 @@ async function saved(owner: Binding) {
   const raw = await Store.getItemAsync(preference);
   if (!raw) return;
   const state: Saved = JSON.parse(raw);
-  if (state.owner && same(state.owner, owner) && Number.isSafeInteger(state.latest)) return state;
+  if (state.owner && sameBinding(state.owner, owner) && Number.isSafeInteger(state.latest))
+    return state;
 }
 export async function notificationsEnabled(owner: Binding) {
   if (!supported) return false;
@@ -100,7 +101,7 @@ async function stop(owner: Binding, revoked = false) {
 }
 
 async function retryPushRevoke(owner: Binding) {
-  if (!same(readBinding(await Store.getItemAsync(pendingRevoke)), owner)) return;
+  if (!sameBinding(readBinding(await Store.getItemAsync(pendingRevoke)), owner)) return;
   try {
     const reply = await request<{ status?: unknown } | null>(owner, notificationPushPath, {
       token: null,
@@ -145,7 +146,7 @@ async function registerPush(
         timeout = setTimeout(() => reject(Error("Push registration timed out")), 8000);
       }),
     ]).finally(() => clearTimeout(timeout));
-    if (!same(await current(), owner)) return "unregistered";
+    if (!sameBinding(await current(), owner)) return "unregistered";
     const { status } = await request<{ status: NotificationPushStatus }>(
       owner,
       notificationPushPath,
@@ -166,7 +167,7 @@ export function refreshNotificationPush(
 ) {
   return serialize(async () => {
     const state = await saved(owner);
-    if (!state || !(await canNotify()) || !same(await current(), owner)) return;
+    if (!state || !(await canNotify()) || !sameBinding(await current(), owner)) return;
     state.push = await registerPush(owner, devicePushToken);
     await Store.setItemAsync(preference, JSON.stringify(state));
     return state.push;
@@ -195,7 +196,7 @@ export function enableNotifications(owner: Binding) {
     if (!(await notifications.requestPermissionsAsync()).granted || !(await canNotify()))
       throw Error(notificationsMessages.androidPermissionRequired);
     const snapshot = await feed(owner);
-    if (!same(await current(), owner)) throw Error(notificationsMessages.bindingChanged);
+    if (!sameBinding(await current(), owner)) throw Error(notificationsMessages.bindingChanged);
     if (availability === "available")
       await background.registerTaskAsync(responseTask, { minimumInterval: 15 });
     try {
@@ -233,14 +234,14 @@ export function syncNotifications() {
       } catch (error) {
         if (!(error instanceof RequestError && error.status === 403 && error.fromPairingService))
           throw error;
-        if (!same(await current(), owner)) return false;
+        if (!sameBinding(await current(), owner)) return false;
         await stop(owner, true);
         return false;
       }
       // A valid binding can still have project sharing paused.
       return true;
     }
-    if (!same(await current(), owner)) return false;
+    if (!sameBinding(await current(), owner)) return false;
     const restarted = snapshot.instance !== state.instance;
     if (restarted) {
       state.instance = snapshot.instance;
@@ -250,7 +251,7 @@ export function syncNotifications() {
     if (fresh.length) {
       const n = await import("expo-notifications");
       for (const event of fresh) {
-        if (!same(await current(), owner)) return false;
+        if (!sameBinding(await current(), owner)) return false;
         await n.scheduleNotificationAsync({
           identifier: responseTask + "-" + snapshot.instance + "-" + event.sequence,
           content: {

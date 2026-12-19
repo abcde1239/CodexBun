@@ -1,4 +1,11 @@
 import {
+  checkMatchesCommand,
+  isMobileProjectCheck,
+  isMobileCheckRowId,
+  mobileCheckChangeLimit,
+  type MobileProjectCheck,
+} from "./checks.ts";
+import {
   computerApprovalWireVersion,
   isComputerApprovalReceipt,
   type ComputerApprovalWireVersion,
@@ -66,6 +73,7 @@ export type Line = {
 };
 export type CommandCard = {
   id: string;
+  check?: MobileProjectCheck;
   final?: boolean;
   command: string;
   output: string;
@@ -85,6 +93,7 @@ export type ActivityLine = {
   id?: string;
   role: "activity";
   kind: "file" | "tool" | "collab";
+  checkChanges?: string[];
   toolType?: "imageView";
   imagePreview?: MobileFileLink;
   text: string;
@@ -152,7 +161,10 @@ export type MobileModel = {
   defaultEffort?: string | null;
 };
 export type ResourceKind = "skills" | "apps" | "plugins";
+// Presentation provenance describes catalog discovery, not selection, installation or authorization.
+export type ResourcePresentationSource = "discovered";
 export type ResourcePresentation = {
+  source?: ResourcePresentationSource;
   icon?: string;
   displayName?: string;
   shortDescription?: string;
@@ -205,9 +217,17 @@ export type ChatCatalog = {
 };
 
 export type MobileChatAttachment = { name: string; mimeType: string; base64: string };
+// Host preparation evidence, not proof of model access or permission to preview.
+export type MobileAttachmentPreparation =
+  | { kind: "body" | "reference" | "unavailable" }
+  | {
+      kind: "excerpt";
+      range: { kind: "pdf" | "docx" | "pptx"; page: number } | { kind: "xlsx"; sheet: number };
+    };
 export type MobileMessageAttachment = Pick<MobileChatAttachment, "name" | "mimeType"> & {
   bytes?: number;
   preview?: MobileFileLink;
+  preparation?: MobileAttachmentPreparation;
 };
 
 export const mobileChatAttachmentMaxCount = 4;
@@ -246,13 +266,32 @@ function isMobileAttachmentMetadata(value: unknown): value is MobileMessageAttac
   );
 }
 
+function isMobileAttachmentPreparation(value: unknown): value is MobileAttachmentPreparation {
+  if (!value || typeof value !== "object" || !("kind" in value)) return false;
+  if (value.kind === "body" || value.kind === "reference" || value.kind === "unavailable")
+    return Object.keys(value).length === 1;
+  if (value.kind !== "excerpt" || !("range" in value) || Object.keys(value).length !== 2)
+    return false;
+  const range = value.range;
+  if (!range || typeof range !== "object" || !("kind" in range) || Object.keys(range).length !== 2)
+    return false;
+  const index =
+    range.kind === "xlsx" && "sheet" in range
+      ? range.sheet
+      : (range.kind === "pdf" || range.kind === "docx" || range.kind === "pptx") && "page" in range
+        ? range.page
+        : undefined;
+  return typeof index === "number" && Number.isSafeInteger(index) && index > 0;
+}
+
 export function isMobileMessageAttachment(value: unknown): value is MobileMessageAttachment {
   return (
     isMobileAttachmentMetadata(value) &&
     (value.bytes === undefined ||
       (Number.isSafeInteger(value.bytes) &&
         (value.bytes > 0 || (value.bytes === 0 && !value.mimeType.startsWith("image/"))))) &&
-    (value.preview === undefined || isMobileFileLink(value.preview))
+    (value.preview === undefined || isMobileFileLink(value.preview)) &&
+    (value.preparation === undefined || isMobileAttachmentPreparation(value.preparation))
   );
 }
 
@@ -422,6 +461,8 @@ function isCommand(c: Partial<CommandCard> | null): boolean {
     c &&
     typeof c.id === "string" &&
     c.id.length <= 64 &&
+    (c.check === undefined ||
+      (isMobileProjectCheck(c.check, c.id) && checkMatchesCommand(c.check, c))) &&
     (c.final === undefined || typeof c.final === "boolean") &&
     typeof c.command === "string" &&
     c.command.length <= 500 &&
@@ -465,6 +506,14 @@ function isLiveLine(line: TimelineLine): boolean {
   return (
     line.role === "activity" &&
     (line.kind === "file" || line.kind === "tool" || line.kind === "collab") &&
+    (line.checkChanges === undefined ||
+      (line.kind === "file" &&
+        line.status === "completed" &&
+        isMobileCheckRowId(line.id) &&
+        Array.isArray(line.checkChanges) &&
+        line.checkChanges.length > 0 &&
+        line.checkChanges.length <= mobileCheckChangeLimit &&
+        line.checkChanges.every(isMobileCheckRowId))) &&
     (line.toolType === undefined || (line.kind === "tool" && line.toolType === "imageView")) &&
     (line.imagePreview === undefined ||
       (line.toolType === "imageView" && isMobileFileLink(line.imagePreview))) &&

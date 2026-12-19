@@ -6,6 +6,7 @@ import {
   unavailableDesktopTool,
   type DesktopToolResult,
 } from "@host/codex/turns/desktopToolProtocol.ts";
+import { createDesktopToolRegistration } from "@host/codex/turns/desktopToolRegistration.ts";
 import {
   beginComputerApprovalTiming,
   createComputerTimings,
@@ -39,6 +40,98 @@ test("validates unique flat functions and rejects unsupported or excessive specs
   ).toThrow("exceeds limits");
   const hidden = JSON.parse(JSON.stringify({ ...spec, deferLoading: true })) as typeof spec;
   expect(() => prepareDesktopToolSpecs([hidden])).toThrow("Invalid desktop tool spec");
+});
+
+test("rejects wrong owners and keeps duplicate validation on the registration snapshot", () => {
+  const call = vi.fn<DesktopTools["call"]>();
+  const register = (owners: { managementTools?: DesktopTools; computerTool?: DesktopTools }) =>
+    createDesktopToolRegistration({ localChat: false, ephemeral: false, ...owners });
+  for (const name of ["clarify", "computer_use", "browser_exec"]) {
+    expect(() => register({ managementTools: { specs: [{ ...spec, name }], call } })).toThrow(
+      "Invalid desktop tool owner",
+    );
+  }
+  for (const specs of [[], [spec]]) {
+    expect(() => register({ computerTool: { specs, call } })).toThrow("Invalid desktop tool owner");
+  }
+  const computerSpec = { ...spec, name: "computer_use" };
+  const registration = register({ computerTool: { specs: [computerSpec, computerSpec], call } });
+  expect(() => registration.snapshot(false, false)).toThrow("Invalid desktop tool spec");
+  expect(call).not.toHaveBeenCalled();
+});
+
+test("does not register ephemeral computer or clarify tools but still validates owners", () => {
+  const call = vi.fn<DesktopTools["call"]>();
+  const options = { localChat: true, ephemeral: true };
+  expect(() =>
+    createDesktopToolRegistration({ ...options, managementTools: { specs: [spec], call } }),
+  ).toThrow("Invalid desktop tool owner");
+  expect(() =>
+    createDesktopToolRegistration({ ...options, computerTool: { specs: [spec], call } }),
+  ).toThrow("Invalid desktop tool owner");
+  const registration = createDesktopToolRegistration({
+    ...options,
+    computerTool: { specs: [{ ...spec, name: "computer_use" }], call },
+  });
+  expect(registration.call).toBeUndefined();
+  expect(registration.snapshot(true, false)).toMatchObject({
+    desktopToolSpecs: [],
+    computerToolNames: new Set(),
+    registerClarify: false,
+  });
+  const review = createDesktopToolRegistration({ localChat: false, ephemeral: false });
+  expect(review.snapshot(true, true)).toMatchObject({
+    desktopToolSpecs: [],
+    registerClarify: false,
+  });
+});
+
+test("validates and serializes the same owner specs while routing to the live handler", async () => {
+  const signal = new AbortController().signal;
+  const managementCall = vi.fn<DesktopTools["call"]>(async () => "management");
+  const computerCall = vi.fn<DesktopTools["call"]>(async () => "computer");
+  const computerSpec = { ...spec, name: "browser_exec" };
+  const readManagementSpecs = vi.fn().mockReturnValueOnce([spec]).mockReturnValue([computerSpec]);
+  const readComputerSpecs = vi.fn().mockReturnValueOnce([computerSpec]).mockReturnValue([spec]);
+  const managementTools: DesktopTools = {
+    get specs() {
+      return readManagementSpecs();
+    },
+    call: managementCall,
+  };
+  const computerTool: DesktopTools = {
+    get specs() {
+      return readComputerSpecs();
+    },
+    call: computerCall,
+  };
+  const registration = createDesktopToolRegistration({
+    localChat: false,
+    ephemeral: false,
+    managementTools,
+    computerTool,
+  });
+  const snapshot = registration.snapshot(true, false);
+  expect(readManagementSpecs).toHaveBeenCalledTimes(1);
+  expect(readComputerSpecs).toHaveBeenCalledTimes(1);
+  expect(snapshot.desktopToolSpecs.map(({ name }) => name)).toEqual([
+    spec.name,
+    computerSpec.name,
+    "clarify",
+  ]);
+  expect(snapshot.desktopToolNames).toEqual(new Set([spec.name, computerSpec.name]));
+  expect(snapshot.managementToolNames).toEqual(new Set([spec.name]));
+  expect(snapshot.computerToolNames).toEqual(new Set([computerSpec.name]));
+  const currentCall = vi.fn<DesktopTools["call"]>(async () => "current management");
+  managementTools.call = currentCall;
+  const request = { threadId: route.threadId, turnId: route.turnId, callId: "call", arguments: {} };
+  await expect(registration.call?.({ ...request, name: spec.name }, signal)).resolves.toBe(
+    "current management",
+  );
+  await expect(registration.call?.({ ...request, name: computerSpec.name }, signal)).resolves.toBe(
+    "computer",
+  );
+  expect(managementCall).not.toHaveBeenCalled();
 });
 
 test("exposes only curated failure details and never returns oversized or invalid results", async () => {

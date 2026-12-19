@@ -1,5 +1,5 @@
 import type { DesktopRPC } from "@shared/desktopRpc.ts";
-import type { createConcurrentWindowWorkspace } from "../../../workspace/lanes/concurrentWindowWorkspace.ts";
+import type { createConcurrentWindowWorkspace } from "@host/workspace/lanes/concurrentWindowWorkspace.ts";
 
 type Requests = DesktopRPC["bun"]["requests"];
 export type DesktopRequests = {

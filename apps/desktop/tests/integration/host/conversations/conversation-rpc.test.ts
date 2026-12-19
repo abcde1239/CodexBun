@@ -138,6 +138,58 @@ test("acknowledges before the handshake, stays busy through the turn, and publis
   expect(session.sendMessage).toHaveBeenCalledTimes(1);
 });
 
+test("forwards prepared main and steer attachment receipts through the owned workspace", async () => {
+  const { workspace, publish } = setup();
+  const turn = deferred<void>();
+  const session = makeSession();
+  session.sendMessage.mockReturnValue(turn.promise);
+  open.mockResolvedValueOnce(session);
+  const first = { name: "main.txt", mimeType: "text/plain", base64: "bWFpbg==" };
+  const second = { name: "follow-up.txt", mimeType: "text/plain", base64: "c3RlZXI=" };
+  const mainLabels = [{ name: first.name, index: 0, preparation: { kind: "body" } }] as const;
+  const steerLabels = [{ name: second.name, index: 1, preparation: { kind: "body" } }] as const;
+  const receipt = { turnId, fileAttachments: [...steerLabels] };
+  const mobileReceipt = {
+    turnId,
+    fileAttachments: steerLabels.map((file) => ({ ...file, index: 2 })),
+  };
+  session.steerTurn.mockResolvedValueOnce(receipt).mockResolvedValueOnce(mobileReceipt);
+  try {
+    await workspace.selectWorkspace();
+    workspace.submitMessage({ ...firstRequest, attachments: [first] });
+    await vi.waitFor(() => expect(session.sendMessage).toHaveBeenCalledOnce());
+    const emit = open.mock.lastCall![0].onEvent;
+    const route = { workspacePath: firstPath, requestId: firstRequest.requestId };
+    const event: ConversationEvent = {
+      type: "turn",
+      threadId,
+      turnId,
+      fileAttachments: [...mainLabels],
+    };
+    emit(event);
+    expect(publish).toHaveBeenLastCalledWith({ ...route, event });
+
+    const target = { ...route, threadId, turnId, text: "follow-up", attachments: [second] };
+    await expect(workspace.steerTurn(target)).resolves.toEqual(receipt);
+    expect(publish).toHaveBeenLastCalledWith({ ...route, event });
+    await expect(workspace.steerTurn(target, "control-1")).resolves.toEqual(mobileReceipt);
+    expect(publish).toHaveBeenLastCalledWith({
+      ...route,
+      event: {
+        type: "mobileSteer",
+        threadId,
+        turnId,
+        id: "control-1",
+        text: target.text,
+        fileAttachments: mobileReceipt.fileAttachments,
+      },
+    });
+  } finally {
+    turn.resolve();
+    await workspace.close();
+  }
+});
+
 test("reports startup and turn failures on their own requests and accepts a successful retry", async () => {
   const { workspace, publish } = setup();
   const session = makeSession();
@@ -422,11 +474,14 @@ test("restored file-only messages retain the journal until the engine dispatch c
     ).toThrow("编辑重发不支持附件或计划模式");
     expect(resumed.revertForEdit).not.toHaveBeenCalled();
     const dispatch = Promise.withResolvers<void>();
+    const readCatalog = vi.spyOn(store, "projectThreads");
     resumed.sendMessage.mockImplementation(
       async (text, images, _options, _resources, commit, files) => {
         expect({ text, images, files }).toEqual({ text: "", images: [], files: attachments });
         expect(journal.list(project, savedThread)).toHaveLength(1);
+        readCatalog.mockClear();
         await commit!();
+        expect(readCatalog).toHaveBeenCalledExactlyOnceWith(project);
         expect(journal.list(project, savedThread)).toHaveLength(0);
         dispatch.resolve();
       },
@@ -448,6 +503,102 @@ test("restored file-only messages retain the journal until the engine dispatch c
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test.each(["switch", "archive", "permission"] as const)(
+  "a saved attachment request cannot dispatch after a %s change during preparation",
+  async (change) => {
+    const root = mkdtempSync(join(tmpdir(), "codexbun-attachment-guard-"));
+    const project = join(root, "project");
+    const store = createThreadStore(join(root, "bindings"));
+    const journal = createQueueJournal(join(root, "queue-journal"));
+    const savedThread = "12345678-1234-7123-8123-123456789abc";
+    const alternate = "12345678-1234-7123-8123-123456789abd";
+    const attachments = [{ name: "note.txt", mimeType: "text/plain", base64: "bm90ZQ==" }];
+    const parked = {
+      id: "paused",
+      origin: { workspacePath: project, threadId: savedThread, turnId, requestId: "earlier" },
+      images: [],
+      attachments,
+      text: "",
+    };
+    mkdirSync(project);
+    store.select(project);
+    store.bind(project, alternate);
+    store.activate(project, null);
+    store.bind(project, savedThread);
+    journal.put(parked);
+    const history = vi.spyOn(projectThreads, "readProjectThreadHistory").mockResolvedValue([]);
+    const publish = vi.fn<(event: DesktopEvent) => void>();
+    const resumed = { ...makeSession(), threadId: savedThread };
+    const preparing = deferred<void>();
+    const prepared = deferred<void>();
+    const startTurn = vi.fn();
+    let fullAccess = true;
+    open.mockResolvedValue(resumed);
+    resumed.sendMessage.mockImplementation(async (_text, _images, _options, _resources, commit) => {
+      preparing.resolve();
+      await prepared.promise;
+      await commit!();
+      startTurn();
+    });
+    const desktop = createWindowWorkspace(
+      async () => [],
+      { onEvent: vi.fn(), fullAccessAvailable: () => fullAccess },
+      publish,
+      store,
+      join(root, "local-chats"),
+    );
+    try {
+      await desktop.getConversationHistory({ workspacePath: project });
+      desktop.submitMessage({
+        workspacePath: project,
+        expectedThreadId: savedThread,
+        requestId: "stale-attachment",
+        text: "",
+        attachments,
+        recoveredQueueId: parked.id,
+        ...(change === "permission" && { permissionMode: "full-access" as const }),
+      });
+      await vi.waitFor(() => expect(resumed.sendMessage).toHaveBeenCalledOnce());
+      await preparing.promise;
+      if (change === "archive")
+        store.editProjectThread(project, savedThread, { kind: "archive" }, undefined, true);
+      else if (change === "switch") store.activate(project, alternate);
+      const projectCatalog = store.projectThreads.bind(store);
+      const readCatalog = vi.spyOn(store, "projectThreads");
+      if (change === "permission") {
+        readCatalog.mockImplementationOnce((path) => {
+          const catalog = projectCatalog(path);
+          fullAccess = false;
+          return catalog;
+        });
+      }
+      prepared.resolve();
+      await vi.waitFor(() =>
+        expect(publish).toHaveBeenCalledWith(
+          expect.objectContaining({
+            requestId: "stale-attachment",
+            event: expect.objectContaining({
+              type: "error",
+              submissionRejected: true,
+              ...(change === "permission" && {
+                message: "CodexBun 已关闭完全访问，请选择其他权限模式。",
+              }),
+            }),
+          }),
+        ),
+      );
+      expect(readCatalog).toHaveBeenCalledExactlyOnceWith(project);
+      expect(startTurn).not.toHaveBeenCalled();
+      expect(journal.list(project, savedThread)).toEqual([parked]);
+    } finally {
+      prepared.resolve();
+      await desktop.close();
+      history.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
 
 test("invalid attachments are rejected before opening or reserving; image-only RPC sends a validated snapshot", async () => {
   const { workspace, publish } = setup();

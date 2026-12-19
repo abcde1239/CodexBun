@@ -1,7 +1,7 @@
 import type { WorkspaceRuntime } from "../lanes/runtime.ts";
 import { computerInstruction } from "../../tools/computer/windowRequest.ts";
 import { LostTurnReceipt, recoveryNotice } from "../../codex/turns/turnReconciliation.ts";
-import type { RecoveryStatus } from "@shared/conversation/conversation.ts";
+import type { RecoveryStatus, SubmitMessage } from "@shared/conversation/conversation.ts";
 import {
   ComputerSelectionUnavailable,
   ConfirmedTurnFailure,
@@ -34,7 +34,18 @@ import { projectHasOperation } from "../projects/projectTools.ts";
 import { rejectArchivedRoute } from "../threads/threadCatalog.ts";
 import { UnconfirmedEditRevert } from "../../codex/turns/editResend.ts";
 import type { Conversation, Submission } from "./mainChatSubmission.ts";
+import {
+  emitExecutionObservation,
+  observeExecutionQueue,
+} from "../../orchestration/execution/observation.ts";
+import {
+  observeExecutionTerminal,
+  readDesktopQueueOrigin,
+} from "../../orchestration/execution/executionRecord.ts";
+import type { TurnTerminalEvidence } from "../../codex/client/conversation.ts";
 import { editingProjects, liveWorkspaceScopes } from "../lanes/workspaceScopes.ts";
+type SubmittedScope = Pick<SubmitMessage, "expectedThreadId" | "permissionMode">;
+
 type TurnInput = Pick<
   Submission,
   | "requestId"
@@ -51,8 +62,10 @@ type TurnInput = Pick<
   attachments?: ComposerFileAttachment[];
   options?: TurnOptions;
   mode?: SendPolicy;
+  submittedScope?: SubmittedScope;
   recoveredQueueId?: string;
   selectedComputerInstruction?: string;
+  onExecutionTrace?: (traceKey: number) => void;
 };
 
 export function createMainChatExecution({
@@ -60,6 +73,7 @@ export function createMainChatExecution({
   requireLiveScratch,
   store,
   ownedThreadId,
+  readOwnedRoute,
   queue,
   recoveryProject,
   computerWindowAvailable,
@@ -69,6 +83,7 @@ export function createMainChatExecution({
   options,
   threadCatalog,
   historyOwner,
+  executionHistory,
   engineCwd,
   retired,
   conversationRoutes,
@@ -81,6 +96,11 @@ export function createMainChatExecution({
   assertReviewEnabled,
 }: WorkspaceRuntime) {
   const continuationClaims = new WeakMap<Workspace, Map<string, Set<string>>>();
+  // Discovery may be reused by its exact live writer, never by a replacement connection.
+  const verifiedOrdinaryRoutes = new WeakMap<
+    Conversation,
+    { workspace: Workspace; owner: AbortController }
+  >();
 
   // Validate and reserve synchronously, including while opening the engine for the first turn.
   function start({
@@ -90,6 +110,7 @@ export function createMainChatExecution({
     attachments = [],
     options: turnOptions,
     mode = "read-only",
+    submittedScope,
     continueFromTurnId,
     recoveredQueueId,
     agentsConcurrencyLimit,
@@ -99,6 +120,7 @@ export function createMainChatExecution({
     commit,
     resourceOffsets,
     selectedComputerInstruction,
+    onExecutionTrace,
   }: TurnInput) {
     if (state.windowClosed || state.closing || state.changing || state.loading)
       throw new Error("Workspace is busy or closing");
@@ -216,18 +238,61 @@ export function createMainChatExecution({
         attachments,
       );
       submission.dispatch = { row };
+      submission.links = { queueId: row.id };
     }
     if (editFrom) editingProjects.add(workspace.path);
     state.active = submission;
+    emitExecutionObservation(
+      options.readExecutionObserver,
+      submission,
+      "submitted",
+      undefined,
+      undefined,
+      onExecutionTrace,
+    );
     const row = submission.dispatch?.row;
     return row
       ? run(submission, row.text, row.images, row.options, mode, row.attachments)
-      : run(submission, text, images, turnOptions, mode, attachments);
+      : run(submission, text, images, turnOptions, mode, attachments, submittedScope);
+  }
+
+  function recordOwnedTerminal(submission: Submission, evidence: TurnTerminalEvidence) {
+    if (
+      !ownsSubmission(submission) ||
+      submission.conversation !== state.session ||
+      evidence.threadId !== submission.conversation?.threadId ||
+      evidence.turnId !== submission.turnId ||
+      !observeExecutionTerminal(submission, evidence)
+    )
+      return;
+    const latest = state.latestTurn;
+    if (
+      latest?.workspace === submission.workspace &&
+      latest.threadId === evidence.threadId &&
+      latest.turnId === evidence.turnId
+    )
+      latest.interrupted = submission.terminal === "interrupted";
   }
 
   function finishSubmission(submission: Submission, succeeded: boolean) {
     submission.computerTurn?.close();
+    // Seal the live engine receipt before deciding whether to transfer the reservation.
+    const takeSupplement = submission.takeSupplementalTerminal;
+    const evidence = takeSupplement?.();
+    if (takeSupplement) delete submission.takeSupplementalTerminal;
     if (state.active !== submission) return;
+    if (evidence) recordOwnedTerminal(submission, evidence);
+    if (ownsSubmission(submission)) {
+      executionHistory.remember(submission);
+      if (submission.terminal !== undefined)
+        emitExecutionObservation(
+          options.readExecutionObserver,
+          submission,
+          "terminal",
+          submission.durationMs,
+          submission.terminal,
+        );
+    }
     // Cancelling a preview never delays the FIFO reservation transfer.
     previews.cancel();
     const entry = queue.peek();
@@ -261,15 +326,18 @@ export function createMainChatExecution({
         };
         const next: Submission = {
           origin: submission.origin,
+          executionOrigin: readDesktopQueueOrigin(submission),
           workspace,
           requestId: entry.id,
           dispatch: { row: entry, after },
+          links: { queueId: entry.id },
           ...(queue.computerFor(entry) && {
             computerInstruction: computerInstruction(entry.text),
           }),
         };
         // Transfer the reservation without a gap for navigation or a competing send.
         state.active = next;
+        emitExecutionObservation(options.readExecutionObserver, next, "submitted");
         void run(
           next,
           entry.text,
@@ -290,11 +358,15 @@ export function createMainChatExecution({
     }
   }
 
-  function publishPaused(row: DurableQueueRow) {
+  function publishPaused(row: DurableQueueRow, persistenceUnconfirmed = false) {
     publish?.({
       workspacePath: row.origin.workspacePath,
       requestId: row.id,
-      event: { type: "queuedMessageAbandoned", origin: row.origin },
+      event: {
+        type: "queuedMessageAbandoned",
+        origin: row.origin,
+        ...(persistenceUnconfirmed && { persistenceUnconfirmed: true as const }),
+      },
     });
   }
 
@@ -305,8 +377,9 @@ export function createMainChatExecution({
     turnOptions?: TurnOptions,
     mode: SendPolicy = "read-only",
     attachments: ComposerFileAttachment[] = [],
+    submittedScope?: SubmittedScope,
   ) {
-    if (options.onFirstText) submission.firstTextStart = performance.now();
+    submission.firstTextStart = performance.now();
     const { workspace, dispatch, continueFromTurnId, editFrom } = submission;
     let succeeded = false;
     let startAttempted = false;
@@ -321,34 +394,112 @@ export function createMainChatExecution({
       assertFullAccessAvailable(mode, options.fullAccessAvailable);
       verifyComputerSelection();
       const existing = state.session;
-      const id = ownedThreadId(workspace);
+      const existingOwner = state.controller;
+      const existingRoute = existing && conversationRoutes.get(existing);
+      let childScope = existingRoute?.childScope;
+      const initialRoute = readOwnedRoute(workspace);
+      const id = initialRoute.threadId;
+      const assertSelectedThread = (selected: string | null) => {
+        if (
+          selected !== (existing?.threadId ?? submission.resume?.id ?? null) ||
+          (submission.resume && submission.resume.id !== selected)
+        ) {
+          state.hydrated = false;
+          throw new Error("A saved thread is available; reload workspace history before sending");
+        }
+      };
+      assertSelectedThread(id);
       if (
-        id !== (existing?.threadId ?? submission.resume?.id ?? null) ||
-        (submission.resume && submission.resume.id !== id)
-      ) {
-        state.hydrated = false;
-        throw new Error("A saved thread is available; reload workspace history before sending");
+        !ownsSubmission(submission) ||
+        state.session !== existing ||
+        state.controller !== existingOwner
+      )
+        throw new Error("Workspace conversation is no longer active");
+      const providerChanged = existing?.providerSelectionChanged?.() === true;
+      // Recipient grants never cross a physical connection. Preserve a chat's
+      // verified connection for ordinary and selected turns with the same policy.
+      const reuseComputerConnection =
+        existingRoute &&
+        (computerSelected || existingRoute.computerUsed) &&
+        mode === existingRoute.mode &&
+        submission.agentsConcurrencyLimit === existingRoute.agentsConcurrencyLimit &&
+        existingRoute.engineOverridesKey ===
+          JSON.stringify(engineOverrideArgs(options.readEngineOverrides?.()));
+      const renew =
+        existing &&
+        (editFrom ||
+          (!reuseComputerConnection &&
+            (computerSelected || existingRoute?.computerUsed || mode !== "read-only")) ||
+          retired.has(existing) ||
+          existing.isDisconnected?.() ||
+          providerChanged);
+      const verifiedRoute = existing && verifiedOrdinaryRoutes.get(existing);
+      const reuseVerifiedOrdinary =
+        !renew &&
+        state.opening &&
+        existingOwner &&
+        !existingOwner.signal.aborted &&
+        verifiedRoute?.owner === existingOwner &&
+        verifiedRoute.workspace === workspace;
+      // An existing session can call out above; never reuse its pre-callback snapshot.
+      const routeForArchive = existing ? readOwnedRoute(workspace) : initialRoute;
+      if (existing) {
+        if (
+          !ownsSubmission(submission) ||
+          state.session !== existing ||
+          state.controller !== existingOwner
+        )
+          throw new Error("Workspace conversation is no longer active");
+        assertSelectedThread(routeForArchive.threadId);
       }
-      if (store && workspace.kind !== "projectless") {
-        const catalog = store.projectThreads(workspace.path);
+      const { catalog } = routeForArchive;
+      let verifiedOrdinary = false;
+      if (catalog) {
         rejectArchivedRoute(catalog, id);
-        if ((!existing || editFrom) && id && !catalog.threads.some((row) => row.id === id)) {
-          await threadCatalog
-            .verifyDiscoveredThread(workspace.path, id, historyOwner.signal)
-            .catch((cause) => {
-              if (editFrom || !isCodexThreadId(id)) throw cause;
-              return verifySpawnedProjectThread(
-                workspace.path,
-                options.binary,
-                historyOwner.signal,
-                id,
-                catalog.threads.map((row) => row.id),
-              );
-            });
-          if (!ownsSubmission(submission) || ownedThreadId(workspace) !== id)
+        if (
+          !childScope &&
+          !reuseVerifiedOrdinary &&
+          id &&
+          (!existing || editFrom || isCodexThreadId(id)) &&
+          !catalog.threads.some((row) => row.id === id)
+        ) {
+          try {
+            await threadCatalog.verifyDiscoveredThread(workspace.path, id, historyOwner.signal);
+            verifiedOrdinary = true;
+          } catch (cause) {
+            if (editFrom || !isCodexThreadId(id)) throw cause;
+            if (!ownsSubmission(submission))
+              throw new Error("Workspace conversation is no longer active");
+            const fresh = readOwnedRoute(workspace);
+            if (fresh.threadId !== id || !fresh.catalog)
+              throw new Error("Workspace conversation is no longer active");
+            rejectArchivedRoute(fresh.catalog, id);
+            childScope = await verifySpawnedProjectThread(
+              workspace.path,
+              options.binary,
+              historyOwner.signal,
+              id,
+              fresh.catalog.threads.map((row) => row.id),
+            );
+          }
+          if (
+            !ownsSubmission(submission) ||
+            ownedThreadId(workspace) !== id ||
+            state.session !== existing ||
+            state.controller !== existingOwner
+          )
             throw new Error("Workspace conversation is no longer active");
         }
       }
+      // Resolved policy preserves legacy main-chat defaults; it is not explicit child consent.
+      if (
+        childScope &&
+        (submittedScope?.expectedThreadId !== childScope.threadId ||
+          submittedScope.permissionMode !== "read-only" ||
+          mode !== "read-only" ||
+          editFrom)
+      )
+        throw new Error("已核验的子代理会话仅允许明确选择后的只读续聊。");
       if (continueFromTurnId !== undefined) {
         const source = state.latestTurn;
         const sendingOwner = state.controller;
@@ -383,25 +534,6 @@ export function createMainChatExecution({
         )
           throw new Error(unsafeContinuation);
       }
-      const providerChanged = existing?.providerSelectionChanged?.() === true;
-      const existingRoute = existing && conversationRoutes.get(existing);
-      // Recipient grants never cross a physical connection. Preserve a chat's
-      // verified connection for ordinary and selected turns with the same policy.
-      const reuseComputerConnection =
-        existingRoute &&
-        (computerSelected || existingRoute.computerUsed) &&
-        mode === existingRoute.mode &&
-        submission.agentsConcurrencyLimit === existingRoute.agentsConcurrencyLimit &&
-        existingRoute.engineOverridesKey ===
-          JSON.stringify(engineOverrideArgs(options.readEngineOverrides?.()));
-      const renew =
-        existing &&
-        (editFrom ||
-          (!reuseComputerConnection &&
-            (computerSelected || existingRoute?.computerUsed || mode !== "read-only")) ||
-          retired.has(existing) ||
-          existing.isDisconnected?.() ||
-          providerChanged);
       if (renew) {
         if (
           workspace.kind === "projectless" &&
@@ -443,7 +575,7 @@ export function createMainChatExecution({
         }));
       };
       let resourceInputs: Awaited<ReturnType<typeof verifyResources>>;
-      const openingConnection = renew || !existing;
+      const openingConnection = renew || !existing || !state.opening;
       const verifyProviderSelection = (candidate: Conversation) => {
         if (candidate.providerSelectionChanged?.())
           throw new ConversationProviderMismatch("供应商设置刚刚更新，请重新发送。");
@@ -451,7 +583,7 @@ export function createMainChatExecution({
       };
       const conversation = await connect(
         workspace,
-        openingConnection ? (id ?? undefined) : undefined,
+        openingConnection || childScope ? (id ?? undefined) : undefined,
         mode,
         submission.agentsConcurrencyLimit,
         {
@@ -462,6 +594,7 @@ export function createMainChatExecution({
                 ? text
                 : text.trim() || "图片会话",
           useProviderDefault: providerChanged,
+          childScope,
           beforeBind: openingConnection
             ? async (candidate) => {
                 resourceInputs = await verifyResources(candidate);
@@ -472,31 +605,41 @@ export function createMainChatExecution({
       );
       if (resourceHandles?.length && !openingConnection)
         resourceInputs = await verifyResources(conversation);
-      const verifyOwner = () => {
-        assertFullAccessAvailable(mode, options.fullAccessAvailable);
-        verifyComputerSelection();
+      const verifyOwnedRoute = (checkArchive = true) => {
         if (
           !ownsSubmission(submission) ||
           state.session !== conversation ||
-          state.controller?.signal.aborted ||
-          ownedThreadId(workspace) !== conversation.threadId
+          state.controller?.signal.aborted
         )
           throw new Error("Workspace conversation is no longer active");
+        const { threadId, catalog } = readOwnedRoute(workspace);
+        if (threadId !== conversation.threadId)
+          throw new Error("Workspace conversation is no longer active");
+        if (checkArchive && catalog) rejectArchivedRoute(catalog, threadId);
+      };
+      const verifyOwner = (checkArchive = true) => {
+        assertFullAccessAvailable(mode, options.fullAccessAvailable);
+        verifyComputerSelection();
+        verifyOwnedRoute(checkArchive);
       };
       submission.conversation = conversation;
-      verifyOwner();
+      const checksProvider =
+        !openingConnection &&
+        Boolean(conversation.providerSelectionChanged || conversation.assertProviderModel);
+      verifyOwner(!checksProvider);
       const route = conversationRoutes.get(conversation);
       if (route && computerSelected) route.computerUsed = true;
-      if (!openingConnection) verifyProviderSelection(conversation);
-      if (store && workspace.kind !== "projectless")
-        rejectArchivedRoute(store.projectThreads(workspace.path), conversation.threadId);
+      if (checksProvider) {
+        verifyProviderSelection(conversation);
+        verifyOwner();
+      }
+      if (verifiedOrdinary && state.controller)
+        verifiedOrdinaryRoutes.set(conversation, { workspace, owner: state.controller });
       const commit =
         submission.commit &&
         (async () => {
           await submission.commit!();
           verifyOwner();
-          if (store && workspace.kind !== "projectless")
-            rejectArchivedRoute(store.projectThreads(workspace.path), conversation.threadId);
         });
       if (editFrom) {
         await conversation.revertForEdit(
@@ -509,10 +652,11 @@ export function createMainChatExecution({
               queue.listRecovered(workspace, conversation.threadId).length
             )
               throw new Error("会话存在排队消息，无法编辑重发。");
-            rejectArchivedRoute(store.projectThreads(workspace.path), conversation.threadId);
           },
           () => {
             editReverted = true;
+            submission.links = { ...submission.links, editedFromTurnId: editFrom.turnId };
+            executionHistory.invalidate(workspace.path, conversation.threadId);
             state.dirty = true;
             state.latestTurn = undefined;
             for (const read of liveWorkspaceScopes)
@@ -539,9 +683,9 @@ export function createMainChatExecution({
         publishTurnEvent(submission, { type: "thread", threadId: conversation.threadId });
         verifyOwner();
       }
+      // The caller verifies ownership in this synchronous segment before claiming.
       const claimQueuedDispatch = () => {
         if (!dispatch || !queuedDispatch) return;
-        verifyOwner();
         const { row, after } = dispatch;
         queuedDispatch.claim();
         if (after) {
@@ -553,8 +697,12 @@ export function createMainChatExecution({
           verifyOwner();
         }
         queuedDispatch.finishClaim(after !== undefined);
+        observeExecutionQueue(options.readExecutionObserver, "dispatched", row, submission);
       };
-      if (!computerSelected && !attachments.length) claimQueuedDispatch();
+      if (dispatch && !computerSelected && !attachments.length) {
+        verifyOwner();
+        claimQueuedDispatch();
+      }
       // Provider and tool activity for richer inputs need not be fully visible
       // in the raw response stream. Only ordinary read-only text can be a source.
       if (
@@ -578,6 +726,7 @@ export function createMainChatExecution({
         let turns = threads.get(conversation.threadId);
         if (!turns) threads.set(conversation.threadId, (turns = new Set()));
         turns.add(continueFromTurnId);
+        submission.links = { ...submission.links, continuesTurnId: continueFromTurnId };
       }
       if (turnOptions?.review) assertReviewEnabled(workspace.path);
       if (computerSelected) {
@@ -590,8 +739,6 @@ export function createMainChatExecution({
           attachments,
           () => {
             verifyOwner();
-            if (store && workspace.kind !== "projectless")
-              rejectArchivedRoute(store.projectThreads(workspace.path), conversation.threadId);
             // No awaits between this claim and turn/start. Preparation can revoke selection.
             claimQueuedDispatch();
             state.dirty = true;
@@ -607,9 +754,13 @@ export function createMainChatExecution({
           async () => {
             await commit?.();
             verifyOwner();
-            if (store && workspace.kind !== "projectless")
-              rejectArchivedRoute(store.projectThreads(workspace.path), conversation.threadId);
+            // Reading the catalog can outlast a grant change. Keep the independent
+            // last permission check before consuming a prepared attachment row.
             assertFullAccessAvailable(mode, options.fullAccessAvailable);
+            if (dispatch && mode === "full-access" && options.fullAccessAvailable) {
+              // Do not carry ownership across the permission callback.
+              verifyOwnedRoute();
+            }
             // The files have been prepared. Consume the durable row only as the
             // engine becomes able to start the turn.
             claimQueuedDispatch();
@@ -631,6 +782,17 @@ export function createMainChatExecution({
       }
       succeeded = true;
     } catch (error) {
+      if (
+        error instanceof ConfirmedTurnFailure &&
+        submission.turnId !== undefined &&
+        submission.conversation
+      )
+        recordOwnedTerminal(submission, {
+          type: "failed",
+          threadId: submission.conversation.threadId,
+          turnId: submission.turnId,
+          durationMs: error.durationMs,
+        });
       let recoveryStatus: RecoveryStatus | undefined;
       if (error instanceof LostTurnReceipt) {
         recoveryStatus = error.observed ?? "unknown";
@@ -653,9 +815,9 @@ export function createMainChatExecution({
           ownsSubmission(submission)
         ) {
           try {
-            const catalog = store.projectThreads(workspace.path);
-            rejectArchivedRoute(catalog, tid);
-            if (ownedThreadId(workspace) === tid) {
+            const { threadId, catalog } = readOwnedRoute(workspace);
+            if (threadId === tid && catalog) {
+              rejectArchivedRoute(catalog, tid);
               recoveryStatus = await readProjectTurnOutcome(
                 workspace.path,
                 options.binary,
@@ -671,6 +833,30 @@ export function createMainChatExecution({
           }
         }
       }
+      if (recoveryStatus !== undefined && ownsSubmission(submission)) {
+        if (
+          submission.turnId !== undefined &&
+          (recoveryStatus === "completed" ||
+            recoveryStatus === "interrupted" ||
+            recoveryStatus === "failed")
+        )
+          submission.recoveredTerminal = recoveryStatus;
+        emitExecutionObservation(
+          options.readExecutionObserver,
+          submission,
+          "reconciled",
+          undefined,
+          submission.recoveredTerminal ?? "unknown",
+        );
+      } else if (submission.terminal === undefined && ownsSubmission(submission)) {
+        emitExecutionObservation(
+          options.readExecutionObserver,
+          submission,
+          "terminal",
+          undefined,
+          startAttempted ? "unknown" : "rejected",
+        );
+      }
       if (
         (continueFromTurnId !== undefined || recoveryStatus !== undefined) &&
         startAttempted &&
@@ -684,9 +870,15 @@ export function createMainChatExecution({
       let failure = error;
       if (dispatch && queuedDispatch && !startAttempted) {
         const announcePause = Boolean(dispatch.after && ownsSubmission(submission));
-        if (!queuedDispatch.rollback(announcePause))
+        const rollback = queuedDispatch.rollback(announcePause);
+        if (rollback === "failed") {
           failure = new Error("消息未发送，也未能恢复到暂停队列。");
-        else if (announcePause) publishPaused(dispatch.row);
+        } else if (rollback === "backup") {
+          failure = new Error("消息未发送，未能确认写回日志；暂停副本仅保留在当前窗口。");
+          if (ownsSubmission(submission)) publishPaused(dispatch.row, true);
+        } else if (announcePause) {
+          publishPaused(dispatch.row);
+        }
       }
       const outcomeNotice =
         recoveryStatus === undefined ? undefined : recoveryNotice[recoveryStatus];

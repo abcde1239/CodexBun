@@ -1,3 +1,4 @@
+import type { CheckRef, ProjectCheckEvidence } from "@codexbun/presentation/checks";
 import type { QuestionAnswer, QuestionAnswers } from "@codexbun/mobile-protocol/chats";
 import type { AgentsConcurrencyLimit } from "../settings/agentsConcurrency.ts";
 import type { ComposerFileAttachment, FileAttachmentDisplay } from "../composer/attachmentInput.ts";
@@ -60,6 +61,7 @@ export type CommandExecutionEvent = TimelineItemRef &
         deferredOutput?: HistoryOutput;
         exitCode: number | null;
         activity?: CommandActivity;
+        check?: ProjectCheckEvidence;
         // Display-only project-relative labels; not file handles or citations.
         fileSourceLabels?: readonly string[];
       }
@@ -108,6 +110,7 @@ export type FileChangeEvent = TimelineItemRef & {
   stage: "started" | "updated" | "completed";
   status: FileChangeStatus;
   changes: FileChange[];
+  checksChanged?: readonly CheckRef[];
 };
 
 export type FileApprovalRef = TimelineItemRef & { approvalKey: string };
@@ -209,6 +212,7 @@ export type ConversationEvent =
       threadId: string;
       turnId: string;
       startedAtMs?: number;
+      fileAttachments?: FileAttachmentDisplay[];
       modelDisplay?: import("../composer/composerModel.ts").ModelDisplay;
     }
   | { type: "completed" | "interrupted"; threadId: string; turnId: string; durationMs?: number }
@@ -300,7 +304,7 @@ export type DesktopConversationEvent = Pick<SubmitMessage, "workspacePath" | "re
         submissionRejected?: true;
       }
     | { type: "queuedMessageStarting"; origin: InterruptTurn; after: InterruptTurn }
-    | { type: "queuedMessageAbandoned"; origin: InterruptTurn };
+    | { type: "queuedMessageAbandoned"; origin: InterruptTurn; persistenceUnconfirmed?: true };
 };
 
 // A history snapshot is display-only; it carries no actionable server requests.

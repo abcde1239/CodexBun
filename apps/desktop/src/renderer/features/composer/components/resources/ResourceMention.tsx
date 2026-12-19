@@ -7,9 +7,11 @@ import { listComposerResources } from "@renderer/services/composer/composerResou
 import { resourceKindLabel } from "./resourceDraftTypes";
 import "./resource-mention.css";
 import {
-  resourceDisplayName,
+  findResourcePresentation,
   resourceIconPaths,
   documentPlugin,
+  resourceReferenceAppearance,
+  serializableResourcePresentation,
 } from "@codexbun/presentation/resources";
 
 export function ResourceIcon({
@@ -19,7 +21,7 @@ export function ResourceIcon({
   fallback,
 }: Pick<ResourceLabel, "kind" | "presentation"> & { name?: string; fallback?: ReactNode }) {
   const [failed, setFailed] = useState<string>();
-  const src = presentation?.icon;
+  const src = serializableResourcePresentation(presentation)?.icon;
   if (src && src !== failed)
     return (
       <img
@@ -64,29 +66,24 @@ export function ResourceMention({
     key: string;
     value?: ResourcePresentation;
   }>();
-  const key = JSON.stringify([workspacePath, kind, name, revision]);
+  const key = JSON.stringify([workspacePath, kind, name, browseHandle, revision]);
   useEffect(() => {
     if (!workspacePath || (presentation && kind === "apps")) return;
     let active = true;
     void listComposerResources(workspacePath, kind)
       .then((list) => {
-        const matches = list.references?.filter((ref) => ref.kind === kind && ref.name === name);
-        const item = matches?.length === 1 ? matches[0] : undefined;
-        if (active && item)
-          setSaved({
-            key,
-            value: item.presentation,
-          });
+        const value = findResourcePresentation({ kind, name, browseHandle }, list);
+        if (active) setSaved({ key, value });
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [workspacePath, kind, name, presentation, key]);
+  }, [workspacePath, kind, name, presentation, browseHandle, key]);
   const appearance = presentation ?? (saved?.key === key ? saved.value : undefined);
   const label = resourceKindLabel(kind);
   const handle = kind !== "apps" && browseHandle;
-  const text = resourceDisplayName(name, appearance?.displayName);
+  const { label: text } = resourceReferenceAppearance({ kind, name, presentation: appearance });
   if (handle && workspacePath)
     return (
       <button
@@ -101,13 +98,9 @@ export function ResourceMention({
       </button>
     );
   return (
-    <bdi
-      className="resource-mention"
-      data-kind={kind}
-      title={`${label}：${resourceDisplayName(name, appearance?.displayName)}`}
-    >
+    <bdi className="resource-mention" data-kind={kind} title={`${label}：${text}`}>
       <ResourceIcon name={name} kind={kind} presentation={appearance} />
-      {resourceDisplayName(name, appearance?.displayName)}
+      {text}
     </bdi>
   );
 }

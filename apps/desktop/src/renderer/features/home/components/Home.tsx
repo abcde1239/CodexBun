@@ -347,6 +347,7 @@ export function Home({
           onReviewVisible,
           reviewSummaryButton,
           turnReviewSidebar,
+          onReadChildRoute,
         ) => (
           <>
             {routes.entries.map((route) => {
@@ -455,6 +456,7 @@ export function Home({
                   onReviewVisible={foreground ? onReviewVisible : undefined}
                   turnReviewSidebar={foreground ? turnReviewSidebar : undefined}
                   threadSummary={foreground ? threadSummary : undefined}
+                  onReadChildRoute={foreground ? onReadChildRoute : undefined}
                   onOpenProjectFile={foreground ? onOpenProjectFile : undefined}
                   onOpenReviewThread={
                     foreground ? (id) => void onActivate(id, { reportError: true }) : undefined

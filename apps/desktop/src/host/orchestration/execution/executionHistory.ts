@@ -1,0 +1,178 @@
+import type { RestoredTurn } from "@shared/conversation/conversation.ts";
+import { readHistoryChildCompletion } from "../../codex/threads/history.ts";
+import {
+  observeExecutionTerminal,
+  projectExecutionTurn,
+  readExecutionDisplayDuration,
+  readExecutionRecord,
+  type ExecutionRecordSource,
+  type MutableExecutionTerminalFacts,
+  type TurnExecutionView,
+} from "./executionRecord.ts";
+import {
+  mergeExecutionReferences,
+  observeExecutionReference,
+  type ExecutionReferences,
+} from "./executionReferences.ts";
+
+/** History can prove a turn, not its logical submission identity or origin. */
+export function readHistoryExecution(workspacePath: string, turn: RestoredTurn): TurnExecutionView {
+  let refs: ExecutionReferences | undefined;
+  let completions:
+    | Map<string, NonNullable<ReturnType<typeof readHistoryChildCompletion>>>
+    | undefined;
+  for (const event of turn.events) {
+    if (event.threadId !== turn.threadId || !("turnId" in event) || event.turnId !== turn.turnId)
+      continue;
+    refs = observeExecutionReference(refs, event);
+    if (event.type !== "childThreadsCreated") continue;
+    // Only the original V2 spawn carries this passive receipt. Never replay it.
+    const completion = readHistoryChildCompletion(event);
+    if (
+      completion &&
+      completion.threadId === turn.threadId &&
+      completion.turnId === turn.turnId &&
+      event.childThreadIds.includes(completion.childThreadId) &&
+      refs?.host?.has(`child:${completion.childThreadId}`) &&
+      !completions?.has(completion.childThreadId)
+    )
+      (completions ??= new Map()).set(completion.childThreadId, completion);
+  }
+  // A passive receipt is attached to the spawn, not its chronological position.
+  // Never let it take an id belonging to a visible item later in the page.
+  if (completions)
+    for (const completion of completions.values())
+      refs = observeExecutionReference(refs, completion);
+  return projectExecutionTurn(
+    turn.threadId,
+    turn.turnId,
+    {
+      terminal: turn.status === "unknown" ? undefined : turn.status,
+      durationMs: turn.durationMs,
+    },
+    { workspacePath },
+    refs,
+  );
+}
+
+function merge(previous: TurnExecutionView, incoming: TurnExecutionView): TurnExecutionView {
+  const {
+    unconfirmed: _state,
+    references: _refs,
+    ...identity
+  } = previous.host.origin === undefined ? incoming.host : previous.host;
+  const facts: MutableExecutionTerminalFacts = {
+    terminal: previous.turn.status,
+    durationMs: previous.turn.durationMs ?? undefined,
+  };
+  if (incoming.turn.status)
+    observeExecutionTerminal(facts, {
+      type: incoming.turn.status,
+      durationMs: incoming.turn.durationMs ?? undefined,
+    });
+  // Recovery can contradict a receipt, but is not itself a wire status.
+  const recovered = previous.host.recoveredTerminal ?? incoming.host.recoveredTerminal;
+  if (
+    previous.host.unconfirmed === "conflict" ||
+    incoming.host.unconfirmed === "conflict" ||
+    (recovered && facts.terminal && facts.terminal !== recovered) ||
+    (incoming.host.recoveredTerminal && incoming.host.recoveredTerminal !== recovered)
+  )
+    facts.terminal = "conflict";
+  return projectExecutionTurn(
+    previous.threadId,
+    previous.turn.id,
+    facts,
+    recovered ? { ...identity, recoveredTerminal: recovered } : identity,
+    mergeExecutionReferences(
+      previous.turn.items,
+      incoming.turn.items,
+      previous.host.references,
+      incoming.host.references,
+    ),
+  );
+}
+
+type Entry = { view: TurnExecutionView; identityConflict?: true };
+
+/** Bounded, lane-local display cache. Never queried by authorization or dispatch code. */
+export function createExecutionHistory(limit = 96) {
+  const records = new Map<string, Entry>();
+  const key = (workspacePath: string, threadId: string, turnId: string) =>
+    JSON.stringify([workspacePath, threadId, turnId]);
+  function store(record: TurnExecutionView) {
+    const id = key(record.host.workspacePath, record.threadId, record.turn.id);
+    const old = records.get(id);
+    let entry: Entry;
+    if (old?.identityConflict) {
+      // Unlike history without lineage, this turn has contradictory owners. Never
+      // let a replayed or third claim attach a request while this entry is retained.
+      entry = old;
+    } else if (
+      old?.view.host.requestId !== undefined &&
+      record.host.requestId !== undefined &&
+      old.view.host.requestId !== record.host.requestId
+    ) {
+      entry = {
+        identityConflict: true,
+        view: projectExecutionTurn(
+          record.threadId,
+          record.turn.id,
+          { terminal: "conflict" },
+          { workspacePath: record.host.workspacePath },
+        ),
+      };
+    } else {
+      entry = { view: old ? merge(old.view, record) : record };
+    }
+    records.delete(id);
+    records.set(id, entry);
+    if (records.size > limit) records.delete(records.keys().next().value!);
+    return entry.view;
+  }
+  return {
+    remember(source: ExecutionRecordSource) {
+      if (!source.turnId) return;
+      const record = readExecutionRecord(source);
+      if (record.turn) store(record);
+    },
+    read(workspacePath: string, threadId: string, turnId: string, live?: ExecutionRecordSource) {
+      const entry = records.get(key(workspacePath, threadId, turnId));
+      if (
+        !entry?.identityConflict &&
+        live?.workspace.path === workspacePath &&
+        live.conversation?.threadId === threadId &&
+        live.turnId === turnId
+      )
+        return readExecutionRecord(live);
+      return entry?.view;
+    },
+    invalidate(workspacePath: string, threadId?: string) {
+      for (const [id, { view }] of records)
+        if (
+          view.host.workspacePath === workspacePath &&
+          (threadId === undefined || view.threadId === threadId)
+        )
+          records.delete(id);
+    },
+    /** Reconcile only the page already read by the existing caller; leave navigation authority untouched. */
+    project(workspacePath: string, threadId: string, turns: RestoredTurn[]) {
+      let result: RestoredTurn[] | undefined;
+      for (let index = 0; index < turns.length; index++) {
+        const turn = turns[index];
+        if (turn.threadId !== threadId || !turn.turnId || turn.liveReviewRequestId) continue;
+        const record = store(readHistoryExecution(workspacePath, turn));
+        // Preserve the history status and existing timing; neither is owned by this cache.
+        if (turn.durationMs !== undefined) continue;
+        const durationMs = readExecutionDisplayDuration(
+          record,
+          { workspacePath, threadId, turnId: turn.turnId },
+          turn.status,
+        );
+        if (durationMs === undefined) continue;
+        (result ??= turns.slice())[index] = { ...turn, durationMs };
+      }
+      return result ?? turns;
+    },
+  };
+}

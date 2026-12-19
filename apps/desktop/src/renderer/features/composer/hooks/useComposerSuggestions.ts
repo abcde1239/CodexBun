@@ -1,4 +1,4 @@
-import { resourceDisplayName, resourceOrder } from "@codexbun/presentation/resources";
+import { resourceOrder, resourceReferenceAppearance } from "@codexbun/presentation/resources";
 import { useEffect, useLayoutEffect, useState, type KeyboardEvent } from "react";
 import {
   listComposerResources,
@@ -400,16 +400,16 @@ export function useComposerSuggestions({
           .sort((a, b) => compare(a.reference, b.reference))
           .slice(0, query ? 12 : 80);
         matches.push(
-          ...references.map(({ reference, label, detail }): ComposerSuggestion => ({
-            id: `reference:${reference.handle}`,
-            title: resourceDisplayName(
-              reference.name,
-              reference.presentation?.displayName || label,
-            ),
-            description: reference.presentation?.shortDescription || detail,
-            group: kind,
-            reference,
-          })),
+          ...references.map(({ reference, label, detail }): ComposerSuggestion => {
+            const face = resourceReferenceAppearance(reference, { label, description: detail });
+            return {
+              id: `reference:${reference.handle}`,
+              title: face.label,
+              description: face.description,
+              group: kind,
+              reference,
+            };
+          }),
         );
       }
     }

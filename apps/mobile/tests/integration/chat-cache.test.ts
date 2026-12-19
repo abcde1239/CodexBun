@@ -401,3 +401,63 @@ it("shares only pending older pages and rejects them after forgetting the chat",
     vi.unstubAllGlobals();
   }
 });
+
+it.each(["timeline", "history"])(
+  "retains optional attachment preparation through %s validation and cache",
+  async (endpoint) => {
+    const attachments = [
+      { name: "brief.txt", mimeType: "text/plain", preparation: { kind: "body" } },
+      {
+        name: "table.xlsx",
+        mimeType: "application/octet-stream",
+        preparation: { kind: "excerpt", range: { kind: "xlsx", sheet: 1 } },
+      },
+      {
+        name: "reference.bin",
+        mimeType: "application/octet-stream",
+        preparation: { kind: "reference" },
+      },
+      {
+        name: "scan.pdf",
+        mimeType: "application/octet-stream",
+        preparation: { kind: "unavailable" },
+      },
+      { name: "legacy.txt", mimeType: "text/plain" },
+    ];
+    const lines = [{ role: "user", text: "review inputs", attachments }];
+    let valid = true;
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (!url.endsWith(`/${endpoint}`)) return Response.json({}, { status: 404 });
+      return Response.json({
+        lines: valid
+          ? lines
+          : [
+              {
+                role: "user",
+                text: "invalid",
+                attachments: [
+                  {
+                    ...attachments[1],
+                    preparation: {
+                      kind: "excerpt",
+                      range: { kind: "xlsx", sheet: 0, path: "private" },
+                    },
+                  },
+                ],
+              },
+            ],
+      });
+    });
+    const cache = createChatCache({ origin: "https://example.test", token: "phone" });
+    try {
+      expect(await cache.history("thread")).toEqual(lines);
+      expect(cache.cachedHistory("thread")).toEqual(lines);
+      valid = false;
+      await expect(cache.refreshHistory("thread")).rejects.toThrow("Invalid conversation history");
+      expect(cache.cachedHistory("thread")).toEqual(lines);
+    } finally {
+      cache.clear();
+      vi.unstubAllGlobals();
+    }
+  },
+);

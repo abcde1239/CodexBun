@@ -1,3 +1,5 @@
+import { diagnostics } from "../observability/diagnostics.ts";
+import { agentDiagnosticsRequests } from "./rpc/agentDiagnosticsRequests.ts";
 import { createAppUpdates } from "../updates/appUpdates.ts";
 import desktopPackage from "../../../../package.json" with { type: "json" };
 import { createAgentThemeTool } from "../../tools/themes/agentThemeTool";
@@ -104,6 +106,7 @@ import type { ChatDirectoryEntry } from "@shared/workspace/workspace.ts";
 export async function openWorkspaceWindow(
   options?: Parameters<typeof createConcurrentWindowWorkspace>[1],
 ) {
+  const diagnosticsOwner = {};
   const mobile = createDesktopMobileRuntime();
   const sdk = await import("electrobun/main");
   const { BrowserView, BrowserWindow, Screen, Tray, Utils } = sdk;
@@ -327,6 +330,7 @@ export async function openWorkspaceWindow(
         readChromeProfile: computerSettings.readChromeProfile,
       },
       ...options,
+      readExecutionObserver: diagnostics.readExecutionObserver,
       computerSessionGrants,
       readEngineOverrides: () => engineOverrides.read(),
       fullAccessAvailable: fullAccessPolicy.available,
@@ -448,6 +452,16 @@ export async function openWorkspaceWindow(
     handlers: {
       requests: {
         ...chatRequests(workspace),
+        ...agentDiagnosticsRequests({
+          owner: diagnosticsOwner,
+          available: () => !closing && !backgrounded,
+          pickDirectory: () =>
+            Utils.openFileDialog({
+              canChooseDirectory: true,
+              canChooseFiles: false,
+              allowsMultipleSelection: false,
+            }),
+        }),
         ...navigationRequests(workspace, plans, catalogChanged),
         ...projectsRequests(workspace),
         ...integrationsRequests(workspace),
@@ -740,6 +754,7 @@ export async function openWorkspaceWindow(
     catalogChanged,
     notificationPreferences: notices.preferences,
     desktopFocused: () => notificationFocused,
+    readExecutionObserver: diagnostics.readExecutionObserver,
   });
   const page = "views://mainview/index.html";
   const navigationRules = ["^*", page];
@@ -861,7 +876,12 @@ export async function openWorkspaceWindow(
       }
     });
   }
+  const unsubscribeDiagnostics = diagnostics.subscribe(() => {
+    if (!closing) rpc.send.agentDiagnosticsChanged(diagnostics.status());
+  });
   const shutdown = onceOnClose(async () => {
+    unsubscribeDiagnostics();
+    diagnostics.cancelExport(diagnosticsOwner);
     closing = true;
     clearTimeout(trayRefresh);
     clearTimeout(maintenance);
@@ -876,6 +896,7 @@ export async function openWorkspaceWindow(
     try {
       await releaseResources(
         () => tray?.remove(),
+        () => diagnostics.drainExport(diagnosticsOwner),
         unsubscribeNotices,
         mobile.stopService,
         () => catalogOwner.abort(),

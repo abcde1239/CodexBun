@@ -1,6 +1,6 @@
 import { verifiedHistoryPage, type HistoryPageRequest } from "./projectThreads/historyPages.ts";
 import { isCodexThreadId } from "@shared/conversation/codexThreadId.ts";
-import type { ThreadPeekTurn } from "@shared/workspace/workspace.ts";
+import type { ChildThreadRoute, ThreadPeekTurn } from "@shared/workspace/workspace.ts";
 import { openAppServer } from "../client/appServer.ts";
 import type { ArtifactReceipts } from "../turns/generatedArtifact.ts";
 import { asRecord, modelDisplay } from "../turns/planMode.ts";
@@ -27,6 +27,7 @@ export async function readProjectThreadHistory(
   observeModel?: (value: ReturnType<typeof modelDisplay>) => void,
   historyConnections?: HistoryConnections,
   page?: HistoryPageRequest,
+  observeChildRoute?: (route: ChildThreadRoute) => void,
 ) {
   return readThreadHistory(
     workspace,
@@ -42,6 +43,7 @@ export async function readProjectThreadHistory(
     historyConnections,
     undefined,
     page,
+    observeChildRoute,
   );
 }
 
@@ -94,7 +96,9 @@ export async function listedSpawnParent(
   workspace: string,
   signal: AbortSignal,
   childId: string,
-  options?: { allowNullListParent: true } | { directParentThreadId: string },
+  options?:
+    | { allowNullListParent: true; onNullListParent?: () => void }
+    | { directParentThreadId: string },
 ) {
   signal.throwIfAborted();
   const directParent =
@@ -126,8 +130,11 @@ export async function listedSpawnParent(
     row.ephemeral === false &&
     (row.archived === undefined || row.archived === false) &&
     (await matchesWorkspace(row.cwd, workspace))
-  )
+  ) {
+    if (row.parentThreadId === null && options && "allowNullListParent" in options)
+      options.onNullListParent?.();
     return parentId;
+  }
 }
 
 // Only resolve the requested child. Prove each edge with a completed spawn in
@@ -139,7 +146,7 @@ async function discoverChildThread(
   signal: AbortSignal,
   threadId: string,
   boundParentIds: readonly string[],
-  listOptions?: { allowNullListParent: true },
+  listOptions?: { allowNullListParent: true; onNullListParent?: () => void },
 ) {
   const visited = new Set<string>();
   let childId = threadId;
@@ -235,6 +242,29 @@ async function discoverV2ChildHistory(
   return verify(threadId);
 }
 
+/** Recheck exact V1 ancestry on the connection that owns the continuation. */
+export async function verifySpawnedChildParent(
+  server: Awaited<ReturnType<typeof openAppServer>>,
+  workspace: string,
+  owner: AbortSignal | undefined,
+  childThreadId: string,
+  boundParentIds: readonly string[],
+) {
+  const deadline = AbortSignal.timeout(10_000);
+  const signal = owner ? AbortSignal.any([owner, deadline]) : deadline;
+  const parent = await discoverChildThread(
+    { ...server, request: (method, params) => server.request(method, params, signal) },
+    workspace,
+    signal,
+    childThreadId,
+    boundParentIds,
+  );
+  signal.throwIfAborted();
+  return parent;
+}
+
+export type VerifiedChildScope = Readonly<{ threadId: string; parentThreadId: string }>;
+
 // A send to an unbound child needs fresh V1 discovery before resuming it.
 export async function verifySpawnedProjectThread(
   workspace: string,
@@ -242,7 +272,7 @@ export async function verifySpawnedProjectThread(
   owner: AbortSignal,
   threadId: string,
   boundParentIds: readonly string[],
-) {
+): Promise<VerifiedChildScope> {
   const signal = AbortSignal.any([owner, AbortSignal.timeout(10_000)]);
   const server = await openAppServer({
     workspace,
@@ -253,9 +283,16 @@ export async function verifySpawnedProjectThread(
     onDisconnect() {},
   });
   try {
-    const parent = await discoverChildThread(server, workspace, signal, threadId, boundParentIds);
+    const parentThreadId = await discoverChildThread(
+      server,
+      workspace,
+      signal,
+      threadId,
+      boundParentIds,
+    );
     signal.throwIfAborted();
-    if (!parent) throw new Error("Unavailable saved child thread");
+    if (!parentThreadId) throw new Error("Unavailable saved child thread");
+    return { threadId, parentThreadId };
   } finally {
     void server.close();
   }
@@ -294,11 +331,19 @@ async function readThreadHistory(
   historyConnections?: HistoryConnections,
   previewScope?: { projectId?: string },
   page?: HistoryPageRequest,
+  observeChildRoute?: (route: ChildThreadRoute) => void,
 ) {
   if (!isCodexThreadId(threadId)) throw new Error("Invalid saved thread ID");
   const signal = AbortSignal.any([owner, AbortSignal.timeout(45_000)]);
   const read = async (server: Awaited<ReturnType<typeof openAppServer>>) => {
     let v2 = false;
+    let usedNullListParent = false;
+    const v1Display = {
+      allowNullListParent: true as const,
+      onNullListParent: () => {
+        usedNullListParent = true;
+      },
+    };
     const discover = async () => {
       const rows = await listProjectThreads(
         server,
@@ -311,9 +356,14 @@ async function readThreadHistory(
       if (rows.some((row) => row.id === threadId)) return null;
       const parent =
         purpose === "thread-history" && !bound
-          ? await discoverChildThread(server, workspace, signal, threadId, boundParentIds, {
-              allowNullListParent: true,
-            })
+          ? await discoverChildThread(
+              server,
+              workspace,
+              signal,
+              threadId,
+              boundParentIds,
+              v1Display,
+            )
           : undefined;
       if (parent) return parent;
       if (purpose === "thread-history" && !bound && !outcome) {
@@ -402,7 +452,7 @@ async function readThreadHistory(
             workspace,
             signal,
             threadId,
-            v2 ? { directParentThreadId: parent } : { allowNullListParent: true },
+            v2 ? { directParentThreadId: parent } : v1Display,
           )
         : await discover();
       if (listedParent !== parent) throw new Error("Unavailable saved thread");
@@ -429,6 +479,16 @@ async function readThreadHistory(
         if (!hasRecordedCompletion(thread.turns[i])) turn.status = "unknown";
     }
     observeModel?.(modelDisplay(thread.model, thread.reasoningEffort));
+    if (parent) {
+      // A permissive display receipt cannot enable the explicit V1 send path.
+      observeChildRoute?.({
+        parentThreadId: parent,
+        continuation:
+          v2 || usedNullListParent || asRecord(thread)?.attachedToThreadId != null
+            ? "history-only"
+            : "read-only",
+      });
+    }
     return turns;
   };
   if (bound && purpose === "thread-history" && !outcome && historyConnections)

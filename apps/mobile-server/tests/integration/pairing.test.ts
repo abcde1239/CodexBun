@@ -1,7 +1,14 @@
 import { describe, it, expect, vi } from "vite-plus/test";
 import { pairing, type Grants } from "../../src/pairing/session.ts";
 import { pairingApi } from "../../src/phone/http.ts";
-import { readBinding, readInvitation } from "@codexbun/mobile-protocol/pairing";
+import {
+  isLanOrigin,
+  isLanPin,
+  lanPairingKind,
+  pairingKind,
+  readBinding,
+  readInvitation,
+} from "@codexbun/mobile-protocol/pairing";
 const origin = "https://example.test";
 function setup() {
   let hash: string | undefined;
@@ -42,6 +49,48 @@ function setup() {
   };
 }
 describe("Android invitation", () => {
+  it("accepts pinned LAN QR and bindings only at canonical RFC1918 HTTPS origins", () => {
+    const pin = "a".repeat(64);
+    const secret = "b".repeat(43);
+    const lan = "https://192.168.1.8:19000";
+    const scan = (origin: string, lanPin: unknown = pin, kind = lanPairingKind) =>
+      readInvitation(JSON.stringify({ kind, origin, invite: secret, lanPin }));
+    const binding = (origin: string, lanPin?: unknown) =>
+      readBinding(JSON.stringify({ origin, token: secret, lanPin }));
+    expect(scan(lan)).toEqual({ origin: lan, invite: secret, lanPin: pin });
+    expect(binding(lan, pin)).toEqual({ origin: lan, token: secret, lanPin: pin });
+    // Legacy HTTPS with a normally trusted private reverse proxy remains compatible.
+    expect(binding(lan)).toEqual({ origin: lan, token: secret });
+    expect(scan(origin, pin, pairingKind)).toBeNull();
+    expect(scan(lan, null)).toBeNull();
+    expect(
+      readInvitation(JSON.stringify({ kind: lanPairingKind, origin: lan, invite: secret })),
+    ).toBeNull();
+    for (const unsafePin of ["A".repeat(64), "0".repeat(63) + "\n", null, 42]) {
+      expect(isLanPin(unsafePin)).toBe(false);
+      expect(binding(lan, unsafePin)).toBeNull();
+    }
+    for (const host of ["10.0.0.1:443", "172.16.0.1:1", "172.31.255.254:65535"])
+      expect(isLanOrigin(`https://${host}`)).toBe(true);
+    for (const o of [
+      origin,
+      "https://192.168.1.8",
+      "https://192.168.001.8:19000",
+      "https://192.168.1.8:65536",
+      "https://192.168.1.8:0",
+      "https://192.168.1.8:19000/",
+      "https://192.168.1.8:19000\n",
+      "https://a@192.168.1.8:19000",
+      "https://127.0.0.1:19000",
+      "https://100.64.0.1:19000",
+      "https://172.32.0.1:19000",
+      "https://[::1]:19000",
+    ]) {
+      expect(isLanOrigin(o)).toBe(false);
+      expect(scan(o)).toBeNull();
+      expect(binding(o, pin)).toBeNull();
+    }
+  });
   it("intersects protocol ranges before consuming an invitation and accepts legacy clients", async () => {
     for (const range of [undefined, "1", "2-4"]) {
       const { s, api } = setup();

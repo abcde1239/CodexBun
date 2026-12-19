@@ -112,7 +112,8 @@ export async function request<T>(
   );
   try {
     const r = await fetchWithCooldown(
-      b.origin + path,
+      b,
+      path,
       {
         method: body ? "POST" : "GET",
         headers: {

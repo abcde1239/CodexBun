@@ -19,6 +19,7 @@ import { pairingAdmin } from "./admin.ts";
 import { findCloudflared, cloudflaredEndpoint } from "../connectivity/cloudflared.ts";
 import type { PublicEndpointLease, PublicEndpointState } from "../connectivity/publicEndpoint.ts";
 import { externalHttpsEndpoint, publicOriginStore } from "../connectivity/publicOrigin.ts";
+import { lanAddress, lanIdentity } from "../connectivity/lanEndpoint.ts";
 if (process.argv.includes("--check-cloudflared")) {
   // Installer probe only. Do not create a profile, bind a port or start a tunnel.
   if (findCloudflared(process.env.CLOUDFLARED_PATH)) process.exit(0);
@@ -26,33 +27,40 @@ if (process.argv.includes("--check-cloudflared")) {
   process.exit(74);
 }
 const managed = process.argv.includes("--desktop-managed");
-let origin = httpsOrigin(process.env.MOBILE_PUBLIC_ORIGIN);
+const address = lanAddress(process.env.MOBILE_LAN_ADDRESS, managed);
+const key = process.env.CODEXBUN_MOBILE_BRIDGE_KEY;
+if (address && (!key || !/^[a-f\d]{64}$/i.test(key)))
+  throw new Error("LAN pairing requires authenticated desktop admin.");
+let origin = address ? null : httpsOrigin(process.env.MOBILE_PUBLIC_ORIGIN);
 const host = process.env.MOBILE_DEVICE_ALIAS ?? "我的电脑";
 if ((!managed && !origin) || !validAlias(host))
   throw new Error(
     "Set MOBILE_PUBLIC_ORIGIN to the HTTPS origin (no trailing slash), and MOBILE_DEVICE_ALIAS to a short display name.",
   );
-const directory = join(process.env.LOCALAPPDATA ?? homedir(), "CodexBun", "mobile");
-mkdirSync(directory, { recursive: true, mode: 0o700 });
-// A desktop-requested Quick Tunnel must never adopt or clear the fixed hostname's grants.
-const temporary = managed && process.env.MOBILE_QUICK_TUNNEL === "session";
-const db = new Database(temporary ? ":memory:" : join(directory, "binding.sqlite"), {
-  create: true,
-});
+// Temporary transports never open the fixed host's profile or reuse its grants.
+const temporary = Boolean(address) || (managed && process.env.MOBILE_QUICK_TUNNEL === "session");
+let dbPath = ":memory:";
+if (!temporary) {
+  const directory = join(process.env.LOCALAPPDATA ?? homedir(), "CodexBun", "mobile");
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  dbPath = join(directory, "binding.sqlite");
+}
+const db = new Database(dbPath, { create: true });
 if (temporary) origin = null;
-const savedOrigin = managed ? publicOriginStore(db) : undefined;
+const savedOrigin = managed && !temporary ? publicOriginStore(db) : undefined;
 if (savedOrigin) origin = savedOrigin.read(origin);
-const useQuickTunnel = temporary || (managed && !origin && process.env.MOBILE_QUICK_TUNNEL === "1");
+const useQuickTunnel =
+  !address && (temporary || (managed && !origin && process.env.MOBILE_QUICK_TUNNEL === "1"));
 const grants = catalogGrant(db);
 if (temporary) grants.setPersistent(false);
 const commits = operationCommits();
-const bridge = localBridge(process.env.CODEXBUN_MOBILE_BRIDGE_KEY, undefined, commits);
+const bridge = localBridge(key, undefined, commits);
 const push = notificationPush(
   db,
   grants.get,
   grants.active,
   () => bridge.notifications?.(true) ?? Promise.resolve(undefined),
-  process.env.CODEXBUN_PUSH_PROVIDER === "expo" && process.env.CODEXBUN_MOBILE_BRIDGE_KEY
+  !address && process.env.CODEXBUN_PUSH_PROVIDER === "expo" && key
     ? expoWakeSender(process.env.CODEXBUN_PUSH_ENDPOINT, process.env.CODEXBUN_PUSH_ACCESS_TOKEN)
     : undefined,
   Date.now,
@@ -68,14 +76,18 @@ const chats = sharedChats(
 let http: ReturnType<typeof pairingApi>;
 let published: string | null = null;
 // Own the listener before publishing it; a port conflict cannot expose a different application.
-const phonePort = Number(process.env.MOBILE_PAIR_PORT ?? (useQuickTunnel ? 0 : 8790));
+const lan = address ? { address, ...(await lanIdentity(address)) } : undefined;
+const phonePort = lan ? 0 : Number(process.env.MOBILE_PAIR_PORT ?? (useQuickTunnel ? 0 : 8790));
 const server = serveChats(
   phonePort,
   () => published,
   chats,
   (req) => http(req),
   (token) => session.watchHost(token),
+  lan ? undefined : () => session.instanceId,
+  lan && { hostname: lan.address, tls: lan.tls },
 );
+if (lan) origin = `https://${lan.address}:${server.port}`;
 const lifetime = new AbortController();
 let lease: PublicEndpointLease | undefined;
 let stopping: Promise<never> | undefined;
@@ -92,17 +104,21 @@ if (managed) {
   process.stdin.on("end", () => void stop(0));
   process.stdin.resume();
 }
+// A new LAN identity requires a fresh explicit start by the desktop owner.
+if (lan) setTimeout(() => void stop(76), lan.expiresAt - Date.now()).unref();
 function openExternal(value: string) {
   return externalHttpsEndpoint(value).open(server.url.origin, lifetime.signal);
 }
 function exitCode(state: PublicEndpointState) {
   return state.failure === "unavailable" ? 74 : state.failure === "rate-limited" ? 73 : 72;
 }
-lease = useQuickTunnel
-  ? cloudflaredEndpoint().open(server.url.origin, lifetime.signal)
-  : origin
-    ? openExternal(origin)
-    : undefined;
+if (!lan) {
+  lease = useQuickTunnel
+    ? cloudflaredEndpoint().open(server.url.origin, lifetime.signal)
+    : origin
+      ? openExternal(origin)
+      : undefined;
+}
 const updates = lease?.states()[Symbol.asyncIterator]();
 if (updates) {
   let allocated = false;
@@ -140,7 +156,6 @@ const session = pairing(host, origin, {
     chats.clear();
   },
 });
-const key = process.env.CODEXBUN_MOBILE_BRIDGE_KEY;
 const admin = key
   ? Bun.serve({
       hostname: "127.0.0.1",
@@ -162,29 +177,33 @@ const admin = key
         },
         key,
         host,
-        fetch,
-        () => {
-          push.invalidate();
-          chats.clear();
+        {
+          localOrigin: lan ? undefined : server.url.origin,
+          lanPin: lan?.pin,
+          invalidate: () => {
+            push.invalidate();
+            chats.clear();
+          },
+          persistOrigin:
+            savedOrigin && !useQuickTunnel
+              ? (value) => {
+                  const next = openExternal(value);
+                  try {
+                    grants.selectOrigin(value, savedOrigin.save);
+                  } catch (error) {
+                    void next.release();
+                    throw error;
+                  }
+                  void lease?.release();
+                  lease = next;
+                  published = value;
+                  commits.clear();
+                  chats.clear();
+                  push.invalidate(true);
+                }
+              : undefined,
+          consumeCommit: commits.consume,
         },
-        savedOrigin && !useQuickTunnel
-          ? (value) => {
-              const next = openExternal(value);
-              try {
-                grants.selectOrigin(value, savedOrigin.save);
-              } catch (error) {
-                void next.release();
-                throw error;
-              }
-              void lease?.release();
-              lease = next;
-              published = value;
-              commits.clear();
-              chats.clear();
-              push.invalidate(true);
-            }
-          : undefined,
-        commits.consume,
       ),
     })
   : undefined;
@@ -224,8 +243,8 @@ async function monitorTunnel(states: AsyncIterator<PublicEndpointState>) {
   }
 }
 if (useQuickTunnel && updates) void monitorTunnel(updates);
-const pushTimer = setInterval(() => published && void push.tick(), 2000);
-pushTimer.unref();
+const pushTimer = !lan ? setInterval(() => published && void push.tick(), 2000) : undefined;
+pushTimer?.unref();
 if (managed) {
   console.info("CODEXBUN_MOBILE_READY");
 } else {

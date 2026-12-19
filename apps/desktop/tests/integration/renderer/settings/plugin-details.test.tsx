@@ -36,7 +36,7 @@ test("plugin detail shows only available metadata and delegates prompt and skill
     ...plugin,
     key: "detail-minimal",
     source: "minimal@market",
-    title: "Minimal",
+    title: "https://internal.example/minimal",
     publisher: undefined,
     starterPrompt: undefined,
   };
@@ -75,9 +75,17 @@ test("plugin detail shows only available metadata and delegates prompt and skill
         />,
       ),
     );
-    expect(container.querySelector(".plugin-detail-heading p")?.textContent).toBe(
-      "由 Example Studio 发布 · Design tools",
+    const facts = () =>
+      container.querySelector<HTMLDetailsElement>(".plugin-content > .plugin-facts")!;
+    expect(facts().open).toBe(false);
+    expect(container.querySelector(".plugin-detail-heading")?.textContent).not.toContain(
+      plugin.source,
     );
+    expect(container.querySelector(".plugin-sidebar")?.textContent).not.toContain(minimal.title);
+    await act(async () => facts().querySelector("summary")!.click());
+    expect(facts().open).toBe(true);
+    expect(facts().textContent).toContain("Example Studio");
+    expect(facts().textContent).toContain(plugin.source);
     expect(container.querySelector(".plugin-detail-description")?.textContent).toBe(
       "A longer description of the design tools.",
     );
@@ -92,14 +100,24 @@ test("plugin detail shows only available metadata and delegates prompt and skill
     await act(async () => skillOpener.click());
     expect(onOpenSkill).toHaveBeenCalledExactlyOnceWith(skill, "review", skillOpener);
 
-    await act(async () => button(".plugin-sidebar button", minimal.title).click());
-    expect(container.querySelector(".plugin-detail-heading p")?.textContent).toBe(
-      minimal.description,
-    );
+    await act(async () => button(".plugin-sidebar button", "插件 2").click());
+    expect(container.querySelector("h1")?.textContent).toBe("插件 2");
+    expect(facts().open).toBe(false);
+    await act(async () => facts().querySelector("summary")!.click());
+    expect(facts().textContent).toContain(minimal.title);
+    expect(facts().textContent).toContain(minimal.source);
     expect(container.querySelector(".plugin-detail-examples")).toBeNull();
     expect(container.querySelector(".plugin-detail-try")).toBeNull();
-    expect(container.querySelector(".plugin-detail-description")).toBeNull();
+    expect(container.querySelector(".plugin-detail-description")?.textContent).toBe(
+      minimal.description,
+    );
     expect(container.querySelector(".plugin-detail-skills")).toBeNull();
+    expect(facts().querySelector(".plugin-detail-capability-note")?.textContent).toBe(
+      "目录未提供此插件的工具明细。",
+    );
+    expect(
+      rpc.listManagedResources.mock.calls.every(([request]) => request.group === "plugins"),
+    ).toBe(true);
   } finally {
     await act(async () => root.unmount());
     container.remove();

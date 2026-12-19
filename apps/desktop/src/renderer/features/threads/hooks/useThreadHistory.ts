@@ -1,3 +1,4 @@
+import type { ChildThreadRoute } from "@shared/workspace/workspace";
 import type { DesktopConversationEvent } from "@shared/conversation/conversation";
 import { subscribeConversation } from "@renderer/services/platform/electrobun";
 import { readWithTransportRetry } from "@renderer/services/conversations/readWithTransportRetry";
@@ -71,6 +72,7 @@ export function useThreadHistory(
     async function read() {
       let modelDisplay: import("@shared/composer/composerModel").ModelDisplay | undefined;
       let threadId: string | undefined;
+      let childRoute: ChildThreadRoute | undefined;
       let replay: DesktopConversationEvent[] = [];
       const turns = await getConversationHistory(
         workspacePath,
@@ -83,6 +85,9 @@ export function useThreadHistory(
         (events) => {
           replay = events;
         },
+        (value) => {
+          childRoute = value;
+        },
       );
       if (
         expectedThreadId &&
@@ -90,7 +95,7 @@ export function useThreadHistory(
           turns.some((turn) => turn.threadId !== expectedThreadId))
       )
         throw new Error("返回的记录不属于当前对话。");
-      return { turns, threadId, modelDisplay, replay };
+      return { turns, threadId, modelDisplay, replay, childRoute };
     }
     const readHistory = () => readWithTransportRetry(read, () => current);
     void (afterEdit ? readAfterEdit(readHistory, () => current) : readHistory()).then(

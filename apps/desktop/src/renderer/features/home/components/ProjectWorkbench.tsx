@@ -19,7 +19,7 @@ import {
 } from "@renderer/features/projectTools/skillFileNavigation";
 import { tools } from "@renderer/features/projectTools/components/TabStrip";
 import type { ComposerSlashAction } from "@renderer/features/composer/hooks/useComposerSuggestions";
-import type { Workspace } from "@shared/workspace/workspace";
+import type { ChildThreadRoute, Workspace } from "@shared/workspace/workspace";
 import type { ChatState } from "@renderer/features/threads/state/chatState";
 
 import type { WindowWorkspace } from "@renderer/features/workspaces/hooks/useWindowWorkspace";
@@ -94,6 +94,7 @@ export function ProjectWorkbench({
       open: (opener: HTMLButtonElement) => void;
       close: () => void;
     },
+    onReadChildRoute?: (threadId: string, childRoute: ChildThreadRoute) => void,
   ) => ReactNode;
 }) {
   const hasThread = !!activeThreadId;
@@ -215,10 +216,23 @@ export function ProjectWorkbench({
   );
   const priorThread = useRef<string | null>(activeThreadId);
   const [returningChild, setReturningChild] = useState<{ id: string; version: number }>();
+  const [childRoute, setChildRoute] = useState<{
+    scope: string;
+    value: ChildThreadRoute;
+  }>();
+  const onReadChildRoute = useCallback(
+    (threadId: string, value: ChildThreadRoute) => {
+      if (threadId === activeThreadId) setChildRoute({ scope: summaryRoute, value });
+    },
+    [activeThreadId, summaryRoute],
+  );
   const activeChild =
     activeThreadId && workbenchPath === workspace.path
       ? childVisits.current.get(activeThreadId)
       : undefined;
+  const childParent =
+    (childRoute?.scope === summaryRoute ? childRoute.value.parentThreadId : undefined) ??
+    activeChild?.parent;
   useLayoutEffect(() => {
     const previous = priorThread.current;
     priorThread.current = activeThreadId;
@@ -238,7 +252,14 @@ export function ProjectWorkbench({
   }
 
   async function openChild(child: string, name?: string) {
-    if (projectless || busy || !activeThreadId) return false;
+    if (
+      projectless ||
+      busy ||
+      projectSelectionPending ||
+      !activeThreadId ||
+      child === activeThreadId
+    )
+      return false;
     const previous = childVisits.current.get(child);
     const viewport = visibleTranscript();
     // A reader following the tail should continue following the newest messages on return.
@@ -497,19 +518,39 @@ export function ProjectWorkbench({
       <div className="project-surfaces" data-tools-open={open} data-tools-expanded={expanded}>
         <div ref={mainPane} className="project-main-pane" id="main-chat-pane">
           <header className="project-bar">
-            {activeChild ? <AgentAvatar id={activeChild.child} /> : <ToolIcon name="files" />}
+            {childParent && activeThreadId ? (
+              <AgentAvatar id={activeThreadId} />
+            ) : (
+              <ToolIcon name="files" />
+            )}
             <h1
               className="workspace-title"
               dir="auto"
-              title={activeChild?.child ?? (projectless ? "不在项目中工作" : workspace.path)}
+              title={
+                childParent
+                  ? (activeThreadId ?? undefined)
+                  : projectless
+                    ? "不在项目中工作"
+                    : workspace.path
+              }
             >
-              {activeChild
-                ? `子会话 · ${activeChild.name || activeChild.child.slice(-8)}`
+              {childParent && activeThreadId
+                ? `子会话 · ${activeChild?.name || activeThreadId.slice(-8)}`
                 : projectless
                   ? "本地聊天"
                   : workspace.name}
             </h1>
             <div className="project-bar-actions">
+              {childParent && (
+                <button
+                  type="button"
+                  className="project-tools-toggle"
+                  disabled={busy || projectSelectionPending || Boolean(navigationLock)}
+                  onClick={() => void onActivate(childParent, { reportError: true })}
+                >
+                  返回父会话
+                </button>
+              )}
               {threadActions}
               <div className="main-summary-anchor">{summaryButton}</div>
               {!projectless && (
@@ -578,7 +619,7 @@ export function ProjectWorkbench({
                           turns={turns}
                           onAddSource={onAddSource}
                           threadId={activeThreadId}
-                          isChildThread={Boolean(activeChild)}
+                          isChildThread={Boolean(childParent)}
                           workspace={workspace}
                           onOpenSideChat={
                             hasSideChat
@@ -586,7 +627,7 @@ export function ProjectWorkbench({
                               : undefined
                           }
                           onOpenChild={projectless ? undefined : openChild}
-                          childNavigationBlocked={busy}
+                          childNavigationBlocked={busy || projectSelectionPending}
                           restoreChildFocus={
                             summaryVisible && returningChild?.version === selectionVersion
                               ? returningChild.id
@@ -616,6 +657,7 @@ export function ProjectWorkbench({
               open: openTurnReview,
               close,
             },
+            onReadChildRoute,
           )}
         </div>
         {(!projectless || hasTurnReview || open) && (

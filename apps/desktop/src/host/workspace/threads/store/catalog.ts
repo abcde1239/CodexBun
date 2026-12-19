@@ -24,8 +24,16 @@ export function shortTitle(number: number, title?: string) {
   return line ? Array.from(line).slice(0, 48).join("").trimEnd() : `会话 ${number}`;
 }
 
+// Unicode dot counts code points (including lone surrogates) and excludes all four line terminators.
+const savedTitle = /^.{1,48}$/u;
+
 function isShortTitle(value: unknown): value is string {
-  return typeof value === "string" && Boolean(value.trim()) && shortTitle(1, value) === value;
+  return (
+    typeof value === "string" &&
+    value.length <= 96 &&
+    value.trim() === value &&
+    savedTitle.test(value)
+  );
 }
 
 function readOverrides(value: unknown): ThreadOverride[] | undefined {
@@ -70,14 +78,7 @@ export function readCatalog(data: unknown, path: string): ThreadCatalog {
   if (!Array.isArray(threads)) throw new Error("Invalid saved workspace thread catalog");
   const ids = new Set<string>();
   const entries = threads.map((entry: unknown) => {
-    if (
-      !isRecord(entry) ||
-      !isId(entry.id) ||
-      ids.has(entry.id) ||
-      typeof entry.title !== "string" ||
-      !entry.title.trim() ||
-      shortTitle(1, entry.title) !== entry.title
-    ) {
+    if (!isRecord(entry) || !isId(entry.id) || ids.has(entry.id) || !isShortTitle(entry.title)) {
       throw new Error("Invalid saved workspace thread entry");
     }
     ids.add(entry.id);

@@ -143,6 +143,208 @@ test("remote lifecycle uses the catalog service ID, revalidates actions and neve
   await expect(manager.change({ ...change, action: "uninstall" })).rejects.toThrow();
 });
 
+test("catalog separates curated identity, installation, enablement and source ownership", async () => {
+  const manager = resourceManager(".", () => undefined, new AbortController().signal);
+  const word = {
+    id: "documents@openai-primary-runtime",
+    name: "documents",
+    availability: "AVAILABLE",
+    installed: false,
+    enabled: false,
+  };
+  const bundled = {
+    ...word,
+    id: "word@codexbun-office",
+    name: "word",
+    installed: true,
+    enabled: false,
+  };
+  request.mockReset().mockResolvedValue({
+    marketplaces: [
+      {
+        name: "openai-primary-runtime",
+        path: null,
+        plugins: [{ ...word, remotePluginId: "offer-1" }],
+      },
+      { name: "codexbun-office", path: join(process.cwd(), "office.json"), plugins: [bundled] },
+    ],
+  });
+  const { entries } = await manager.list({ group: "market" });
+  expect(entries).toMatchObject([
+    {
+      kind: "plugin",
+      owner: "engine",
+      sourceType: "remote-marketplace",
+      featured: true,
+      installed: false,
+      enabled: false,
+      availability: "available",
+    },
+    {
+      kind: "plugin",
+      owner: "engine",
+      sourceType: "local-marketplace",
+      featured: true,
+      installed: true,
+      enabled: false,
+      availability: "available",
+    },
+  ]);
+  expect(entries[0]?.key).not.toBe(entries[1]?.key);
+  expect(entries.every((entry) => !Object.hasOwn(entry, "selected"))).toBe(true);
+});
+
+test("distinct plugin sources with one engine ID cannot mutate a shared config key", async () => {
+  const manager = resourceManager(".", () => undefined, new AbortController().signal);
+  const plugin = {
+    id: "sample@fixture",
+    name: "sample",
+    installed: true,
+    enabled: true,
+    availability: "AVAILABLE",
+  };
+  const rows = ["first", "other"].map((name) => ({
+    name: "fixture",
+    path: join(process.cwd(), name + ".json"),
+    plugins: [plugin],
+  }));
+  request.mockReset().mockImplementation(async (method: string) => {
+    if (method === "plugin/list" || method === "plugin/installed") return { marketplaces: rows };
+    return writeReceipt;
+  });
+  const result = await manager.list({ group: "market" });
+  expect(result.entries).toHaveLength(2);
+  expect(result.entries[0]?.key).not.toBe(result.entries[1]?.key);
+  expect(result.entries).toMatchObject([
+    { state: "blocked", installed: true, enabled: true, availability: "available" },
+    { state: "blocked", installed: true, enabled: true, availability: "available" },
+  ]);
+  for (const action of ["disable", "uninstall", "update"] as const)
+    await expect(
+      manager.change({ group: "market", key: result.entries[0]!.key, action }),
+    ).rejects.toThrow();
+  expect(
+    request.mock.calls.every(
+      ([method]) => method === "plugin/list" || method === "plugin/installed",
+    ),
+  ).toBe(true);
+});
+
+test.each([
+  ["disable", "duplicate"],
+  ["uninstall", "duplicate"],
+  ["uninstall", "replacement"],
+] as const)(
+  "a market %s rejects a %s installed source before touching a shared engine ID",
+  async (action, source) => {
+    const { plugin, catalog } = toggleFixture();
+    const manager = resourceManager(".", () => undefined, new AbortController().signal);
+    const { entries } = await manager.list({ group: "market" });
+    await manager.drainReads();
+    const original = catalog();
+    const conflicting = {
+      ...original.marketplaces[0]!,
+      path: join(process.cwd(), "other-market.json"),
+    };
+    request.mockImplementation(async (method: string) => {
+      if (method === "plugin/list") return original;
+      if (method === "plugin/installed") {
+        return {
+          marketplaces:
+            source === "duplicate" ? [...original.marketplaces, conflicting] : [conflicting],
+        };
+      }
+      if (method === "plugin/uninstall") return {};
+      if (method === "config/value/write") {
+        plugin.enabled = false;
+        return writeReceipt;
+      }
+      throw Error("Unexpected fixture request");
+    });
+    await expect(
+      manager.change({ group: "market", key: entries[0]!.key, action }),
+    ).rejects.toThrow();
+    await manager.drainToggles();
+    expect(
+      request.mock.calls.some(
+        ([method]) => method === "config/value/write" || method === "plugin/uninstall",
+      ),
+    ).toBe(false);
+    expect(plugin.enabled).toBe(true);
+  },
+);
+
+test("same-name MCP tools keep plugin ownership; environment aliases cannot share a write target", async () => {
+  const manager = resourceManager(".", () => undefined, new AbortController().signal);
+  const names = { name: "report", tools: { a: { name: "read" } }, runtimeStatus: "connected" };
+  request.mockReset().mockImplementation(async (method: string, args: { cursor?: string }) => {
+    if (method === "config/read")
+      return {
+        layers: [{ name: { type: "user" }, version: "v1", config: {} }],
+        config: { mcp_servers: { report: { command: "fixture" } } },
+      };
+    if (method === "mcpServerStatus/list")
+      return args.cursor
+        ? {
+            data: [
+              { ...names, pluginId: null, environmentId: "remote" },
+              { ...names, pluginId: "suite@market" },
+            ],
+          }
+        : { data: [{ ...names, pluginId: null }], nextCursor: "more" };
+    return writeReceipt;
+  });
+  const result = await manager.list({ group: "mcpTools" });
+  expect(result.entries.map(({ state }) => state)).toEqual(["blocked", "blocked", "enabled"]);
+  expect(new Set(result.entries.map(({ key }) => key)).size).toBe(3);
+  expect(result.entries[2]).toMatchObject({
+    kind: "mcp-tool",
+    owner: "engine",
+    provider: "suite@market",
+  });
+  await expect(
+    manager.change({ group: "mcpTools", key: result.entries[0]!.key, action: "disable" }),
+  ).rejects.toThrow();
+  expect(request.mock.calls.some(([method]) => method === "config/value/write")).toBe(false);
+  await manager.change({ group: "mcpTools", key: result.entries[2]!.key, action: "disable" });
+  expect(request).toHaveBeenCalledWith(
+    "config/value/write",
+    expect.objectContaining({
+      keyPath: '"plugins"."suite@market"."mcp_servers"."report"."disabled_tools"',
+    }),
+  );
+});
+
+test("an MCP status row with unknown ownership cannot use a same-name config address", async () => {
+  const manager = resourceManager(".", () => undefined, new AbortController().signal);
+  const server = { name: "report", tools: { a: { name: "read" } } };
+  let statusRows: (typeof server & { pluginId?: string | null })[] = [
+    { ...server, pluginId: null },
+  ];
+  request.mockImplementation(async (method: string) => {
+    if (method === "config/read")
+      return {
+        layers: [{ name: { type: "user" }, version: "v1", config: {} }],
+        config: { mcp_servers: { report: { command: "fixture" } } },
+      };
+    if (method === "mcpServerStatus/list") return { data: statusRows };
+    return writeReceipt;
+  });
+  const { entries } = await manager.list({ group: "mcpTools" });
+  expect(entries[0]?.state).toBe("enabled");
+  statusRows = [server];
+  expect(await manager.list({ group: "mcpTools" })).toEqual({ entries: [], partial: true });
+  const change = { group: "mcpTools", key: entries[0]!.key, action: "disable" } as const;
+  await expect(manager.change(change)).rejects.toThrow();
+  statusRows.push({ ...server, pluginId: null });
+  expect(await manager.list({ group: "mcpTools" })).toMatchObject({
+    entries: [{ key: change.key, state: "blocked" }],
+    partial: true,
+  });
+  await expect(manager.change(change)).rejects.toThrow();
+  expect(request.mock.calls.some(([method]) => method === "config/value/write")).toBe(false);
+});
+
 function toggleFixture() {
   const path = join(process.cwd(), "test-market.json");
   const plugin = {

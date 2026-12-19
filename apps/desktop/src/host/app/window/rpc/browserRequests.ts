@@ -1,5 +1,5 @@
 import type { DesktopRPC } from "@shared/desktopRpc.ts";
-import type { createLinkBrowser } from "../../../tools/browser/preview/browserPreview.ts";
+import type { createLinkBrowser } from "@host/tools/browser/preview/browserPreview.ts";
 import { openChromeLoginWindow } from "../../../platform/windows/browser/chromeSurfaceLaunch.ts";
 import type { DesktopRequests } from "./types.ts";
 

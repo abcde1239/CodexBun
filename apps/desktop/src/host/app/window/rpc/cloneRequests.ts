@@ -1,7 +1,7 @@
 import { cloneRepository } from "../../../tools/git/clone.ts";
 import { transportTarget } from "../../../tools/git/actions.ts";
-import type { createThreadStore } from "../../../workspace/threads/store/threadStore.ts";
-import type { windowApprovals } from "../../../workspace/turns/windowApprovals.ts";
+import type { createThreadStore } from "@host/workspace/threads/store/threadStore.ts";
+import type { windowApprovals } from "@host/workspace/turns/windowApprovals.ts";
 import type { DesktopRequests } from "./types.ts";
 
 export function cloneRequests(

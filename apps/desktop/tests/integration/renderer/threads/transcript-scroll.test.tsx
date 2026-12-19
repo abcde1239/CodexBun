@@ -6,6 +6,15 @@ import { expect, test, vi } from "vite-plus/test";
 import { useTranscriptScroll } from "@renderer/features/messages/hooks/useTranscriptScroll";
 import { Chat } from "@renderer/features/threads/components/Chat";
 import { ChatTranscript } from "@renderer/features/threads/components/ChatTranscript";
+import { TurnMessages } from "@renderer/features/threads/components/messages/TurnMessages";
+import { ThreadSummary } from "@renderer/features/threads/components/navigation/ThreadSummary";
+import { RevealCommand, type CommandTarget } from "@renderer/features/threads/state/commandReveal";
+import {
+  loadedCheckChanges,
+  ThreadCheckChanges,
+} from "@renderer/features/threads/state/threadChecks";
+import type { ProjectCheckEvidence } from "@codexbun/presentation/checks";
+import { useState } from "react";
 import { SideChatPanel } from "@renderer/features/sidechat/components/SideChatPanel";
 import {
   getConversationHistory,
@@ -91,6 +100,262 @@ function scrollGeometry(viewport: HTMLDivElement) {
     bottom: () => height - visibleHeight,
   };
 }
+
+test("an explicit command jump opens the original folded activity in a loaded older turn", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("ResizeObserver", TestResizeObserver);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const resumeFollowing = { current: null };
+  const finish = vi.fn();
+  const reveal = {
+    turnId: "older",
+    command: { threadId: "main", turnId: "older", itemId: "duplicate-command" },
+    finish,
+  };
+  const row = (turnId: string, threadId = "main"): ChatState["turns"][number] => ({
+    requestId: `${threadId}-${turnId}`,
+    threadId,
+    turnId,
+    prompt: "repeated keyword",
+    status: "completed",
+    durationMs: 2000,
+    items: [
+      ...["another-command", "duplicate-command"].map((itemId) => ({
+        kind: "command" as const,
+        itemId,
+        final: true,
+        command: "same command",
+        output: `${threadId}:${turnId}:${itemId}`,
+        cwd: "",
+        status: "completed" as const,
+        exitCode: 0,
+      })),
+      { kind: "reply", final: true, text: "reply", phase: "final_answer" },
+    ],
+    approvals: [],
+    closedApprovalKeys: [],
+  });
+  const turns = [
+    row("older", "side"),
+    row("older"),
+    ...Array.from({ length: 14 }, (_, i) => row(`later-${i}`)),
+  ];
+  const render = (target?: typeof reveal) => (
+    <ChatTranscript
+      turns={turns}
+      historyStatus="ready"
+      reveal={target}
+      resumeFollowing={resumeFollowing}
+    >
+      {(start) =>
+        turns.slice(start).map((turn, offset) => (
+          <article key={turn.requestId} data-turn-index={start + offset} tabIndex={-1}>
+            <TurnMessages
+              turn={turn}
+              revealCommandId={
+                target && target.command.threadId === turn.threadId && target.turnId === turn.turnId
+                  ? target.command.itemId
+                  : undefined
+              }
+            />
+          </article>
+        ))
+      }
+    </ChatTranscript>
+  );
+  try {
+    await act(async () => root.render(render()));
+    const pane = host.querySelector<HTMLDivElement>(".chat-transcript")!;
+    scrollGeometry(pane);
+    expect(host.querySelector('[data-turn-index="1"]')).toBeNull();
+    await act(async () => root.render(render(reveal)));
+    const selected = host.querySelector<HTMLDetailsElement>(
+      '[data-turn-index="1"] details[data-command-id="duplicate-command"]',
+    )!;
+    expect(finish).toHaveBeenCalledExactlyOnceWith(true);
+    expect(selected.open).toBe(true);
+    expect(selected.parentElement?.closest("details")?.open).toBe(true);
+    expect(document.activeElement).toBe(selected.querySelector("summary"));
+    expect(host.querySelector('[data-turn-index="0"] details[data-command-id]')).toBeNull();
+    await act(async () => root.render(render()));
+    expect(selected.isConnected && selected.open).toBe(true);
+    expect(selected.querySelector("pre")?.textContent).toBe("main:older:duplicate-command");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+test("latest scoped check locates the original command and a re-run does not erase the earlier result", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("ResizeObserver", TestResizeObserver);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const resumeFollowing = { current: null };
+  const changedPaths = [
+    { operation: "update" as const, path: "src/main.ts", movePath: null, diff: "+change" },
+  ];
+  function row(
+    threadId: string,
+    turnId: string,
+    outcome: "passed" | "failed",
+    label: string,
+  ): ChatState["turns"][number] {
+    const check: ProjectCheckEvidence = {
+      id: "lint",
+      label,
+      threadId,
+      turnId,
+      itemId: "shell",
+      outcome,
+      freshness: "unknown",
+      scope: ["src/main.ts"],
+      ...(outcome === "failed" && { counts: { passed: 5, failed: 1, skipped: 2 } }),
+    };
+    return {
+      requestId: `${threadId}-${turnId}`,
+      status: "completed",
+      prompt: "check",
+      threadId,
+      turnId,
+      durationMs: 2000,
+      approvals: [],
+      closedApprovalKeys: [],
+      items: [
+        {
+          kind: "command",
+          itemId: "shell",
+          final: true,
+          command: "vp check " + "src/main.ts",
+          output: `${turnId} output`,
+          cwd: ".",
+          status: outcome === "passed" ? "completed" : "failed",
+          exitCode: outcome === "passed" ? 0 : 1,
+          check,
+        },
+        { kind: "reply", itemId: "reply", text: "reply", final: true, phase: "final_answer" },
+      ],
+    };
+  }
+  const failing = row("main", "first", "failed", "文件检查");
+  const passing = row("main", "second", "passed", "文件检查");
+  const foreign = row("side", "after", "passed", "侧聊的检查");
+  const change: ChatState["turns"][number] = {
+    ...passing,
+    turnId: "change",
+    requestId: "change",
+    items: [
+      {
+        kind: "fileChange",
+        itemId: "edit",
+        status: "completed",
+        final: true,
+        changes: changedPaths,
+        checksChanged: [{ threadId: "main", turnId: "second", itemId: "shell" }],
+      },
+    ],
+  };
+  const unverified: ChatState["turns"][number] = {
+    ...change,
+    turnId: "ordinary",
+    requestId: "ordinary",
+    items: [
+      {
+        kind: "command",
+        itemId: "shell",
+        command: "vp check",
+        cwd: ".",
+        status: "completed",
+        final: true,
+        output: "ordinary output",
+        exitCode: 0,
+      },
+    ],
+  };
+  function Fixture({ turns }: { turns: ChatState["turns"] }) {
+    const [target, setTarget] = useState<CommandTarget>();
+    const changes = loadedCheckChanges(turns);
+    return (
+      <>
+        <RevealCommand.Provider value={setTarget}>
+          <ThreadCheckChanges.Provider value={changes}>
+            <ThreadSummary
+              repository={{ phase: "unavailable" }}
+              workspace={{ name: "fixture", path: "." }}
+              visible
+              threadId="main"
+              turns={turns}
+              onContentChange={() => {}}
+              onOpenChanges={() => {}}
+              onEscape={() => {}}
+            />
+          </ThreadCheckChanges.Provider>
+        </RevealCommand.Provider>
+        <ChatTranscript
+          turns={turns}
+          historyStatus="ready"
+          resumeFollowing={resumeFollowing}
+          reveal={
+            target && { turnId: target.turnId, command: target, finish: () => setTarget(undefined) }
+          }
+        >
+          {turns.map((turn, index) => (
+            <article key={turn.requestId} data-turn-index={index}>
+              <TurnMessages
+                turn={turn}
+                checkChanges={changes}
+                revealCommandId={
+                  target?.threadId === turn.threadId && target?.turnId === turn.turnId
+                    ? target?.itemId
+                    : undefined
+                }
+              />
+            </article>
+          ))}
+        </ChatTranscript>
+      </>
+    );
+  }
+  const checkLink = () => host.querySelector<HTMLButtonElement>("button.thread-summary-check")!;
+  try {
+    await act(async () => root.render(<Fixture turns={[failing, unverified, foreign]} />));
+    const pane = host.querySelector<HTMLDivElement>(".chat-transcript")!;
+    scrollGeometry(pane);
+    expect(checkLink().textContent).toBe("文件检查 · 失败当前适用性未知");
+    expect(host.querySelector(".thread-summary [role=status]")).toBeNull();
+    await act(async () => checkLink().click());
+    const original = host.querySelector<HTMLDetailsElement>(
+      '[data-turn-index="0"] details[data-command-id]',
+    )!;
+    expect(document.activeElement).toBe(original.querySelector("summary"));
+    expect(original.textContent).toContain("通过 5 · 失败 1 · 跳过 2");
+    expect(
+      [...host.querySelectorAll("pre")].filter((entry) => entry.textContent === "first output"),
+    ).toHaveLength(1);
+
+    await act(async () =>
+      root.render(<Fixture turns={[failing, unverified, passing, change, foreign]} />),
+    );
+    expect(checkLink().textContent).toBe("文件检查 · 通过检查后有改动");
+    expect(original.open && original.isConnected).toBe(true);
+    await act(async () => checkLink().click());
+    const rerun = host.querySelector<HTMLDetailsElement>(
+      '[data-turn-index="2"] details[data-command-id]',
+    )!;
+    expect(document.activeElement).toBe(rerun.querySelector("summary"));
+    expect(rerun.textContent).toContain("检查后有改动");
+    expect(rerun.textContent).not.toContain("跳过");
+    expect(original.textContent).toContain("first output");
+    expect(rerun.textContent).toContain("second output");
+    expect(host.querySelector("aside")?.textContent).not.toContain("侧聊的检查");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
 
 test("a body search jump focuses the original older turn even with identical text and a new tail", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

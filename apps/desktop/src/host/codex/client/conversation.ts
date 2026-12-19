@@ -1,3 +1,9 @@
+import { assertRootWriter, ownsEngineRequest } from "./nativeChildAuthority.ts";
+import {
+  spawnParent,
+  verifySpawnedChildParent,
+  type VerifiedChildScope,
+} from "../threads/projectThreads.ts";
 import {
   checkThreadWriter,
   trackThreadWriter,
@@ -78,11 +84,8 @@ import { clarifySpec } from "../turns/clarify.ts";
 import { openAppServer, type FileApprovalReply, type Packet } from "./appServer.ts";
 import { optInToNativeMemory } from "../resources/nativeMemory.ts";
 import { revertForEdit } from "../turns/editResend.ts";
-import {
-  createDesktopToolTurn,
-  prepareDesktopToolSpecs,
-  unavailableDesktopTool,
-} from "../turns/desktopToolProtocol.ts";
+import { createDesktopToolTurn, unavailableDesktopTool } from "../turns/desktopToolProtocol.ts";
+import { createDesktopToolRegistration } from "../turns/desktopToolRegistration.ts";
 import { type DesktopToolRequest, type DesktopTools } from "../../platform/toolContract.ts";
 
 import {
@@ -107,10 +110,32 @@ import type {
   SubmitMessage,
 } from "@shared/conversation/conversation.ts";
 
+export type TurnTerminalEvidence = Readonly<{
+  type: "completed" | "interrupted" | "failed";
+  threadId: string;
+  turnId: string;
+  durationMs?: number;
+}>;
+
+/** Consumes already-received evidence and seals its window without waiting. */
+export type TakeSupplementalTurnTerminal = () => TurnTerminalEvidence | undefined;
+
+type SettlingTerminal = {
+  turnId: string;
+  status: "completed" | "interrupted";
+  durationMs?: number;
+  evidence?: TurnTerminalEvidence;
+};
+
 export type ConversationOptions = {
   engineOverrides?: import("../../../shared/settings/effectivePolicy.ts").EngineOverrides;
   binary?: string;
   resumeThreadId?: string;
+  /** The caller is an explicit, active desktop continuation in a registered project. */
+  nativeChildContinuation?: VerifiedChildScope & {
+    isCurrent: () => boolean;
+    boundParentIds: readonly string[];
+  };
   initialThreadName?: string;
   useProviderDefault?: boolean;
   projectId?: string;
@@ -124,7 +149,12 @@ export type ConversationOptions = {
   checkResumedBudgetOwner?: (threadMetadata: unknown) => void | Promise<void>;
   mode?: SendPolicy;
   fullAccessAvailable?: () => boolean;
-  onEvent: (event: ConversationEvent) => void;
+  /** Only owners that seal the reader before releasing the submission should opt in. */
+  supplementalTurnTerminalEvidence?: true;
+  onEvent: (
+    event: ConversationEvent,
+    takeSupplementalTerminal?: TakeSupplementalTurnTerminal,
+  ) => void;
   onRecoveryPacket?: (packet: Packet) => void;
   signal?: AbortSignal;
   artifactReceipts?: ArtifactReceipts;
@@ -146,6 +176,7 @@ export type ConversationOptions = {
 
 type PendingTurn = {
   id?: string;
+  nextFileAttachmentIndex?: number;
   hasImages: boolean;
   hasFiles: boolean;
   interrupt?: Promise<void>;
@@ -233,6 +264,7 @@ export async function openConversation({
   engineOverrides,
   binary,
   resumeThreadId,
+  nativeChildContinuation,
   initialThreadName,
   useProviderDefault,
   projectId,
@@ -247,6 +279,7 @@ export async function openConversation({
   mode = "read-only",
   fullAccessAvailable,
   onEvent: publish,
+  supplementalTurnTerminalEvidence,
   onRecoveryPacket,
   signal,
   enableFileApprovals = false,
@@ -259,30 +292,26 @@ export async function openConversation({
   computerSelected: isComputerSelected,
   commandConsent,
 }: ConversationOptions) {
-  if (
-    (managementTools &&
-      (localChat ||
-        typeof managementTools.call !== "function" ||
-        managementTools.specs.some(
-          ({ name }) => isComputerToolName(name) || name === clarifySpec.name,
-        ))) ||
-    (computerTool &&
-      (typeof computerTool.call !== "function" ||
-        !computerTool.specs.length ||
-        computerTool.specs.some(({ name }) => !isComputerToolName(name))))
-  )
-    throw new Error("Invalid desktop tool owner");
-  const desktopTools: DesktopTools | undefined =
-    computerTool && !ephemeral
-      ? {
-          specs: [...(managementTools?.specs ?? []), ...computerTool.specs],
-          call(request, signal) {
-            if (isComputerToolName(request.name)) return computerTool.call(request, signal);
-            if (!managementTools) throw new Error("Invalid desktop tool owner");
-            return managementTools.call(request, signal);
-          },
-        }
-      : managementTools;
+  function assertChildContinuation() {
+    if (
+      nativeChildContinuation &&
+      (resumeThreadId !== nativeChildContinuation.threadId ||
+        mode !== "read-only" ||
+        ephemeral ||
+        localChat ||
+        persistentReview ||
+        !nativeChildContinuation.isCurrent())
+    )
+      throw new Error("已核验的子代理会话仅允许明确选择后的只读续聊。");
+  }
+  assertChildContinuation();
+  const toolRegistration = createDesktopToolRegistration({
+    managementTools,
+    computerTool,
+    localChat,
+    ephemeral,
+  });
+  const callDesktopTool = toolRegistration.call;
   if (
     persistentReview &&
     (mode !== "read-only" ||
@@ -290,7 +319,7 @@ export async function openConversation({
       ephemeral ||
       localChat ||
       resumeThreadId !== undefined ||
-      desktopTools ||
+      callDesktopTool ||
       enableFileApprovals ||
       onRecoveryPacket)
   )
@@ -309,18 +338,13 @@ export async function openConversation({
     (localChat && mode !== "request-approval" && (mode !== "read-only" || enableFileApprovals))
   )
     throw new Error("Invalid local chat policy");
-  const registerClarify = Boolean(enableDefaultQuestions) && !ephemeral && !persistentReview;
-  const desktopToolSpecs = prepareDesktopToolSpecs([
-    ...(desktopTools?.specs ?? []),
-    ...(registerClarify ? [clarifySpec] : []),
-  ]);
-  const desktopToolNames = new Set(
-    desktopToolSpecs.filter(({ name }) => name !== clarifySpec.name).map(({ name }) => name),
-  );
-  const computerToolNames = new Set<string>(computerTool?.specs.map(({ name }) => name));
-  const managementToolNames = new Set(
-    [...desktopToolNames].filter((name) => !isComputerToolName(name)),
-  );
+  const {
+    registerClarify,
+    desktopToolSpecs,
+    desktopToolNames,
+    computerToolNames,
+    managementToolNames,
+  } = toolRegistration.snapshot(Boolean(enableDefaultQuestions), persistentReview);
   if (
     agentsConcurrencyLimit !== undefined &&
     (!isAgentsConcurrencyLimit(agentsConcurrencyLimit) || localChat || resumeThreadId !== undefined)
@@ -350,11 +374,13 @@ export async function openConversation({
   // sent, a later ordinary send must explicitly leave it, even after a failed turn.
   let resetPlan = false;
   let active: PendingTurn | undefined;
+  let settlingTerminal: SettlingTerminal | undefined;
   let preparingTurn = false;
   let lastOwnedTurn: string | undefined;
   let usageProvider: string | undefined;
   let usageIdentity: UsageIdentity | undefined;
   let disconnected: Error | undefined;
+  let childWriter = false;
 
   let recipientLifetime = new AbortController();
   let recipientEpoch = randomUUID();
@@ -367,6 +393,7 @@ export async function openConversation({
   }
   let releaseWriter: (() => void) | undefined;
   function disconnect(reason: Error) {
+    settlingTerminal = undefined;
     releaseWriter?.();
     recipientLifetime.abort();
     disconnected ??= active?.hasFiles
@@ -381,9 +408,29 @@ export async function openConversation({
     active = undefined;
   }
 
-  function onEvent(event: ConversationEvent) {
+  function onEvent(
+    event: ConversationEvent,
+    takeSupplementalTerminal?: TakeSupplementalTurnTerminal,
+  ) {
     active?.watch?.observe(event);
-    publish(event);
+    if (takeSupplementalTerminal) publish(event, takeSupplementalTerminal);
+    else publish(event);
+  }
+
+  function openTerminalEvidence(
+    turnId: string,
+    status: SettlingTerminal["status"],
+    durationMs: number | undefined,
+  ): TakeSupplementalTurnTerminal {
+    const receipt: SettlingTerminal = { turnId, status, durationMs };
+    settlingTerminal = receipt;
+    return () => {
+      if (settlingTerminal === receipt) settlingTerminal = undefined;
+      // Disconnect seals intake, but does not erase evidence already received by this owner.
+      const evidence = receipt.evidence;
+      receipt.evidence = undefined;
+      return evidence;
+    };
   }
 
   function monitor(turn: PendingTurn, id: string) {
@@ -462,7 +509,31 @@ export async function openConversation({
       if (observed === "default" && active?.requestedMode === "default") resetPlan = false;
       return;
     }
-    if (!active) return reply?.("decline");
+    if (!active) {
+      if (reply) return reply("decline");
+      const receipt = settlingTerminal;
+      const terminal = params.turn;
+      if (
+        !receipt ||
+        disconnected ||
+        signal?.aborted ||
+        method !== "turn/completed" ||
+        terminal?.id !== receipt.turnId
+      )
+        return;
+      if (receipt.evidence && receipt.evidence.type !== receipt.status) return;
+      const { status } = terminal;
+      if (status !== "completed" && status !== "interrupted" && status !== "failed") return;
+      const durationMs = readTurnDurationMs(terminal.durationMs);
+      if (
+        status !== receipt.status ||
+        (receipt.durationMs === undefined &&
+          receipt.evidence === undefined &&
+          durationMs !== undefined)
+      )
+        receipt.evidence = { type: status, threadId, turnId: receipt.turnId, durationMs };
+      return;
+    }
     if (!reply && params.item?.type === "imageGeneration") {
       const { turnId } = params;
       if (
@@ -529,13 +600,20 @@ export async function openConversation({
       const { status } = params.turn;
       if (status === "completed" || status === "interrupted") {
         const durationMs = readTurnDurationMs(params.turn.durationMs);
+        const takeSupplementalTerminal =
+          supplementalTurnTerminalEvidence && !disconnected && !signal?.aborted
+            ? openTerminalEvidence(turnId, status, durationMs)
+            : undefined;
         turn.resolve();
-        onEvent({
-          type: status,
-          threadId,
-          turnId,
-          ...(durationMs === undefined ? {} : { durationMs }),
-        });
+        onEvent(
+          {
+            type: status,
+            threadId,
+            turnId,
+            ...(durationMs === undefined ? {} : { durationMs }),
+          },
+          takeSupplementalTerminal,
+        );
       } else {
         const message =
           typeof params.turn.error?.message === "string" ? params.turn.error.message : "";
@@ -667,6 +745,17 @@ export async function openConversation({
     // The lane can consume questions, but its turn is not bound when opening a thread.
     defaultModeQuestions: Boolean(enableDefaultQuestions) && !ephemeral && !persistentReview,
     conversation: true,
+    ownsConversationRequest(packet) {
+      const turn = active;
+      if (childWriter || !turn?.dispatched || turn.interrupt || disconnected || signal?.aborted)
+        return false;
+      // These handlers already wait for the exact receipt before prompting or acting.
+      return ownsEngineRequest(
+        packet.params,
+        { threadId, turnId: turn.id },
+        packet.method !== "mcpServer/elicitation/request",
+      );
+    },
     binary,
     workspace: cwd,
     signal,
@@ -740,7 +829,8 @@ export async function openConversation({
                 params.environmentId,
               ).catch(() => undefined);
             }
-            if (unsupportedGuiResource(source?.plugin)) return false;
+            if (!current() || requestSignal.aborted || unsupportedGuiResource(source?.plugin))
+              return false;
             return desktopConsent(packet.params, current, requestSignal, source);
           }
         : undefined,
@@ -819,6 +909,7 @@ export async function openConversation({
     assertFullAccessAvailable(mode, fullAccessAvailable);
     if (resumeThreadId) {
       await checkThreadWriter(resumeThreadId);
+      assertChildContinuation();
       releaseWriter = trackThreadWriter(resumeThreadId);
     }
     const result =
@@ -893,7 +984,22 @@ export async function openConversation({
       throw new Error("引擎未确认保存本地聊天。");
     if (ephemeral && result?.thread?.ephemeral !== true)
       throw new Error("引擎未确认临时聊天，未发送消息。");
-    threadId = await verifyThreadPolicy(result, cwd, mode, resumeThreadId);
+    const loadedThreadId = await verifyThreadPolicy(result, cwd, mode, resumeThreadId);
+    if (nativeChildContinuation) {
+      assertChildContinuation();
+      const { parentThreadId, boundParentIds } = nativeChildContinuation;
+      if (
+        result?.thread?.ephemeral !== false ||
+        result.thread.attachedToThreadId != null ||
+        spawnParent(result.thread) !== parentThreadId ||
+        (await verifySpawnedChildParent(server, cwd, signal, loadedThreadId, boundParentIds)) !==
+          parentThreadId
+      )
+        throw new Error("无法确认子代理会话恢复回执中的父线程归属，消息未发送。");
+      assertChildContinuation();
+      childWriter = true;
+    } else assertRootWriter(result?.thread);
+    threadId = loadedThreadId;
     if (!ephemeral && !disconnected) releaseWriter ??= trackThreadWriter(threadId);
     if (initialThreadName !== undefined) {
       if (result?.thread?.ephemeral !== false) throw new Error("引擎未确认保存电脑任务会话。");
@@ -1046,6 +1152,11 @@ export async function openConversation({
       throw new ConversationProviderMismatch("所选模型不在当前供应商的模型列表中，请重新选择。");
   }
 
+  function assertChildSendCurrent() {
+    if (childWriter && !nativeChildContinuation?.isCurrent())
+      throw new Error("子代理会话仅支持明确选择后的只读续聊。");
+  }
+
   async function sendMessage(
     text: string,
     inputImages?: string[],
@@ -1057,6 +1168,7 @@ export async function openConversation({
   ): Promise<void> {
     if (disconnected) throw disconnected;
     if (active || preparingTurn) throw new Error("A Codex turn is already in progress");
+    assertChildSendCurrent();
     if (!pluginsAllowedByThread(resources)) throw invalidComposerResources();
     const images = validateImageInputs(inputImages);
     const attachments = validateFileAttachments(inputAttachments);
@@ -1070,6 +1182,8 @@ export async function openConversation({
     const review = computerReview ? undefined : target;
     if (computerReview && (localChat || mode !== "read-only" || plan || resources.length))
       throw new Error("电脑辅助审查需要只读项目会话。");
+    if (childWriter && (computerSelected || target || plan))
+      throw new Error("子代理会话仅支持明确选择后的只读续聊。");
     if (persistentReview && !review) throw new Error("独立审查需要审查目标。");
     if (
       review &&
@@ -1112,6 +1226,7 @@ export async function openConversation({
     let computerRecipientSignal: AbortSignal;
     let computerRecipient: Awaited<ReturnType<typeof verifyComputerRecipient>>;
     // Reserve the send slot across both asynchronous steps, before active owns the turn.
+    settlingTerminal = undefined;
     preparingTurn = true;
     try {
       if (attachments.length)
@@ -1195,7 +1310,8 @@ export async function openConversation({
           AbortSignal.any([operation, computerRecipientSignal]),
         ),
     };
-    const defaultQuestions = !plan && !review && Boolean(enableDefaultQuestions?.());
+    const defaultQuestions =
+      !childWriter && !plan && !review && Boolean(enableDefaultQuestions?.());
     const clarifyAvailable = registerClarify && defaultQuestions && !computerReview;
     const turnToolNames = new Set(
       review
@@ -1256,54 +1372,56 @@ export async function openConversation({
         artifactIds: new Set(),
         hasImages: images.length > 0,
         hasFiles: attachments.length > 0,
+        nextFileAttachmentIndex: staged?.preparedFiles.length ?? 0,
         commands:
           mode === "request-approval"
             ? createCommandApprovals(cwd, commandConsent, onEvent)
             : undefined,
-        desktopTools: turnToolNames.size
-          ? createDesktopToolTurn(
-              threadId,
-              turnToolNames,
-              (request, signal) => {
-                if (request.name === clarifySpec.name) {
-                  if (
-                    !clarifyAvailable ||
-                    !turn.questions ||
-                    turn !== active ||
-                    turn.questionsClosed ||
-                    turn.id !== request.turnId ||
-                    !enableDefaultQuestions?.()
-                  )
-                    throw new Error("澄清问题已失效。");
-                  return turn.questions.clarify(
-                    threadId,
-                    request.turnId,
-                    request.arguments,
+        desktopTools:
+          !childWriter && turnToolNames.size
+            ? createDesktopToolTurn(
+                threadId,
+                turnToolNames,
+                (request, signal) => {
+                  if (request.name === clarifySpec.name) {
+                    if (
+                      !clarifyAvailable ||
+                      !turn.questions ||
+                      turn !== active ||
+                      turn.questionsClosed ||
+                      turn.id !== request.turnId ||
+                      !enableDefaultQuestions?.()
+                    )
+                      throw new Error("澄清问题已失效。");
+                    return turn.questions.clarify(
+                      threadId,
+                      request.turnId,
+                      request.arguments,
+                      signal,
+                    );
+                  }
+                  if (!callDesktopTool) throw new Error("Invalid desktop tool owner");
+                  const computer = isComputerToolName(request.name);
+                  if (computer) {
+                    request.computerPermissionMode = mode;
+                    request.observeComputerApproval = (event) => turn.watch?.observe(event);
+                    if (computerRecipient) {
+                      const { reviewIdentity: _, ...recipient } = computerRecipient;
+                      request.computerRecipient = recipient;
+                    }
+                    request.computerRecipientSignal = computerRecipientSignal;
+                    request.computerActionReview = computerReviewer;
+                  }
+                  return callDesktopTool(
+                    request.name === "theme_create" ? { ...request, themeImages } : request,
                     signal,
                   );
-                }
-                if (!desktopTools) throw new Error("Invalid desktop tool owner");
-                const computer = isComputerToolName(request.name);
-                if (computer) {
-                  request.computerPermissionMode = mode;
-                  request.observeComputerApproval = (event) => turn.watch?.observe(event);
-                  if (computerRecipient) {
-                    const { reviewIdentity: _, ...recipient } = computerRecipient;
-                    request.computerRecipient = recipient;
-                  }
-                  request.computerRecipientSignal = computerRecipientSignal;
-                  request.computerActionReview = computerReviewer;
-                }
-                return desktopTools.call(
-                  request.name === "theme_create" ? { ...request, themeImages } : request,
-                  signal,
-                );
-              },
-              computerTimings,
-            )
-          : undefined,
+                },
+                computerTimings,
+              )
+            : undefined,
         questions:
-          plan || defaultQuestions
+          !childWriter && (plan || defaultQuestions)
             ? createPlanQuestions((event) => {
                 if (!ephemeral && event.type === "planQuestionClosed" && event.answered) {
                   try {
@@ -1321,6 +1439,7 @@ export async function openConversation({
               })
             : undefined,
         approvals:
+          !childWriter &&
           !plan &&
           !review &&
           (typeof enableFileApprovals === "function" ? enableFileApprovals() : enableFileApprovals)
@@ -1351,6 +1470,7 @@ export async function openConversation({
       ) => {
         if (commit) await commit();
         if (active !== turn) throw disconnected ?? new Error("Codex turn closed");
+        assertChildSendCurrent();
         assertFullAccessAvailable(mode, fullAccessAvailable);
         if (computerSelected && !isComputerSelected?.()) throw new ComputerSelectionUnavailable();
         beforeDispatchComputer?.();
@@ -1395,6 +1515,7 @@ export async function openConversation({
             type: "turn",
             threadId,
             turnId: turn.id,
+            ...(staged && { fileAttachments: staged.preparedFiles }),
             ...(startedAtMs === undefined ? {} : { startedAtMs }),
             ...(display ? { modelDisplay: display } : {}),
           });
@@ -1551,7 +1672,7 @@ export async function openConversation({
       onReverted: () => void,
       commit?: () => Promise<void>,
     ) {
-      if (localChat || active || disconnected || resumeThreadId !== threadId)
+      if (childWriter || localChat || active || disconnected || resumeThreadId !== threadId)
         throw new Error("只能编辑当前空闲的已保存会话。");
       if (!canRevertSavedHistory) throw new Error("当前引擎没有确认分页会话历史，无法编辑重发。");
       await revertForEdit(server.request, cwd, threadId, edit, assertCurrent, commit);
@@ -1576,8 +1697,15 @@ export async function openConversation({
         15_000,
         { failure: () => new Error("重新核对引擎权限超时。") },
       );
-      verifyProvider(receipt, true);
-      await verifyThreadPolicy(receipt, cwd, mode, threadId);
+      try {
+        verifyProvider(receipt, true);
+        assertRootWriter(receipt?.thread);
+        await verifyThreadPolicy(receipt, cwd, mode, threadId);
+      } catch (error) {
+        // The engine may already have rebound the writer. Never reuse the old grant.
+        await close().catch(() => undefined);
+        throw error;
+      }
     },
     listMcpDirectory: (signal: AbortSignal) => readMcpDirectory(server.request, signal, threadId),
     verifyComposerResources,

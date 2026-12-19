@@ -7,9 +7,12 @@ import {
   isAttachmentName,
   MAX_FILE_ATTACHMENTS,
   previewDocumentName,
+  type AttachmentPreparation,
   type ComposerFileAttachment,
   type FileAttachmentDisplay,
 } from "@shared/composer/attachmentInput.ts";
+
+import { attachmentPreparation, incompleteDocumentNote } from "./attachmentPreparation.ts";
 
 const header =
   "\n\nFiles attached by the user. Each record contains file data as text or a local copy path:\n";
@@ -41,6 +44,17 @@ export async function stageComposerAttachments(
   let batch: string | undefined;
   try {
     const lines: string[] = [];
+    const preparedFiles: FileAttachmentDisplay[] = [];
+    function addRecord(
+      record: Parameters<typeof attachmentPreparation>[0] & {
+        path?: string;
+      },
+      source?: { documentText: string },
+    ) {
+      lines.push(JSON.stringify(record));
+      const preparation = attachmentPreparation(record, source);
+      preparedFiles.push({ name: record.name, index: preparedFiles.length, preparation });
+    }
     let inlineRemaining = maxInlineTotal;
     for (const [index, { name, base64 }] of attachments.entries()) {
       const bytes = Buffer.from(base64, "base64");
@@ -49,7 +63,7 @@ export async function stageComposerAttachments(
         : inlineFileText(bytes, inlineRemaining);
       if (text !== undefined) {
         inlineRemaining -= bytes.length;
-        lines.push(JSON.stringify({ name, text }));
+        addRecord({ name, text });
         continue;
       }
       if (!directory) throw new ComposerAttachmentStageError();
@@ -86,29 +100,28 @@ export async function stageComposerAttachments(
                 documentPage.hasMoreRows ||
                 documentPage.hasMoreColumns
               : documentPage !== undefined && documentPage.pageCount > 1);
-          lines.push(
-            JSON.stringify({
+          addRecord(
+            {
               name,
               path,
               documentExcerpt,
               documentExcerptRange: range,
-              ...(incomplete && {
-                documentNote:
-                  "This excerpt is incomplete; the staged attachment contains additional content.",
-              }),
-            }),
+              ...(incomplete && { documentNote: incompleteDocumentNote }),
+            },
+            { documentText },
           );
         } catch (error) {
           const message = error instanceof Error ? error.message : undefined;
           const previewError =
             Object.values(projectFileErrors).find((value) => value === message) ??
             "无法提取此文档的文字。";
-          lines.push(JSON.stringify({ name, path, previewError }));
+          addRecord({ name, path, previewError });
         }
-      } else lines.push(JSON.stringify({ name, path }));
+      } else addRecord({ name, path });
     }
     const appendix = header + lines.join("\n");
     return {
+      preparedFiles,
       append(text: string, textElements: TextElement[]) {
         return {
           text: text + appendix,
@@ -185,8 +198,15 @@ export function readComposerAttachmentAppendix(text: string, elements: unknown) 
   if (!appendix.startsWith(header)) return { text, files: [] };
   const lines = appendix.slice(header.length).split("\n");
   if (lines.length > MAX_FILE_ATTACHMENTS) return { text, files: [] };
-  const files: { name: string; preview?: string; documentPath?: string }[] = [];
+  const files: {
+    name: string;
+    preparation?: AttachmentPreparation;
+    preview?: string;
+    documentPath?: string;
+  }[] = [];
   let inlineRemaining = maxInlineTotal;
+  // Account for previous previews without changing legacy inline text validation.
+  let excerptBytes = 0;
   for (const line of lines) {
     try {
       const attachment = JSON.parse(line);
@@ -207,10 +227,15 @@ export function readComposerAttachmentAppendix(text: string, elements: unknown) 
       }
       files.push({
         name: attachment.name,
+        preparation: attachmentPreparation(attachment, {
+          remainingBytes: inlineRemaining - excerptBytes,
+        }),
         ...(!bytes &&
           previewDocumentName.test(attachment.name) && { documentPath: attachment.path as string }),
         ...(bytes && plainTextName.test(attachment.name) && { preview: attachment.text }),
       });
+      if (!bytes && typeof attachment.documentExcerpt === "string")
+        excerptBytes += Buffer.byteLength(attachment.documentExcerpt);
     } catch {
       return { text, files: [] };
     }

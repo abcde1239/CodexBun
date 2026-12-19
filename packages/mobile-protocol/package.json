@@ -6,6 +6,7 @@
     ".": "./status.ts",
     "./pairing": "./pairing.ts",
     "./chats": "./chats.ts",
+    "./checks": "./checks.ts",
     "./computerApproval": "./computerApproval.ts",
     "./resources": "./resources.ts",
     "./notifications": "./notifications.ts"

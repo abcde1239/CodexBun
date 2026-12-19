@@ -1,5 +1,5 @@
 import {
-  resourceDisplayName,
+  resourceReferenceAppearance,
   resourceKindNames,
   resourceOrder,
 } from "@codexbun/presentation/resources";
@@ -141,41 +141,44 @@ export function ResourcePicker({
           {section.title}
         </Text>
       )}
-      renderItem={({ item }) => (
-        <ControlPressable
-          key={item.handle}
-          accessibilityRole="button"
-          accessibilityLabel={`${resourceKindNames[item.kind]} ${resourceDisplayName(item.name, item.presentation?.displayName)}`}
-          onPress={() => {
-            if (epoch === cache.resourceEpoch())
-              choose(
-                item,
-                result?.catalogs.find((catalog) => catalog.references.includes(item))
-                  ?.inlineReferences === true,
-              );
-          }}
-          style={({ pressed }) => ({
-            minHeight: 54,
-            paddingHorizontal: 10,
-            paddingVertical: 7,
-            borderRadius: 12,
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 8,
-            backgroundColor: pressed ? c.tint : c.fill,
-          })}
-        >
-          <View style={{ flex: 1, gap: 4 }}>
-            <ResourceMention item={item} />
-            {!!item.presentation?.shortDescription && (
-              <Text numberOfLines={1} style={{ color: c.soft, marginLeft: 29, fontSize: 13 }}>
-                {item.presentation.shortDescription}
-              </Text>
-            )}
-          </View>
-        </ControlPressable>
-      )}
+      renderItem={({ item }) => {
+        const { label, description } = resourceReferenceAppearance(item);
+        return (
+          <ControlPressable
+            key={item.handle}
+            accessibilityRole="button"
+            accessibilityLabel={`${resourceKindNames[item.kind]} ${label}`}
+            onPress={() => {
+              if (epoch === cache.resourceEpoch())
+                choose(
+                  item,
+                  result?.catalogs.find((catalog) => catalog.references.includes(item))
+                    ?.inlineReferences === true,
+                );
+            }}
+            style={({ pressed }) => ({
+              minHeight: 54,
+              paddingHorizontal: 10,
+              paddingVertical: 7,
+              borderRadius: 12,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              backgroundColor: pressed ? c.tint : c.fill,
+            })}
+          >
+            <View style={{ flex: 1, gap: 4 }}>
+              <ResourceMention item={item} />
+              {!!description && (
+                <Text numberOfLines={1} style={{ color: c.soft, marginLeft: 29, fontSize: 13 }}>
+                  {description}
+                </Text>
+              )}
+            </View>
+          </ControlPressable>
+        );
+      }}
       ListFooterComponent={
         <>
           {loading && (

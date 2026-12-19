@@ -10,13 +10,14 @@ import {
 } from "../../platform/process/processStop.ts";
 
 const serviceCloseGraceMs = 1500;
+const lanStartupMs = 8000;
 
 export function mobileServiceEnvironment(bridgeKey: string): NodeJS.ProcessEnv {
   const serviceKeys =
     /^(?:MOBILE_(?:PUBLIC_ORIGIN|DEVICE_ALIAS|QUICK_TUNNEL|PAIR_PORT|PAIR_ADMIN_PORT)|CLOUDFLARED_PATH|CODEXBUN_PUSH_(?:PROVIDER|ENDPOINT|ACCESS_TOKEN))$/i;
   const base = engineEnvironment(false);
   for (const name of Object.keys(base)) {
-    if (/^(?:OPENAI_|CODEX_|SSH_AUTH_SOCK$)/i.test(name)) delete base[name];
+    if (/^(?:OPENAI_|CODEX_|SSH_AUTH_SOCK$|MOBILE_LAN_ADDRESS$)/i.test(name)) delete base[name];
   }
   return {
     ...base,
@@ -29,8 +30,24 @@ export function startManagedMobileService(
   env: NodeJS.ProcessEnv,
   entry = fileURLToPath(new URL("../mobile-server/pair.js", import.meta.url)),
 ) {
+  const lan = !!env.MOBILE_LAN_ADDRESS;
+  let started: ((ready: boolean) => void) | undefined;
+  let startup: ReturnType<typeof setTimeout> | undefined;
+  const ready = lan
+    ? new Promise<boolean>((resolve) => {
+        started = resolve;
+        startup = setTimeout(() => resolve(false), lanStartupMs);
+      })
+    : undefined;
+  function settleStartup(value: boolean) {
+    clearTimeout(startup);
+    started?.(value);
+    started = undefined;
+  }
   let status: string | undefined;
   let closing: Promise<ProcessTermination> | undefined;
+  // A bounded close attempt may time out before the child actually closes.
+  const stopped = Promise.withResolvers<void>();
   let active: ReturnType<typeof launch> | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let retryAt: number | undefined;
@@ -39,9 +56,10 @@ export function startManagedMobileService(
   function launch() {
     retryAt = undefined;
     missing = false;
-    status =
-      env.MOBILE_QUICK_TUNNEL !== "session" &&
-      (env.MOBILE_PUBLIC_ORIGIN || env.MOBILE_QUICK_TUNNEL !== "1")
+    status = lan
+      ? "正在启动临时局域网配对服务…"
+      : env.MOBILE_QUICK_TUNNEL !== "session" &&
+          (env.MOBILE_PUBLIC_ORIGIN || env.MOBILE_QUICK_TUNNEL !== "1")
         ? "正在启动本机配对服务…"
         : limitedRetries
           ? "正在重试申请 Cloudflare 临时地址（上次申请返回 429）…"
@@ -56,7 +74,7 @@ export function startManagedMobileService(
     const lines = createInterface({ input: child.stdout });
     lines.on("line", (line) => {
       if (closing) return;
-      if (line === "CODEXBUN_TUNNEL_ALLOCATED") {
+      if (!lan && line === "CODEXBUN_TUNNEL_ALLOCATED") {
         limitedRetries = 0;
         status =
           "已取得临时地址，正在连接 Cloudflare 边缘节点。若持续等待，请检查出站 TCP/UDP 7844。";
@@ -64,6 +82,7 @@ export function startManagedMobileService(
       if (line === "CODEXBUN_MOBILE_READY") {
         limitedRetries = 0;
         status = undefined;
+        settleStartup(true);
       }
     });
     child.on("error", () => {
@@ -75,7 +94,15 @@ export function startManagedMobileService(
     void lifecycle.closed.then((code) => {
       lines.close();
       if (active?.child === child) active = undefined;
-      if (closing) return;
+      if (closing) {
+        stopped.resolve();
+        return;
+      }
+      if (lan) {
+        status = "临时局域网配对服务已停止。可退出局域网模式并恢复固定连接。";
+        settleStartup(false);
+        return;
+      }
       let delayMinutes = 1;
       switch (code) {
         case 72:
@@ -101,16 +128,29 @@ export function startManagedMobileService(
     });
     return { child, lifecycle, lines };
   }
-  active = launch();
+  try {
+    active = launch();
+  } catch (error) {
+    settleStartup(false);
+    throw error;
+  }
+  const lanExit = lan ? active.lifecycle.closed : undefined;
   return {
     status: () => status,
+    ready: () => ready ?? Promise.resolve(false),
+    lanExit,
+    stopped: stopped.promise,
     retryInfo: () => ({ retryAt, missing }),
     close() {
-      if (closing) return closing;
+      if (closing) return active ? closing : Promise.resolve<ProcessTermination>("confirmed");
       clearTimeout(retry);
+      settleStartup(false);
       const running = active;
       closing = Promise.resolve().then(async () => {
-        if (!running) return "confirmed";
+        if (!running) {
+          stopped.resolve();
+          return "confirmed";
+        }
         const { child, lifecycle, lines } = running;
         try {
           child.stdin.end();
@@ -118,7 +158,7 @@ export function startManagedMobileService(
           // The stop watcher still handles an already closed or failed pipe.
         }
         const termination = await lifecycle.stop({ graceMs: serviceCloseGraceMs });
-        if (termination === "unconfirmed") {
+        if (termination === "unconfirmed" && active === running) {
           status = "未确认本机配对服务已退出。";
           lines.close();
           releaseProcessIo(child);

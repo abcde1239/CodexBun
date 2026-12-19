@@ -1,4 +1,10 @@
-import type { ResourceKind, ResourceLabel } from "@codexbun/mobile-protocol/chats";
+import type {
+  ResourceKind,
+  ResourceLabel,
+  ResourcePresentation,
+  ResourcePresentationSource,
+  ResourceReference,
+} from "@codexbun/mobile-protocol/chats";
 import { commonMessages } from "./locale.ts";
 
 export const resourceIconPaths: Record<ResourceKind, string> = {
@@ -12,6 +18,69 @@ export const resourceKindNames = commonMessages.resourceKinds;
 
 export function resourceDisplayName(name: string, displayName?: string) {
   return (displayName || name).replace(/^\p{Ll}/u, (letter) => letter.toUpperCase());
+}
+
+// Explicit projection: never spread host catalog metadata into a wire presentation.
+export function serializableResourcePresentation(
+  presentation?: ResourcePresentation,
+  source: ResourcePresentationSource | undefined = presentation?.source,
+): ResourcePresentation | undefined {
+  if (!presentation && !source) return;
+  const result: ResourcePresentation = {};
+  const { displayName, shortDescription, icon } = presentation ?? {};
+  if (typeof displayName === "string" && displayName) result.displayName = displayName;
+  if (typeof shortDescription === "string" && shortDescription)
+    result.shortDescription = shortDescription;
+  if (
+    typeof icon === "string" &&
+    /^(?:https:\/\/|data:image\/(?:png|jpeg|webp|svg\+xml);base64,)/i.test(icon)
+  )
+    result.icon = icon;
+  if (source === "discovered") result.source = source;
+  return Object.keys(result).length ? result : undefined;
+}
+
+export function serializableResourceReference({
+  kind,
+  name,
+  handle,
+  presentation,
+}: ResourceReference): ResourceReference {
+  const face = serializableResourcePresentation(presentation);
+  return { kind, name, handle, ...(face && { presentation: face }) };
+}
+
+const referenceKinds = { skills: "skill", apps: "app", plugins: "plugin" } as const;
+
+export function resourceReferenceAppearance(
+  { kind, name, presentation }: Pick<ResourceLabel, "kind" | "name" | "presentation">,
+  fallback?: { label?: string; description?: string },
+) {
+  const face = serializableResourcePresentation(presentation);
+  return {
+    kind: referenceKinds[kind],
+    label: resourceDisplayName(name, face?.displayName ?? fallback?.label),
+    description: face?.shortDescription ?? fallback?.description,
+    icon: face?.icon,
+    source: face?.source,
+  };
+}
+
+/** Exact scoped matches win; a legacy name is display-only fallback from a complete catalog. */
+export function findResourcePresentation(
+  { kind, name, browseHandle }: Pick<ResourceLabel, "kind" | "name" | "browseHandle">,
+  catalog: { references?: readonly ResourceReference[]; partial: boolean },
+) {
+  const matches = catalog.references?.filter((ref) => ref.kind === kind && ref.name === name);
+  const exact =
+    browseHandle &&
+    (matches?.find((ref) => ref.handle === browseHandle) ??
+      matches?.find((ref) => ref.browseHandle === browseHandle));
+  if (exact) return serializableResourcePresentation(exact.presentation);
+  if (catalog.partial || matches?.length !== 1 || !matches[0].presentation) return;
+  // A name-only match can fill artwork, not attribute a historical reference to this source.
+  const { source: _source, ...appearance } = matches[0].presentation;
+  return serializableResourcePresentation(appearance);
 }
 
 export function resourceRuns(text: string, labels: readonly ResourceLabel[] = []) {

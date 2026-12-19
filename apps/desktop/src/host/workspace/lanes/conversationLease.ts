@@ -1,5 +1,6 @@
 import type { Workspace } from "@shared/workspace/workspace.ts";
 import type { AgentsConcurrencyLimit } from "@shared/settings/agentsConcurrency.ts";
+import type { VerifiedChildScope } from "../../codex/threads/projectThreads.ts";
 import type { SendPolicy } from "../../codex/turns/permissionAdapter.ts";
 import type { Conversation } from "../turns/mainChatSubmission.ts";
 
@@ -21,6 +22,7 @@ type Binding = {
   title: string;
   initialThreadName?: string;
   useProviderDefault?: boolean;
+  childScope?: VerifiedChildScope;
   beforeBind?: (conversation: Conversation) => void | Promise<void>;
 };
 
@@ -40,9 +42,11 @@ export function createConversationLease({
     agentsConcurrencyLimit?: AgentsConcurrencyLimit,
     useProviderDefault?: boolean,
     initialThreadName?: string,
+    childScope?: VerifiedChildScope,
   ) => Promise<Conversation>;
   bindNew: (workspace: Workspace, conversation: Conversation, binding?: Binding) => void;
 }) {
+  const childScopes = new WeakMap<Promise<Conversation>, VerifiedChildScope>();
   let scratchRetirement: Promise<void> | undefined;
   function connect(
     workspace: Workspace,
@@ -51,7 +55,17 @@ export function createConversationLease({
     agentsConcurrencyLimit?: AgentsConcurrencyLimit,
     binding?: Binding,
   ) {
-    if (!state.opening) {
+    const childScope = binding?.childScope;
+    if (childScope && (mode !== "read-only" || resumeThreadId !== childScope.threadId))
+      throw new Error("已核验的子代理会话仅允许明确选择后的只读续聊。");
+    if (state.opening) {
+      const bound = childScopes.get(state.opening);
+      if (
+        bound?.threadId !== childScope?.threadId ||
+        bound?.parentThreadId !== childScope?.parentThreadId
+      )
+        throw new Error("无法复用父线程归属不同的会话连接，消息未发送。");
+    } else {
       const owner = new AbortController();
       state.controller = owner;
       state.opening = launch(
@@ -62,6 +76,7 @@ export function createConversationLease({
         agentsConcurrencyLimit,
         binding?.useProviderDefault,
         binding?.initialThreadName,
+        childScope,
       )
         .then(async (conversation) => {
           try {
@@ -82,9 +97,10 @@ export function createConversationLease({
           }
         })
         .catch((error: unknown) => {
-          state.opening = undefined;
+          if (state.controller === owner) state.opening = undefined;
           throw error;
         });
+      if (childScope) childScopes.set(state.opening, childScope);
     }
     return state.opening;
   }

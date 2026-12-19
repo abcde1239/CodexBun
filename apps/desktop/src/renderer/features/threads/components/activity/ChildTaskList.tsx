@@ -1,6 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { getChildTasks, stopChildTask } from "@renderer/services/conversations/childThreadStatus";
-import type { ChildTask } from "@shared/conversation/childThreadStatus";
+import {
+  childTaskBatchSize,
+  childTaskReviewBatches,
+  type ChildTask,
+  type ChildTasksSnapshot,
+} from "@shared/conversation/childThreadStatus";
+import { createRequestId } from "@renderer/services/conversations/requestId";
 import { ToolIcon } from "@renderer/features/projectTools/components/ToolIcon";
 import { AgentAvatar } from "./AgentAvatar";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
@@ -22,7 +28,15 @@ type Props = ComponentProps<typeof ChildThreadRows> & {
   activityKey?: string;
 };
 
-export function ChildTaskList({
+const reviewLimit = childTaskBatchSize * childTaskReviewBatches;
+
+export function ChildTaskList(props: Props) {
+  const { workspacePath, parentThreadId } = props;
+  // A→B→A is a new observation even if the old A and new A have the same IDs.
+  return <ChildTaskRows key={JSON.stringify([workspacePath, parentThreadId])} {...props} />;
+}
+
+function ChildTaskRows({
   ids,
   workspacePath,
   parentThreadId,
@@ -34,7 +48,9 @@ export function ChildTaskList({
   // Streaming parent output can reconstruct the ID array without changing its contents.
   const key = ids.join(",");
   const enabled = visible && Boolean(rows.onOpen);
-  const [snapshot, setSnapshot] = useState<ChildTask[]>();
+  const scope = JSON.stringify([workspacePath, parentThreadId, key, activityKey]);
+  const [observed, setObserved] = useState<{ scope: string; snapshot: ChildTasksSnapshot }>();
+  const snapshot = enabled && observed?.scope === scope ? observed.snapshot : undefined;
   const requested =
     rows.restoreFocus && ids.includes(rows.restoreFocus) ? rows.restoreFocus : undefined;
   const [expanded, setExpanded] = useState(Boolean(requested));
@@ -64,29 +80,32 @@ export function ChildTaskList({
       reading = true;
       try {
         const result: ChildTask[] = [];
+        const overlaps: NonNullable<ChildTasksSnapshot["overlaps"]> = [];
         let live = false;
-        for (let offset = 0; offset < children.length; offset += 12) {
+        const count = Math.min(
+          Math.ceil(children.length / childTaskBatchSize),
+          childTaskReviewBatches,
+        );
+        const reviewId = count > 1 ? createRequestId() : undefined;
+        for (let offset = 0; offset < children.length; offset += childTaskBatchSize) {
+          const index = offset / childTaskBatchSize;
           const part = await getChildTasks({
             workspacePath,
             parentThreadId,
-            childIds: children.slice(offset, offset + 12),
+            childIds: children.slice(offset, offset + childTaskBatchSize),
+            ...(reviewId && index < count && { review: { id: reviewId, index, count } }),
           });
           if (!current) return;
           result.push(...part.tasks);
+          if (part.overlaps) overlaps.push(...part.overlaps);
           live ||= part.live;
         }
-        setSnapshot(result);
+        setObserved({ scope, snapshot: { live, tasks: result, overlaps } });
         if (live && (parentRunning || result.some((task) => task.state === "running")))
           timer = setTimeout(read, 8000);
       } catch {
         if (current) {
-          setSnapshot((previous) =>
-            (previous ?? []).map((task) => ({
-              ...task,
-              state: "unknown",
-              activeTurnId: undefined,
-            })),
-          );
+          setObserved({ scope, snapshot: { live: false, tasks: [] } });
           if (parentRunning) timer = setTimeout(read, 8000);
         }
       } finally {
@@ -100,10 +119,13 @@ export function ChildTaskList({
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", read);
     };
-  }, [enabled, key, revision, workspacePath, parentThreadId, parentRunning, activityKey]);
+  }, [enabled, key, revision, workspacePath, parentThreadId, parentRunning, scope]);
 
-  const tasks = new Map((snapshot ?? []).map((task) => [task.id, task]));
-  const active = (snapshot ?? []).filter((task) => ids.includes(task.id) && task.activeTurnId);
+  const tasks = new Map(snapshot?.tasks.map((task) => [task.id, task]));
+  const overlaps = new Map(snapshot?.overlaps?.map(({ childId, paths }) => [childId, paths]));
+  const active = (snapshot?.tasks ?? []).filter(
+    (task) => ids.includes(task.id) && task.activeTurnId,
+  );
   const completed = ids.filter((id) => tasks.get(id)?.state === "completed").length;
   const running = ids.filter((id) => tasks.get(id)?.state === "running").length;
   const counts =
@@ -177,7 +199,7 @@ export function ChildTaskList({
             }
             names={
               new Map(
-                (snapshot ?? []).map((task) => [
+                (snapshot?.tasks ?? []).map((task) => [
                   task.id,
                   task.name || task.task || task.preview || "",
                 ]),
@@ -187,11 +209,30 @@ export function ChildTaskList({
               if (!rows.onOpen) return null;
               if (!snapshot) return <LoadingSkeleton scene="control" label="正在读取子任务" />;
               const task = tasks.get(id);
+              const paths = overlaps.get(id);
               return (
                 <>
                   {(task?.task || task?.preview) && (
                     <p className="thread-summary-task" dir="auto">
                       {task.task ? "委派的任务" : "会话预览"} · {task.task ?? task.preview}
+                    </p>
+                  )}
+                  {task?.result && (
+                    <p className="thread-summary-task" dir="auto">
+                      子线程最新结果 · {task.result.text}
+                      {task.result.truncated ? "…" : ""}
+                    </p>
+                  )}
+                  {task?.effects && (
+                    <p className="thread-summary-task">
+                      {task.effects.coverage === "unavailable"
+                        ? "无法核对影响"
+                        : `已记录 ${task.effects.files} 个文件 · ${task.effects.tools} 次工具执行${task.effects.coverage === "partial" ? " · 记录不完整" : ""}`}
+                    </p>
+                  )}
+                  {paths !== undefined && (
+                    <p className="thread-summary-task">
+                      线程历史中发现 {paths} 处同路径写入 · 请核对
                     </p>
                   )}
                   <div className="thread-summary-child-status">
@@ -210,6 +251,9 @@ export function ChildTaskList({
               );
             }}
           />
+        )}
+        {expanded && snapshot && ids.length > reviewLimit && (
+          <p className="thread-summary-task">仅在前 {reviewLimit} 个子任务间合并核对同路径写入。</p>
         )}
         {expanded && active.length > 1 && (
           <button

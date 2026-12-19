@@ -4,10 +4,10 @@ import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type {
   ManagedCatalog,
-  ManagedResource,
+  ManagedCatalogEntry,
   ResourceAction,
   ResourceChange,
-  ResourceGroup,
+  ResourceView,
 } from "@shared/resources/resourceManagement.ts";
 import { builtinPlugins } from "@shared/resources/builtinPlugins.ts";
 import { desktopManagementCatalog } from "./desktopManagementTools.ts";
@@ -23,7 +23,7 @@ import {
   readPluginExamplePrompts,
 } from "../../codex/resources/resourceBrowse.ts";
 
-type Candidate = ManagedResource & {
+type Candidate = ManagedCatalogEntry & {
   apply?: (action: ResourceAction) => Promise<void>;
   verifyToggle?: (enabled: boolean) => Promise<void>;
   applyMarketplace?: (action: "update" | "remove") => Promise<void>;
@@ -165,6 +165,11 @@ async function readMarketplaceSources(request: Request, signal: AbortSignal) {
     entries.push({
       key: key("marketplace", configFile, name, identity),
       title: name,
+      kind: "marketplace",
+      owner: "engine",
+      sourceType: identity.type === "local" ? "local-marketplace" : "git-marketplace",
+      availability: count === undefined ? "unknown" : "available",
+      enabled: true,
       source: marketplaceSourceLabel(identity.source, identity.type),
       description: "",
       state: "enabled",
@@ -279,7 +284,7 @@ export function resourceManager(
     });
   }
   async function run<T>(
-    group: ResourceGroup,
+    group: ResourceView,
     timeout: number,
     action: (entries: Candidate[], partial: boolean) => Promise<T>,
     options: {
@@ -298,6 +303,12 @@ export function resourceManager(
           title: tool.title,
           description: tool.name,
           source: "CodexBun",
+          kind: "host-tool",
+          owner: "host",
+          sourceType: "host-registry",
+          // Registration and operation rights depend on the active turn.
+          availability: "unknown",
+          enabled: hostTools.enabled(tool.name),
           state: hostTools.enabled(tool.name) ? "enabled" : "disabled",
           apply: async (operation) => hostTools.set(tool.name, operation === "enable"),
         })),
@@ -360,6 +371,26 @@ export function resourceManager(
         if (!Array.isArray(catalog?.marketplaces)) throw invalid();
         partial ||=
           Array.isArray(catalog.marketplaceLoadErrors) && catalog.marketplaceLoadErrors.length > 0;
+        // Some engine writes address only the plugin ID or marketplace name. A
+        // display key cannot disambiguate those writes, even if it distinguishes the rows.
+        const pluginCounts = new Map<string, number>();
+        const remoteIdCounts = new Map<string, number>();
+        const marketCounts = new Map<string, number>();
+        for (const market of catalog.marketplaces) {
+          if (typeof market?.name !== "string" || !Array.isArray(market.plugins)) throw invalid();
+          if (market.path != null) {
+            const name = market.name.toLowerCase();
+            marketCounts.set(name, (marketCounts.get(name) ?? 0) + 1);
+          }
+          for (const plugin of market.plugins) {
+            if (typeof plugin?.id !== "string") continue;
+            const id = plugin.id;
+            pluginCounts.set(id, (pluginCounts.get(id) ?? 0) + 1);
+            const remoteId =
+              market.path == null ? pluginRemoteId(plugin.remotePluginId) : undefined;
+            if (remoteId) remoteIdCounts.set(remoteId, (remoteIdCounts.get(remoteId) ?? 0) + 1);
+          }
+        }
         let iconBudget = 1024 * 1024;
         for (const market of catalog.marketplaces) {
           if (typeof market?.name !== "string" || !Array.isArray(market.plugins)) throw invalid();
@@ -372,9 +403,15 @@ export function resourceManager(
             )
               continue;
             if (unsupportedGuiResource(p.id) || (group === "plugins" && !p.installed)) continue;
-            const curated = builtinPlugins.find((row) => row.ids.some((id) => id === p.id));
             const remoteId = pluginRemoteId(p.remotePluginId);
+            const ambiguous =
+              (pluginCounts.get(p.id) ?? 0) > 1 ||
+              (remote && !!remoteId && (remoteIdCounts.get(remoteId) ?? 0) > 1);
+            const curated = ambiguous
+              ? undefined
+              : builtinPlugins.find((row) => row.ids.some((id) => id === p.id));
             const state =
+              ambiguous ||
               (remote && !remoteId) ||
               p.availability !== "AVAILABLE" ||
               (!p.installed &&
@@ -398,8 +435,58 @@ export function resourceManager(
                 : undefined;
             if (icon) iconBudget -= icon.length;
             const target = key("plugin", p.id, market.name, market.path, p.source, remoteId);
+            async function verifyInstalled(expectedEnabled?: boolean) {
+              const confirmed = await readInstalledPlugins();
+              if (!Array.isArray(confirmed?.marketplaces)) throw invalid();
+              const matches = [];
+              for (const source of confirmed.marketplaces) {
+                if (typeof source?.name !== "string" || !Array.isArray(source.plugins))
+                  throw invalid();
+                for (const plugin of source.plugins) {
+                  const installedRemoteId = pluginRemoteId(plugin?.remotePluginId);
+                  if (
+                    plugin?.id !== p.id &&
+                    !(remoteId && source.path == null && installedRemoteId === remoteId)
+                  )
+                    continue;
+                  const identity = key(
+                    "plugin",
+                    plugin.id,
+                    source.name,
+                    source.path,
+                    plugin.source,
+                    installedRemoteId,
+                  );
+                  matches.push({ plugin, identity });
+                }
+              }
+              if (
+                (confirmed.marketplaceLoadErrors !== undefined &&
+                  (!Array.isArray(confirmed.marketplaceLoadErrors) ||
+                    confirmed.marketplaceLoadErrors.length > 0)) ||
+                matches.length !== 1 ||
+                matches[0]?.identity !== target ||
+                matches[0].plugin.name !== p.name ||
+                matches[0].plugin.installed !== true ||
+                matches[0].plugin.availability !== "AVAILABLE" ||
+                (expectedEnabled !== undefined && matches[0].plugin.enabled !== expectedEnabled)
+              )
+                throw invalid();
+              signal.throwIfAborted();
+            }
             entries.push({
               key: target,
+              kind: "plugin",
+              owner: "engine",
+              sourceType: remote ? "remote-marketplace" : "local-marketplace",
+              availability:
+                p.availability === "AVAILABLE"
+                  ? "available"
+                  : p.availability === "DISABLED_BY_ADMIN"
+                    ? "blocked"
+                    : "unknown",
+              ...(typeof p.enabled === "boolean" && { enabled: p.enabled }),
+              ...(curated && { featured: true as const }),
               origin:
                 remote && market.name === "created-by-me-remote"
                   ? "personal"
@@ -410,6 +497,7 @@ export function resourceManager(
               installed: p.installed === true,
               ...(p.installed &&
                 state === "enabled" &&
+                (remote || marketCounts.get(market.name.toLowerCase()) === 1) &&
                 p.installPolicy !== "NOT_AVAILABLE" &&
                 !p.mustShowInstallationInterstitial && { canUpdate: true as const }),
               ...(icon && iconBudget >= 0 && { icon }),
@@ -449,50 +537,26 @@ export function resourceManager(
                     ...source,
                     pluginName: remote ? remoteId : p.name,
                   });
-                } else if (action === "uninstall") {
+                  return;
+                }
+                // Market and Installed need not show the same sources. Before a write
+                // addressed only by ID, verify the current installed owner and uniqueness.
+                if (group === "market") {
+                  await verifyInstalled(action === "uninstall" ? undefined : action === "disable");
+                } else if (partial) throw invalid();
+                if (action === "uninstall") {
                   await request("plugin/uninstall", { pluginId: remote ? remoteId : p.id });
-                } else
+                } else {
                   await write(
                     "plugins." + JSON.stringify(p.id) + ".enabled",
                     action === "enable",
                     Boolean(options.acknowledgeToggle),
                   );
+                }
               },
               verifyToggle:
                 p.installed === true && typeof p.enabled === "boolean"
-                  ? async (enabled) => {
-                      const confirmed = await readInstalledPlugins();
-                      if (!Array.isArray(confirmed?.marketplaces)) throw invalid();
-                      const matches = [];
-                      for (const source of confirmed.marketplaces) {
-                        if (typeof source?.name !== "string" || !Array.isArray(source.plugins))
-                          throw invalid();
-                        for (const plugin of source.plugins) {
-                          if (plugin?.id !== p.id) continue;
-                          const identity = key(
-                            "plugin",
-                            plugin.id,
-                            source.name,
-                            source.path,
-                            plugin.source,
-                            pluginRemoteId(plugin.remotePluginId),
-                          );
-                          matches.push({ plugin, identity });
-                        }
-                      }
-                      if (
-                        (confirmed.marketplaceLoadErrors !== undefined &&
-                          (!Array.isArray(confirmed.marketplaceLoadErrors) ||
-                            confirmed.marketplaceLoadErrors.length > 0)) ||
-                        matches.length !== 1 ||
-                        matches[0]?.identity !== target ||
-                        matches[0].plugin.name !== p.name ||
-                        matches[0].plugin.installed !== true ||
-                        matches[0].plugin.availability !== "AVAILABLE" ||
-                        matches[0].plugin.enabled !== enabled
-                      )
-                        throw invalid();
-                    }
+                  ? verifyInstalled
                   : undefined,
             });
           }
@@ -524,6 +588,12 @@ export function resourceManager(
             title: text(skill.name),
             description: text(skill.description),
             source: text(skill.pluginId) || text(skill.scope),
+            kind: "skill",
+            owner: "engine",
+            sourceType: "discovered",
+            ...(text(skill.pluginId) && { provider: text(skill.pluginId) }),
+            availability: "available",
+            enabled: skill.enabled,
             state: skill.enabled ? "enabled" : "disabled",
             apply: async (action) => {
               if ((project() ?? homedir()) !== cwd) throw invalid();
@@ -552,6 +622,11 @@ export function resourceManager(
             title: name,
             description: "控制此 MCP 服务提供的整组工具。",
             source: "Codex MCP 服务",
+            kind: "mcp-server",
+            owner: "engine",
+            sourceType: "configured",
+            availability: "unknown",
+            enabled: settings.enabled !== false,
             state: settings.enabled === false ? "disabled" : "enabled",
             apply: (action) =>
               write("mcp_servers." + JSON.stringify(name) + ".enabled", action === "enable"),
@@ -576,7 +651,7 @@ export function resourceManager(
   // Deliver verified display data while the one-shot server completes its bounded EOF shutdown.
   // Keep the entire operation, including pending connects, owned by the window until it settles.
   function read<T>(
-    group: ResourceGroup,
+    group: ResourceView,
     timeout: number,
     projectResult: (entries: Candidate[], partial: boolean) => Promise<T>,
     options: { presentation?: boolean; refresh?: boolean; readOnly?: boolean },
@@ -712,7 +787,7 @@ export function resourceManager(
       group,
       refresh,
     }: {
-      group: ResourceGroup;
+      group: ResourceView;
       refresh?: boolean;
     }): Promise<ManagedCatalog> =>
       read(

@@ -13,6 +13,7 @@ export const queuedMessages = selectMessages({
     sending: "正在发送…",
     updating: "正在更新…",
     unsent: "未发送",
+    unsentUnconfirmed: "未发送 · 仅当前窗口保留",
     queueing: "正在排队…",
     unavailable: "暂不可用",
     moveUp: "上移",

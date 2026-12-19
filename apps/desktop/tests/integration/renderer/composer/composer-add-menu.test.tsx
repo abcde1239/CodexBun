@@ -248,3 +248,54 @@ test("opening Add commits warm plugin rows before the read settles and removes t
   expect(host.textContent).toContain("无法读取插件目录");
   expect(button("文件和文件夹")).toBeDefined();
 });
+
+test("opens context on demand, persists only pinning, and preserves projectless draft selection", async () => {
+  const draw = (key: string) => act(async () => root.render(<Editor key={key} path="" />));
+  const details = () => host.querySelector('[aria-label="上下文详情"]');
+  const openMenu = () =>
+    act(async () => {
+      const add = button("添加文件等内容");
+      add.focus();
+      add.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "F10",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  try {
+    await draw("first");
+    const input = host.querySelector("textarea")!;
+    input.setSelectionRange(1, 3, "backward");
+    expect(details()).toBeNull();
+    await openMenu();
+    await click("查看上下文详情");
+    expect(details()?.textContent).toContain("尚未选择");
+    expect(details()?.textContent).not.toContain("%");
+    expect(document.activeElement).toBe(button("添加文件等内容"));
+    expect(host.querySelector("textarea")).toBe(input);
+    expect([
+      input.value,
+      input.selectionStart,
+      input.selectionEnd,
+      input.selectionDirection,
+    ]).toEqual(["前替换后", 1, 3, "backward"]);
+    await draw("temporary");
+    expect(details()).toBeNull();
+    await openMenu();
+    await click("常显上下文详情");
+    expect(details()).not.toBeNull();
+    await draw("pinned");
+    expect(details()).not.toBeNull();
+    await openMenu();
+    await click("恢复隐藏上下文详情");
+    expect(details()).toBeNull();
+    await draw("hidden");
+    expect(details()).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  } finally {
+    localStorage.removeItem("codexBun.composer.contextVisibility");
+  }
+});

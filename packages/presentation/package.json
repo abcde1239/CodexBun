@@ -9,6 +9,7 @@
     "./projectFileLink": "./projectFileLink.ts",
     "./markdown": "./markdown.ts",
     "./resources": "./resources.ts",
+    "./checks": "./checks.ts",
     "./computerApproval": "./computerApproval.ts"
   },
   "dependencies": {

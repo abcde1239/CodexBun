@@ -54,4 +54,16 @@ describe("Android invitation", () => {
       timeout: 5000,
     });
   });
+  it("reports the actual source phone listener only to local authenticated admin", () => {
+    execFileSync(
+      "bun",
+      [
+        "--no-env-file",
+        fileURLToPath(new URL("../support/localPairingOrigin.ts", import.meta.url)),
+      ],
+      {
+        timeout: 6500,
+      },
+    );
+  }, 8000);
 });

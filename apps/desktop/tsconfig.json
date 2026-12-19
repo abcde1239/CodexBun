@@ -30,5 +30,11 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "tests", "electrobun.config.ts", "vite.config.ts"]
+  "include": [
+    "src",
+    "tests",
+    "scripts/diagnostics/codex-conversation-diagnostic.ts",
+    "electrobun.config.ts",
+    "vite.config.ts"
+  ]
 }

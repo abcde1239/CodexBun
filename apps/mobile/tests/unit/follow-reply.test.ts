@@ -1,6 +1,13 @@
 import { it, expect, vi } from "vite-plus/test";
 import { followReply } from "../../native/followReply.ts";
 
+const lanSocket = vi.hoisted(() => vi.fn());
+vi.mock("../../native/lanClient", () => ({
+  lanAvailable: () => true,
+  lanFetch: vi.fn(),
+  lanSocket,
+}));
+
 it("handles a native socket constructor failure without losing the screen or replaying a send", () => {
   class Unavailable {
     constructor() {
@@ -312,6 +319,49 @@ it("rechecks unknown receipts without repeating warnings and resumes the live wa
     expect(vi.getTimerCount()).toBe(0);
     stop();
   } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps the LAN pin on the thread socket and reconnects with a receipt-only watch", () => {
+  vi.useFakeTimers();
+  class Socket {
+    send = vi.fn();
+    close = vi.fn();
+    onopen = () => {};
+    onclose = (_event: { code: number }) => {};
+  }
+  const first = new Socket(),
+    second = new Socket();
+  lanSocket.mockReturnValueOnce(first).mockReturnValueOnce(second);
+  const fallback = vi.fn();
+  const owner = { origin: "https://10.16.24.50:6654", token: "fixture", lanPin: "01".repeat(32) };
+  const op = "phone-op-123456789";
+  const stop = followReply(owner, "route", op, "hello", vi.fn(), vi.fn(), fallback);
+  try {
+    first.onopen();
+    expect(first.send).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify({ type: "send", op, text: "hello" }),
+    );
+    first.onclose({ code: 1006 });
+    vi.advanceTimersByTime(500);
+    second.onopen();
+    expect(second.send).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ type: "watch", op }));
+    expect(lanSocket).toHaveBeenCalledTimes(2);
+    for (const call of lanSocket.mock.calls) {
+      expect(call).toEqual([
+        "wss://10.16.24.50:6654/v1/threads/route/live",
+        expect.objectContaining({
+          Origin: owner.origin,
+          Authorization: "Bearer fixture",
+          "X-CodexBun-Heartbeat": "1",
+        }),
+        owner.lanPin,
+      ]);
+    }
+    expect(fallback).not.toHaveBeenCalled();
+  } finally {
+    stop();
     vi.useRealTimers();
   }
 });

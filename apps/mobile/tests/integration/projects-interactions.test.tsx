@@ -106,10 +106,12 @@ function Box({
   children,
   style,
   testID,
+  accessibilityLabel,
 }: {
   children?: ReactNode;
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  accessibilityLabel?: string;
 }) {
   const { gap, alignSelf, backgroundColor, maxWidth, borderRadius } = Object.assign(
     {},
@@ -119,6 +121,7 @@ function Box({
   return (
     <div
       data-testid={testID}
+      aria-label={accessibilityLabel}
       style={{
         alignSelf,
         backgroundColor: typeof backgroundColor === "string" ? backgroundColor : undefined,
@@ -2731,4 +2734,49 @@ test("marks a manual refresh busy until the timeline settles without hiding hist
   expect(host.textContent).toContain(body);
   await act(async () => pending.resolve());
   expect(host.querySelector('header[data-refreshing="false"]')).toBeTruthy();
+});
+
+test("refresh updates same-ID attachment preparation without adding visible status text", async () => {
+  const file = {
+    name: "report.pdf",
+    mimeType: "application/octet-stream",
+    preview: { href: "asset.pdf", ticket: "a".repeat(36) },
+  };
+  const row = { role: "assistant" as const, id: "c".repeat(24), text: "File attached" };
+  const assign = (page: number) => {
+    history.a = [
+      {
+        ...row,
+        attachments: [{ ...file, preparation: { kind: "excerpt", range: { kind: "pdf", page } } }],
+      },
+      {
+        id: "d".repeat(24),
+        role: "user",
+        text: "Please review",
+        attachments: [
+          {
+            name: "unreadable.pdf",
+            mimeType: file.mimeType,
+            preparation: { kind: page === 1 ? "unavailable" : "reference" },
+          },
+        ],
+      },
+    ];
+  };
+  assign(1);
+  await act(async () => render());
+  await visit();
+  expect(button("预览文件 report.pdf，已准备第 1 页的节选")).toBeDefined();
+  expect(host.querySelector('[aria-label="unreadable.pdf，未能准备附件正文"]')).not.toBeNull();
+  expect(button("预览文件 unreadable.pdf")).toBeUndefined();
+  expect(host.textContent).not.toContain("已准备第");
+  assign(2);
+  await press("刷新会话");
+  expect(button("预览文件 report.pdf，已准备第 1 页的节选")).toBeUndefined();
+  expect(button("预览文件 report.pdf，已准备第 2 页的节选")).toBeDefined();
+  expect(host.querySelector('[aria-label="unreadable.pdf，仅准备文件引用"]')).not.toBeNull();
+  history.a = [{ ...row, attachments: [file] }];
+  await act(async () => vi.advanceTimersByTimeAsync(800));
+  await press("刷新会话");
+  expect(button("预览文件 report.pdf")).toBeDefined();
 });

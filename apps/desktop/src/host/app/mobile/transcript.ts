@@ -1,10 +1,13 @@
 import { isComputerApprovalReceipt } from "@codexbun/mobile-protocol/computerApproval";
 import { computerApprovalReceiptLabel } from "@codexbun/presentation/computerApproval";
 import { createHash } from "node:crypto";
+import { projectCheckEvidence, sameCheckRef } from "@codexbun/presentation/checks";
+import { mobileCheckChangeLimit, type MobileProjectCheck } from "@codexbun/mobile-protocol/checks";
 import { collabLabels } from "@codexbun/presentation";
 import type { MobileMessageAttachment, TimelineLine } from "@codexbun/mobile-protocol/chats";
 import type { ConversationEvent } from "../../../shared/conversation/conversation.ts";
 import {
+  checkedFilesChanged,
   isItemEvent,
   reconcileItem,
   type ChatItem,
@@ -14,6 +17,19 @@ import { mobileAnsweredQuestion } from "./answeredQuestions.ts";
 
 // The original tool path stays in the host and is never serialized with a timeline row.
 export const imageViewTargets = new WeakMap<TimelineLine, string>();
+
+function timelineId(
+  thread: string,
+  turn: string,
+  kind: string,
+  subKind: string,
+  item: string | undefined,
+) {
+  return createHash("sha256")
+    .update(JSON.stringify([thread, turn, kind, subKind, item]))
+    .digest("hex")
+    .slice(0, 24);
+}
 
 // Keep the desktop reducer's item ordering and terminal-event semantics. Only the
 // bounded, displayable fields below cross the device boundary.
@@ -83,12 +99,15 @@ export class MobileTranscript {
       (event.type === "delta" && event.text === "" && event.phase !== undefined)
     )
       return false;
+    // Materialize matching refs before stripping file paths and diffs for transport.
+    const checksChanged =
+      event.type === "fileChange" ? checkedFilesChanged(this.items, event) : undefined;
     // The preview cache owns the bytes. Operation snapshots retain only the link.
     const safe =
       event.type === "generatedArtifact"
         ? { ...event, base64: "" }
         : event.type === "fileChange"
-          ? { ...event, changes: [] }
+          ? { ...event, changes: [], ...(checksChanged?.length ? { checksChanged } : {}) }
           : event;
     const updated = reconcileItem(this.items, safe);
     if (updated === this.items) return false;
@@ -119,7 +138,12 @@ export class MobileTranscript {
     return true;
   }
 
-  lines(source: "history" | "stream", pending = false, durationMs?: number): TimelineLine[] {
+  lines(
+    source: "history" | "stream",
+    pending = false,
+    durationMs?: number,
+    interrupted = false,
+  ): TimelineLine[] {
     const textLimit = source === "stream" ? 8000 : 4000;
     const rows: TimelineLine[] = [];
     const commentary = new Set<TimelineLine>();
@@ -137,6 +161,9 @@ export class MobileTranscript {
         remaining -= item.text.length + 1;
       }
     }
+    const changed = this.items.flatMap((item) =>
+      item.kind === "fileChange" ? (item.checksChanged ?? []) : [],
+    );
     const commands = this.items.filter((i) => i.kind === "command");
     const visibleCommands = source === "stream" ? commands.slice(-6) : commands;
     const answers = [...this.answers.values()];
@@ -144,18 +171,13 @@ export class MobileTranscript {
     for (const item of this.items) {
       while (answer < answers.length && answers[answer].order < (this.itemOrder.get(item) ?? 0))
         rows.push(answers[answer++].row);
-      const id = createHash("sha256")
-        .update(
-          JSON.stringify([
-            this.thread,
-            this.turn,
-            item.kind,
-            item.kind === "reply" && item.plan ? "plan" : "",
-            item.itemId,
-          ]),
-        )
-        .digest("hex")
-        .slice(0, 24);
+      const id = timelineId(
+        this.thread,
+        this.turn,
+        item.kind,
+        item.kind === "reply" && item.plan ? "plan" : "",
+        item.itemId,
+      );
       switch (item.kind) {
         case "generatedArtifact": {
           const attachment = this.artifacts.get(item);
@@ -184,23 +206,52 @@ export class MobileTranscript {
           }
           break;
         }
-        case "command":
-          if (visibleCommands.includes(item))
-            rows.push({
-              role: "command",
-              id,
-              command: item.command,
-              text: item.command,
-              output: item.output,
-              exitCode: item.exitCode,
-              status: item.status,
-              final: item.final,
-            });
+        case "command": {
+          if (!visibleCommands.includes(item)) break;
+          const ref = { threadId: this.thread, turnId: this.turn, itemId: item.itemId };
+          const check =
+            item.check && sameCheckRef(item.check, ref)
+              ? projectCheckEvidence(item.check, {
+                  interrupted: interrupted && !item.final,
+                  changedAfter: changed.some((ref) => sameCheckRef(ref, item.check!)),
+                })
+              : undefined;
+          const evidence: MobileProjectCheck | undefined = check
+            ? {
+                id: check.id,
+                rowId: id,
+                label: check.label,
+                outcome: check.outcome,
+                freshness: check.freshness,
+                ...(check.scope ? { scope: check.scope } : {}),
+                ...(check.counts ? { counts: check.counts } : {}),
+              }
+            : undefined;
+          rows.push({
+            role: "command",
+            id,
+            command: item.command,
+            text: item.command,
+            output: item.output,
+            exitCode: item.exitCode,
+            status: item.status,
+            final: item.final,
+            ...(evidence ? { check: evidence } : {}),
+          });
           break;
+        }
         case "fileChange":
         case "mcpToolCall":
-        case "collabActivity":
+        case "collabActivity": {
+          const checkChanges =
+            item.kind === "fileChange" && item.status === "completed" && item.final
+              ? item.checksChanged
+                  ?.filter((ref) => ref.threadId === this.thread && ref.turnId !== this.turn)
+                  .slice(0, mobileCheckChangeLimit)
+                  .map((ref) => timelineId(ref.threadId, ref.turnId, "command", "", ref.itemId))
+              : undefined;
           rows.push({
+            ...(checkChanges?.length && { checkChanges }),
             role: "activity",
             id,
             kind:
@@ -215,6 +266,7 @@ export class MobileTranscript {
               item.status === "inProgress" && (!pending || item.final) ? "unknown" : item.status,
           });
           break;
+        }
         case "toolDetail":
           if (item.toolType === "imageView") {
             const status = item.status;

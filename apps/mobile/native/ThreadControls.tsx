@@ -232,7 +232,15 @@ export function ActivityRow({
     </ToolDisclosure>
   );
 }
-export function CommandRow({ card, pending }: { card: CommandCard; pending: boolean }) {
+export function CommandRow({
+  card,
+  pending,
+  children,
+}: {
+  card: CommandCard;
+  pending: boolean;
+  children?: React.ReactNode;
+}) {
   const { open, toggle } = useDisclosure();
   const state = commandStatus(card, pending);
   const c = usePalette();
@@ -259,6 +267,7 @@ export function CommandRow({ card, pending }: { card: CommandCard; pending: bool
       <ToolDetail code text={card.command} />
       <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: c.line }} />
       <ToolDetail code text={card.output || threadControlsMessages.noOutput} />
+      {children}
     </ToolDisclosure>
   );
 }

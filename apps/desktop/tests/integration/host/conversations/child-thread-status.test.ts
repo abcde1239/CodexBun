@@ -428,6 +428,7 @@ test("projects a verified spawn task and interrupts only its still-current child
       state: "running",
       activeTurnId: "ct",
       preview: undefined,
+      effects: { coverage: "unavailable", files: 0, tools: 0 },
     },
   ]);
   expect(
@@ -456,4 +457,229 @@ test("projects a verified spawn task and interrupts only its still-current child
   expect(await interruptChildTask(request, pair, "ct", signal, selected)).toBe(true);
   expect(interrupt.mock.calls).toEqual([[{ threadId: childThreadId, turnId: "ct" }, signal]]);
   expect(selected).toHaveBeenCalledOnce();
+});
+
+test("getChildTasks reports results and same-path writes across separate verified batches", async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "codexbun-child-review-"));
+  const index = createThreadStore(join(tmp, "store"));
+  index.select(workspace);
+  index.bind(workspace, parentThreadId);
+  const window = createWindowWorkspace(async () => [], { onEvent() {} }, undefined, index);
+  const first = v2Child;
+  const second = { ...v2Child, id: stranger };
+  const write = (id: string, path: string, move_path: string | null = null) => ({
+    id,
+    type: "fileChange",
+    status: "completed",
+    changes: [{ path, diff: "private-diff", kind: { type: "update", move_path } }],
+  });
+  const parentRead = {
+    ...parent,
+    turns: [
+      {
+        id: "parent-turn",
+        items: [v2Spawn, write("parent-write", "parent-only.txt")],
+      },
+      {
+        id: "later-parent-turn",
+        items: [
+          { ...v2Spawn, id: "other-spawn", agentThreadId: stranger },
+          { ...wait, id: "follow-up", tool: "sendInput" },
+        ],
+      },
+    ],
+  };
+  const makeServer = (
+    owner: typeof first,
+    items: unknown[],
+    parentSnapshot: ThreadReceipt = parentRead,
+  ) => ({
+    close: vi.fn(async () => {}),
+    request: vi.fn(async (method: string, params: object): Promise<Packet["result"]> => {
+      if (method === "thread/list") {
+        expect(params).toMatchObject({ includedThreadIds: [owner.id], parentThreadId });
+        return { data: [owner] };
+      }
+      if (method === "thread/read" && "threadId" in params) {
+        if (params.threadId === parentThreadId) return { thread: parentSnapshot };
+        if (params.threadId === owner.id)
+          return {
+            thread: {
+              ...owner,
+              status: { type: "notLoaded" },
+              turns: [
+                {
+                  id: "initial-child-turn",
+                  durationMs: 0,
+                  status: "completed",
+                  items: [
+                    {
+                      id: "first-answer",
+                      type: "agentMessage",
+                      phase: "final_answer",
+                      text: "Original child result.",
+                    },
+                  ],
+                },
+                { id: "latest-child-turn", durationMs: 0, status: "completed", items },
+              ],
+            },
+          };
+      }
+      throw new Error("Unexpected read");
+    }),
+  });
+  const firstServer = makeServer(first, [
+    write("rename", "before.txt", "shared.txt"),
+    write("parent-overlap", "parent-only.txt"),
+    {
+      id: "tool",
+      type: "mcpToolCall",
+      status: "completed",
+      result: { content: [{ text: "private-tool-output" }] },
+    },
+    { id: "comment", type: "agentMessage", phase: "commentary", text: "private-commentary" },
+    { id: "reply", type: "agentMessage", phase: "final_answer", text: "Verified child result." },
+  ]);
+  const secondServer = makeServer(second, [
+    write("shared", join(workspace, "shared.txt")),
+    {
+      id: "hidden",
+      type: "agentMessage",
+      phase: "final_answer",
+      text: "private-moderated",
+      moderation: { moderated: true },
+    },
+  ]);
+  const request = { workspacePath: workspace, parentThreadId };
+  const review = { id: "012345ab-1111-4111-8111-112222222222", count: 2 };
+  try {
+    vi.mocked(openAppServer).mockResolvedValueOnce(firstServer).mockResolvedValueOnce(secondServer);
+    const before = await window.getChildTasks({
+      ...request,
+      childIds: [first.id],
+      review: { ...review, index: 0 },
+    });
+    expect(before.overlaps).toBeUndefined();
+    expect(before.tasks).toMatchObject([
+      {
+        id: first.id,
+        effects: { coverage: "complete", files: 3, tools: 1 },
+        result: { text: "Verified child result.", truncated: false },
+      },
+    ]);
+    const after = await window.getChildTasks({
+      ...request,
+      childIds: [second.id],
+      review: { ...review, index: 1 },
+    });
+    expect(after.overlaps).toEqual([
+      { childId: first.id, paths: 2 },
+      { childId: second.id, paths: 1 },
+    ]);
+    expect(after.tasks[0].result).toBeUndefined();
+    const payload = JSON.stringify([before, after]);
+    expect(payload).not.toMatch(
+      /private-|shared\.txt|parent-only\.txt|before\.txt|child-turn|Original child result/,
+    );
+    expect(firstServer.request.mock.calls.map(([method]) => method)).toEqual([
+      "thread/read",
+      "thread/list",
+      "thread/read",
+    ]);
+    expect(secondServer.request.mock.calls.map(([method]) => method)).toEqual([
+      "thread/read",
+      "thread/list",
+      "thread/read",
+    ]);
+
+    vi.mocked(openAppServer).mockResolvedValueOnce(secondServer);
+    const stale = await window.getChildTasks({
+      ...request,
+      childIds: [second.id],
+      review: { ...review, index: 1 },
+    });
+    expect(stale.overlaps).toBeUndefined();
+
+    vi.mocked(openAppServer).mockResolvedValueOnce(firstServer);
+    const single = await window.getChildTasks({ ...request, childIds: [first.id] });
+    expect(single.overlaps).toEqual([{ childId: first.id, paths: 1 }]);
+
+    // The first child has written shared.txt. Only a later parent snapshot adds
+    // that path to the same parent turn, and the later batch's child has no writes.
+    const zeroWrites = makeServer(second, [], {
+      ...parentRead,
+      turns: [
+        {
+          ...parentRead.turns[0],
+          items: [...parentRead.turns[0].items, write("parent-late", "shared.txt")],
+        },
+        parentRead.turns[1],
+      ],
+    });
+    vi.mocked(openAppServer).mockResolvedValueOnce(firstServer).mockResolvedValueOnce(zeroWrites);
+    const mergedReview = { ...review, id: "012345ab-1111-4111-8111-112222222223" };
+    await window.getChildTasks({
+      ...request,
+      childIds: [first.id],
+      review: { ...mergedReview, index: 0 },
+    });
+    const merged = await window.getChildTasks({
+      ...request,
+      childIds: [second.id],
+      review: { ...mergedReview, index: 1 },
+    });
+    expect(merged.tasks[0].effects).toEqual({ coverage: "complete", files: 0, tools: 0 });
+    expect(merged.overlaps).toEqual([{ childId: first.id, paths: 2 }]);
+  } finally {
+    await window.close();
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("duplicate child turn IDs cannot establish results, effects or an interrupt target", async () => {
+  const duplicate = "duplicated-child-turn";
+  const previous = { id: duplicate, status: "completed", durationMs: 1, items: [] };
+  const middle = Array.from({ length: 13 }, (_, i) => ({
+    id: `clean-${i}`,
+    status: "completed",
+    durationMs: 1,
+    items: [],
+  }));
+  const items = [
+    { type: "agentMessage", id: "reply", phase: "final_answer", text: "Ambiguous reply" },
+    {
+      type: "fileChange",
+      id: "write",
+      status: "completed",
+      changes: [{ path: "ambiguous.txt", diff: "private", kind: { type: "add" } }],
+    },
+    { type: "commandExecution", id: "tool", status: "completed" },
+  ];
+  const recorded = probe({
+    childRead: {
+      ...child,
+      status: { type: "notLoaded" },
+      turns: [previous, ...middle, { id: duplicate, status: "completed", durationMs: 1, items }],
+    },
+  });
+  const [task] = await liveTasks(recorded, false);
+  expect(task.state).toBe("unknown");
+  expect(task.result).toBeUndefined();
+  expect(task.effects).toEqual({ coverage: "partial", files: 0, tools: 0 });
+
+  const active = probe({
+    childRead: {
+      ...child,
+      status: { type: "active", activeFlags: [] },
+      turns: [previous, ...middle, { id: duplicate, status: "inProgress", items }],
+    },
+  });
+  const [running] = await liveTasks(active);
+  expect(running.state).toBe("running"); // live runtime, not proof of which turn is active
+  expect(running.activeTurnId).toBeUndefined();
+  expect(await interruptChildTask(active.request, pair, duplicate, activeSignal(), vi.fn())).toBe(
+    false,
+  );
+  expect(methods(active)).not.toContain("turn/interrupt");
 });

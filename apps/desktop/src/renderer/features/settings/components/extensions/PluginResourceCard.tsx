@@ -1,6 +1,8 @@
+import type { ReactNode } from "react";
 import type { ManagedResource, ResourceAction } from "@shared/resources/resourceManagement";
 import { ResourceIcon } from "@renderer/features/composer/components/resources/ResourceMention";
 import type { View } from "../../state/pluginNavigation";
+import { pluginListDescription } from "./resourcePresentation";
 
 export function PluginResourceIcon({
   row,
@@ -28,6 +30,8 @@ export const resourceActionLabels = {
 };
 export function ResourceCard({
   row,
+  label,
+  facts,
   view,
   busy,
   act,
@@ -36,6 +40,8 @@ export function ResourceCard({
   usePrompt,
 }: {
   row: ManagedResource;
+  label: string;
+  facts?: ReactNode;
   view: View;
   busy: boolean;
   act: (action: ResourceAction) => void;
@@ -44,14 +50,12 @@ export function ResourceCard({
   usePrompt?: (prompt: string, source: string) => void;
 }) {
   const { starterPrompt } = row;
+  const description =
+    view === "market" || view === "plugins" ? pluginListDescription(row.description) : undefined;
   const tryPlugin =
     row.installed && row.state === "enabled" && starterPrompt && usePrompt
       ? () => usePrompt(starterPrompt, row.source)
       : undefined;
-  const description =
-    view === "market" && row.publisher
-      ? [row.publisher, row.description].filter(Boolean).join(" · ")
-      : row.description;
   return (
     <article data-navigable={Boolean(open)}>
       <PluginResourceIcon row={row} skill={view === "skills"} />
@@ -64,22 +68,35 @@ export function ResourceCard({
               data-plugin-card-key={row.key}
               onClick={(event) => open(event.currentTarget)}
             >
-              {row.title}
+              <bdi>{label}</bdi>
             </button>
           ) : (
-            row.title
+            <bdi>{label}</bdi>
           )}
         </h3>
-        {description && <p title={description}>{description}</p>}
+        {description && (
+          <p className="plugin-summary" dir="auto">
+            {description}
+          </p>
+        )}
+        {facts}
         {row.state === "disabled" && <small>已停用</small>}
       </div>
-      <ResourceActions row={row} busy={busy} act={act} manage={manage} tryPlugin={tryPlugin} />
+      <ResourceActions
+        row={row}
+        label={label}
+        busy={busy}
+        act={act}
+        manage={manage}
+        tryPlugin={tryPlugin}
+      />
     </article>
   );
 }
 
 export function ResourceActions({
   row,
+  label,
   busy,
   act,
   detail = false,
@@ -87,6 +104,7 @@ export function ResourceActions({
   tryPlugin,
 }: {
   row: ManagedResource;
+  label: string;
   busy: boolean;
   act: (action: ResourceAction) => void;
   detail?: boolean;
@@ -110,8 +128,8 @@ export function ResourceActions({
         <button
           type="button"
           className={detail ? "plugin-add" : "plugin-install"}
-          aria-label={"安装 " + row.title}
-          title={"安装 " + row.title}
+          aria-label={"安装 " + label}
+          title={"安装 " + label}
           disabled={busy}
           onClick={() => act("install")}
         >
@@ -145,7 +163,7 @@ export function ResourceActions({
             }
           }}
         >
-          <summary aria-label={"管理 " + row.title} title={"管理 " + row.title}>
+          <summary aria-label={"管理 " + label} title={"管理 " + label}>
             •••
           </summary>
           <div>

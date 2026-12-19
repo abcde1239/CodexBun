@@ -5,7 +5,18 @@ export const MAX_FILE_ATTACHMENTS_TOTAL_BYTES = 4 * 1024 * 1024;
 export const previewDocumentName = /\.(?:pdf|docx|xlsx|pptx)$/i;
 
 export type ComposerFileAttachment = { name: string; mimeType: string; base64: string };
-export type FileAttachmentDisplay = { name: string; index: number; messageIndex?: number };
+// Describes what was prepared for the turn, not what the model accessed.
+export type AttachmentPreparation =
+  | { kind: "body" | "reference" | "unavailable" }
+  | { kind: "excerpt"; range: import("../workspace/projectFiles").DocumentRange };
+export type FileAttachmentDisplay = {
+  name: string;
+  index: number;
+  // When set, index is only a display key, not an address in turn history.
+  historyIndexUnconfirmed?: true;
+  messageIndex?: number;
+  preparation?: AttachmentPreparation;
+};
 
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const maxEncoded = 4 * Math.ceil(MAX_FILE_ATTACHMENT_BYTES / 3);

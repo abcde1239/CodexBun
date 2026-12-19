@@ -1,0 +1,10 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'dev.codexbun.lan'
+version = '1.0.0'
+android { namespace 'dev.codexbun.lan' }
+// Match the React Native Android dependency in this workspace.
+dependencies { implementation 'com.squareup.okhttp3:okhttp:4.9.2' }

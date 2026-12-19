@@ -7,16 +7,30 @@ import type {
   SubmitMessage,
 } from "@shared/conversation/conversation.ts";
 import type { Workspace } from "@shared/workspace/workspace.ts";
-import type { openConversation } from "../../codex/client/conversation.ts";
+import type {
+  openConversation,
+  TakeSupplementalTurnTerminal,
+} from "../../codex/client/conversation.ts";
+import type {
+  ExecutionRecordSource,
+  ExecutionLinks,
+  ExecutionTerminal,
+} from "../../orchestration/execution/executionRecord.ts";
 
 export type Conversation = Awaited<ReturnType<typeof openConversation>>;
 export type SubmissionOrigin = "mobile" | "desktop-child";
 export type Submission = {
+  references?: ExecutionRecordSource["references"];
+  links?: ExecutionLinks;
+  recoveredTerminal?: ExecutionRecordSource["recoveredTerminal"];
   origin?: SubmissionOrigin;
+  /** Attribution only; routing and permission policy must continue to use origin. */
+  executionOrigin?: ExecutionRecordSource["executionOrigin"];
   commit?: () => Promise<void>;
   mobileEvents?: DesktopConversationEvent[];
   refreshMobileHistory?: true;
   firstTextStart?: number;
+  firstTextMs?: number;
   workspace: Workspace;
   requestId?: string;
   computerInstruction?: string;
@@ -24,7 +38,9 @@ export type Submission = {
   computerTurn?: ReturnType<typeof import("./computerTurn.ts").createComputerTurn>;
   conversation?: Conversation;
   turnId?: string;
-  terminal?: "completed" | "interrupted";
+  terminal?: ExecutionTerminal;
+  takeSupplementalTerminal?: TakeSupplementalTurnTerminal;
+  durationMs?: number;
   dispatch?: { row: DurableQueueRow; after?: InterruptTurn };
   resume?: { id: string };
   continueFromTurnId?: string;

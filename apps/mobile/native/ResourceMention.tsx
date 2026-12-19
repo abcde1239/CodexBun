@@ -9,7 +9,7 @@ import type {
   ResourceReference,
 } from "@codexbun/mobile-protocol/chats";
 import {
-  resourceDisplayName,
+  resourceReferenceAppearance,
   resourceIconPaths,
   documentPlugin,
 } from "@codexbun/presentation/resources";
@@ -86,19 +86,16 @@ export function ResourceMention({
     saved.browseHandle === browseHandle
       ? saved.value
       : undefined);
-  const icon = face?.icon;
-  const src =
-    icon && /^(?:https:\/\/|data:image\/(?:png|jpeg|webp|svg\+xml);base64,)/i.test(icon)
-      ? icon
-      : undefined;
+  const appearance = resourceReferenceAppearance({ kind, name, presentation: face });
+  const src = appearance.icon;
   const branded = src && src !== failed;
   const uri = branded ? src : fallbackIcons[kind];
-  const label = resourceDisplayName(name, face?.displayName);
+  const label = appearance.label;
   const open =
     inline && kind !== "apps" && browseHandle && directory?.open
       ? () => directory.open?.(browseHandle)
       : undefined;
-  const document = !inline && !branded && kind === "plugins" && documentPlugin(name);
+  const document = !inline && !branded && appearance.kind === "plugin" && documentPlugin(name);
   const iconView = document ? (
     <FileBadge
       name={{ word: "a.docx", excel: "a.xlsx", slides: "a.pptx", pdf: "a.pdf" }[document]}

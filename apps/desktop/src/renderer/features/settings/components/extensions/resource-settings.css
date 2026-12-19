@@ -1,0 +1,193 @@
+.resource-settings {
+  font: 400 14px/1.55 var(--font-ui, system-ui, sans-serif);
+}
+.resource-settings :is(button, input) {
+  font-family: inherit;
+  font-size: 14px;
+}
+.resource-settings-header,
+.resource-controls,
+.resource-entry-head,
+.resource-entry-action {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+.resource-settings-header {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.resource-settings-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.resource-segments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0.25rem;
+  min-inline-size: 0;
+  margin: 0.875rem 0 0.75rem;
+  padding: 0;
+  border: 0;
+}
+.resource-segments label {
+  position: relative;
+}
+.resource-segments label > span {
+  display: block;
+  padding: 0.375rem 0.7rem;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.resource-segments input:checked + span {
+  border-color: var(--border-subtle);
+  background: var(--active-base);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.resource-settings :is(.resource-disclosure, .resource-search button):focus-visible,
+.resource-segments input:focus-visible + span {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  .resource-segments label:hover input:not(:checked) + span,
+  .resource-disclosure:hover,
+  .resource-search button:hover {
+    background: var(--surface-hover);
+  }
+}
+.resource-segments label:active > span,
+.resource-disclosure:active {
+  background: var(--active-base);
+}
+.resource-feedback {
+  color: var(--text-muted);
+  font-size: 13px;
+  margin: 0.75rem 0;
+}
+.resource-controls {
+  justify-content: flex-start;
+}
+.resource-search {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  flex: 1;
+  max-inline-size: 25rem;
+  position: relative;
+}
+.resource-settings .resource-search input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding-inline-end: 2rem;
+}
+.resource-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.resource-search button,
+.resource-disclosure {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.resource-search button {
+  position: absolute;
+  inset-inline-end: 0.25rem;
+  padding: 0.12rem 0.4rem;
+}
+.resource-list {
+  margin: 0.875rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.resource-entry {
+  border-block-start: 1px solid var(--border-subtle);
+  padding-block: 0.4rem;
+}
+.resource-disclosure {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  text-align: start;
+  min-inline-size: 0;
+  padding: 0.5rem 0.375rem;
+  min-block-size: 2.25rem;
+  overflow-wrap: anywhere;
+}
+.resource-disclosure strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.resource-entry small {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.resource-disclosure svg {
+  inline-size: 1rem;
+  block-size: 1rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.resource-disclosure[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.resource-entry-action {
+  flex: none;
+}
+.resource-switch {
+  display: block;
+}
+.resource-entry-detail {
+  margin: 0.25rem 0 0.625rem 1.875rem;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.resource-entry-detail dl {
+  margin: 0;
+}
+.resource-settings .resource-entry-detail dl > div {
+  display: grid;
+  grid-template-columns: minmax(4em, 6.5em) minmax(0, 1fr);
+  gap: 0.4rem;
+  padding-block: 0.22rem;
+  border-block-start: 0;
+}
+.resource-settings .resource-entry-detail :is(dt, dd) {
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.resource-settings .resource-entry-detail dd {
+  margin: 0;
+}
+@media (max-width: 460px) {
+  .resource-entry-action small {
+    max-inline-size: 5rem;
+    text-align: end;
+  }
+  .resource-settings .resource-entry-detail dl > div {
+    grid-template-columns: minmax(4em, auto) minmax(0, 1fr);
+  }
+}
+@media (forced-colors: active) {
+  .resource-segments input:checked + span {
+    border-color: Highlight;
+    color: Highlight;
+  }
+  .resource-settings :is(.resource-disclosure, .resource-search button):focus-visible,
+  .resource-segments input:focus-visible + span {
+    outline-color: Highlight;
+  }
+}

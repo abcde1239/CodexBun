@@ -122,6 +122,8 @@ export type Packet = {
       id: string;
       updatedAt?: number;
       parentThreadId?: unknown;
+      attachedToThreadId?: unknown;
+      source?: unknown;
       status?: unknown;
       projectId?: string | null;
       modelProvider?: unknown;
@@ -244,6 +246,7 @@ type AppServerOptions = {
   onDisconnect: (error: Error) => void;
   signal?: AbortSignal;
   conversation?: true;
+  ownsConversationRequest?: (packet: Packet) => boolean;
   officeCatalog?: true;
   planDefaults?: boolean;
   defaultModeQuestions?: boolean;
@@ -660,7 +663,11 @@ async function startAppServer(
           const existing = serverRequests.get(id);
           if (finishedToolRequestIds.has(id) || existing?.desktopTool) return;
           if (existing) throw new Error("Duplicate App Server request ID");
-          if (!options.onDesktopToolCall || pendingToolRequests >= 16) {
+          if (
+            !options.onDesktopToolCall ||
+            pendingToolRequests >= 16 ||
+            options.ownsConversationRequest?.(packet) === false
+          ) {
             rememberFinishedToolRequest(id);
             write(JSON.stringify({ id, result: unavailableDesktopTool }));
             return;
@@ -692,6 +699,24 @@ async function startAppServer(
           finishedToolRequestIds.has(packet.id)
         ) {
           throw new Error("Invalid or duplicate App Server request ID");
+        } else if (
+          options.ownsConversationRequest?.(packet) === false &&
+          (packet.method === "item/tool/requestUserInput" ||
+            packet.method === "mcpServer/elicitation/request" ||
+            packet.method === "item/commandExecution/requestApproval" ||
+            packet.method === "item/fileChange/requestApproval")
+        ) {
+          const result =
+            packet.method === "mcpServer/elicitation/request"
+              ? { action: "decline", content: null, _meta: null }
+              : { decision: "decline" };
+          write(
+            JSON.stringify(
+              packet.method === "item/tool/requestUserInput"
+                ? { id: packet.id, error: { code: -32602, message: "User input is unavailable" } }
+                : { id: packet.id, result },
+            ),
+          );
         } else if (packet.method === "item/tool/requestUserInput" && options.onUserInput) {
           const id = packet.id;
           const requestOwner = { threadId: packet.params?.threadId };

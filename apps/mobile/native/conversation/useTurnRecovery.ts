@@ -47,7 +47,7 @@ export function useTurnRecovery({
 }) {
   const attempt = session.get().send;
   const op = attempt?.op;
-  const receipt = useMemo(() => messageReceipt(id), [id]);
+  const receipt = useMemo(() => messageReceipt(id, b), [id, b]);
   const [trackingIssue, setTrackingIssue] = useState(""),
     [ready, setReady] = useState(false),
     [receiptError, setReceiptError] = useState(false);

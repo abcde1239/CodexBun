@@ -6,6 +6,7 @@ import {
   type ChatCatalog,
 } from "@codexbun/mobile-protocol/chats";
 import type { ChatEntry, MobileModel } from "@codexbun/mobile-protocol/chats";
+import { sameBinding } from "./relayBinding";
 
 export type StartupSnapshot = {
   project?: string;
@@ -31,8 +32,6 @@ export function effectivePermission(
 }
 
 const slot = "codexbun.startup.v1";
-const owns = (a: Binding | null | undefined, b: Binding) =>
-  a?.origin === b.origin && a.token === b.token;
 type Stored = { owner: Binding; at: number; data: StartupSnapshot };
 async function stored(): Promise<Stored | null> {
   const raw = await Store.getItemAsync(slot);
@@ -54,12 +53,12 @@ export async function loadPermission(b: Binding): Promise<PermissionPreference> 
   const raw = await Store.getItemAsync(permissionSlot);
   if (!raw) return "follow";
   const record = JSON.parse(raw);
-  if (!owns(record?.owner, b)) return "follow";
+  if (!sameBinding(record?.owner, b)) return "follow";
   return record.mode === "follow" || isPermissionMode(record.mode) ? record.mode : "read-only";
 }
 export function savePermission(b: Binding, mode: PermissionPreference) {
   const write = writes.then(async () => {
-    if (!owns(readBinding(await Store.getItemAsync("codexbun.binding.v1")), b))
+    if (!sameBinding(readBinding(await Store.getItemAsync("codexbun.binding.v1")), b))
       throw Error("Binding changed");
     await Store.setItemAsync(permissionSlot, JSON.stringify({ owner: b, mode }));
   });
@@ -69,12 +68,12 @@ export function savePermission(b: Binding, mode: PermissionPreference) {
 export function forgetPermission(b: Binding) {
   return serialize(async () => {
     const raw = await Store.getItemAsync(permissionSlot);
-    if (raw && owns(JSON.parse(raw)?.owner, b)) await Store.deleteItemAsync(permissionSlot);
+    if (raw && sameBinding(JSON.parse(raw)?.owner, b)) await Store.deleteItemAsync(permissionSlot);
   });
 }
 export function forgetSnapshot(b: Binding) {
   return serialize(async () => {
-    if (owns((await stored())?.owner, b)) await Store.deleteItemAsync(slot);
+    if (sameBinding((await stored())?.owner, b)) await Store.deleteItemAsync(slot);
   });
 }
 export async function loadSnapshot(b: Binding): Promise<StartupSnapshot> {
@@ -83,7 +82,7 @@ export async function loadSnapshot(b: Binding): Promise<StartupSnapshot> {
     const saved = await stored();
     if (
       !saved ||
-      !owns(saved.owner, b) ||
+      !sameBinding(saved.owner, b) ||
       !Number.isFinite(saved.at) ||
       Date.now() - saved.at > 86400000
     )
@@ -139,7 +138,7 @@ export function saveSnapshot(b: Binding, s: StartupSnapshot) {
     raw = JSON.stringify(record);
   }
   return serialize(async () => {
-    if (owns(readBinding(await Store.getItemAsync("codexbun.binding.v1")), b))
+    if (sameBinding(readBinding(await Store.getItemAsync("codexbun.binding.v1")), b))
       await Store.setItemAsync(slot, raw);
   });
 }

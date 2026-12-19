@@ -5,7 +5,7 @@ export const pairingMessages = selectMessages({
     secureStorageUnavailable: "无法读取本机安全存储。",
     bindingConfirmed: "已确认绑定",
     verifyDesktopCode: "请在电脑上核对确认码。",
-    reconnecting: "正在重新连接电脑…",
+    realtimeRecovering: "实时连接恢复中",
     checkingBindingStatus: "正在核对绑定状态…",
     invitationExpired: "邀请已失效或设备已撤销，请重新扫码。",
     retryingConnection: "连接或安全存储不可用，正在重试。",
@@ -28,6 +28,7 @@ export const pairingMessages = selectMessages({
     openSystemSettings: "打开系统设置",
     scanHint: "将电脑上显示的二维码放入取景框。",
     cameraUnavailable: "无法打开相机，请检查权限。",
+    lanUpgradeRequired: "此版本不支持局域网连接，请升级手机端。",
     invalidPairingCode: "不是 CodexBun 配对码。请勿扫描 Expo 开发码。",
     cancelScan: "取消扫描",
     bindingScope:

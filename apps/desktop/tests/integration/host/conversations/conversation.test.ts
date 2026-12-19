@@ -1,5 +1,5 @@
 import { readOnlyReceipt } from "../../../fixtures/readOnlyReceipt.ts";
-import { mkdtemp, readFile, rm, rmdir, symlink, unlink } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, rmdir, symlink, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test, vi } from "vite-plus/test";
@@ -15,14 +15,19 @@ import {
   type DesktopToolRequest,
   type DesktopTools,
 } from "@host/platform/toolContract.ts";
+import type { ComposerFileAttachment } from "@shared/composer/attachmentInput.ts";
 import type { ConversationEvent, DecideFileApproval } from "@shared/conversation/conversation.ts";
 import { openAppServer, type Packet } from "@host/codex/client/appServer.ts";
+import { createHistoryConnections } from "@host/codex/client/historyConnections.ts";
+import { createWindowWorkspace } from "@host/workspace/createWindowWorkspace.ts";
+import { createThreadStore } from "@host/workspace/threads/store/threadStore.ts";
 import { readHistory } from "@host/codex/threads/history.ts";
 import { revertForEdit } from "@host/codex/turns/editResend.ts";
 import { readStagedDocumentPreview } from "@host/codex/turns/stagedDocument.ts";
 import {
   composerAttachmentHistoryPath,
   composerAttachmentHistoryText,
+  stageComposerAttachments,
 } from "@host/codex/turns/composerAttachments.ts";
 
 vi.mock("@host/codex/client/appServer.ts", () => ({ openAppServer: vi.fn() }));
@@ -1595,6 +1600,305 @@ test("turn/start keeps images in ordered image inputs, never in text or emitted 
   await session.close();
 });
 
+// Minimal ASCII PDF so both a real multi-page extract and a page without text
+// use the production reader. The last page must not appear in the appendix.
+function contextPdf(first: string, last: string) {
+  const page = (contents: number) =>
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contents} 0 R >>`;
+  const stream = (text: string) => {
+    const content = text ? `BT /F1 12 Tf 72 720 Td (${text}) Tj ET` : "";
+    return `<< /Length ${content.length} >>\nstream\n${content}\nendstream`;
+  };
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    page(5),
+    stream(first),
+    page(7),
+    stream(last),
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = objects.map((object, i) => {
+    const offset = pdf.length;
+    pdf += `${i + 1} 0 obj\n${object}\nendobj\n`;
+    return `${String(offset).padStart(10, "0")} 00000 n \n`;
+  });
+  return Buffer.from(
+    pdf +
+      `xref\n0 8\n0000000000 65535 f \n${offsets.join("")}trailer << /Size 8 /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`,
+  );
+}
+
+test("projects only prepared context for a multi-page PDF, unreadable page, reference and body", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "codexbun-context-projection-"));
+  try {
+    const staged = await stageComposerAttachments(
+      directory,
+      workspace,
+      threadId,
+      [
+        { name: "long.pdf", data: contextPdf("FIRST_PAGE_TEXT", "NOT_INCLUDED") },
+        { name: "scan.pdf", data: contextPdf("", "ALSO_NOT_INCLUDED") },
+        { name: "binary.bin", data: Buffer.from([0, 1, 2]) },
+        { name: "full.txt", data: Buffer.from("INLINE_BODY_TEXT") },
+      ].map(({ name, data }) => ({
+        name,
+        base64: data.toString("base64"),
+        mimeType: "application/octet-stream",
+      })),
+    );
+    const message = staged!.append("原始提示", []);
+    expect(message.text).toContain("FIRST_PAGE_TEXT");
+    expect(message.text).not.toContain("NOT_INCLUDED");
+    expect(message.text).toContain("没有可提取的文字");
+    expect(message.text).toContain("INLINE_BODY_TEXT");
+    const expected = [
+      {
+        name: "long.pdf",
+        index: 0,
+        preparation: { kind: "excerpt", range: { kind: "pdf", page: 1 } },
+      },
+      { name: "scan.pdf", index: 1, preparation: { kind: "unavailable" } },
+      { name: "binary.bin", index: 2, preparation: { kind: "reference" } },
+      { name: "full.txt", index: 3, preparation: { kind: "body" } },
+    ];
+    expect(staged!.preparedFiles).toEqual(expected);
+    const content = [{ type: "text", text: message.text, text_elements: message.textElements }];
+    // A historical turn without this annotation must still render its normal text.
+    const history = readHistory(threadId, [
+      {
+        id: "legacy",
+        status: "completed",
+        items: [
+          { type: "userMessage", id: "legacy-input", content: [{ type: "text", text: "旧历史" }] },
+        ],
+      },
+      {
+        id: "with-context",
+        status: "completed",
+        items: [{ type: "userMessage", id: "input", content }],
+      },
+    ]);
+    expect(history.map(({ prompt, fileAttachments }) => ({ prompt, fileAttachments }))).toEqual([
+      { prompt: "旧历史", fileAttachments: undefined },
+      { prompt: "原始提示", fileAttachments: expected },
+    ]);
+    expect(JSON.stringify(history)).not.toMatch(/FIRST_PAGE_TEXT|INLINE_BODY_TEXT|files-[a-z0-9]+/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test.each([
+  { page: "", excerpt: "此 PDF 的", preparation: { kind: "unavailable" } },
+  {
+    page: "TWELVE_BYTES_AND_MORE",
+    excerpt: "TWELVE_BYTES",
+    preparation: { kind: "excerpt", range: { kind: "pdf", page: 1 } },
+  },
+])(
+  "keeps PDF preparation through a 12-byte appendix budget ($excerpt)",
+  async ({ page, excerpt, preparation }) => {
+    const directory = await mkdtemp(join(tmpdir(), "codexbun-context-budget-"));
+    try {
+      const staged = await stageComposerAttachments(
+        directory,
+        workspace,
+        threadId,
+        [Buffer.alloc(8192, "a"), Buffer.alloc(8180, "b"), contextPdf(page, "NOT_INCLUDED")].map(
+          (data, index) => ({
+            name: index === 2 ? "last.pdf" : `${index}.txt`,
+            base64: data.toString("base64"),
+            mimeType: "application/octet-stream",
+          }),
+        ),
+      );
+      const message = staged!.append("原始提示", []);
+      expect(JSON.parse(message.text.split("\n").at(-1)!)).toEqual({
+        name: "last.pdf",
+        path: expect.any(String),
+        documentExcerpt: excerpt,
+        documentExcerptRange: { kind: "pdf", page: 1 },
+        documentNote:
+          "This excerpt is incomplete; the staged attachment contains additional content.",
+      });
+      const content = [{ type: "text", text: message.text, text_elements: message.textElements }];
+      const [restored] = readHistory(threadId, [
+        {
+          id: "limited-context",
+          status: "completed",
+          items: [{ type: "userMessage", id: "input", content }],
+        },
+      ]);
+      expect(restored.prompt).toBe("原始提示");
+      const expected = { name: "last.pdf", index: 2, preparation };
+      expect([staged!.preparedFiles[2], restored.fileAttachments?.[2]]).toEqual([
+        expected,
+        expected,
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+test("opens live main and steer PDFs at the same turn-wide indices as restored history", async () => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "codexbun-live-documents-")));
+  const workspacePath = join(directory, "project");
+  await mkdir(workspacePath);
+  const attachmentDirectory = join(directory, "attachments");
+  const threadId = "0198eb48-8953-7f24-9acc-000000000031";
+  const turnId = "live-documents";
+  const requestId = "main-documents";
+  const route = { workspacePath, requestId };
+  const target = { ...route, threadId, turnId };
+  const historyConnections = createHistoryConnections();
+  const onEvent = vi.fn<(event: ConversationEvent) => void>();
+  const owner = createWindowWorkspace(
+    async () => [workspacePath],
+    { onEvent, historyConnections, attachmentDirectory },
+    undefined,
+    createThreadStore(join(directory, "registry")),
+  );
+  const items: { type: "userMessage"; id: string; content: unknown }[] = [];
+  let callbacks: ServerCallbacks | undefined;
+  let mismatched = false;
+  const thread = {
+    id: threadId,
+    source: "cli",
+    cwd: workspacePath,
+    ephemeral: false,
+    updatedAt: 1234,
+    status: { type: "active", activeFlags: [] },
+    archived: false,
+    turns: [],
+  };
+  const request = vi.fn(async (method: string, params?: unknown): Promise<Packet["result"]> => {
+    if (method === "thread/start") return readOnlyReceipt(threadId, workspacePath);
+    const turns = [{ id: turnId, status: "inProgress", items, itemsView: "full" }];
+    if (method === "thread/list") return { data: items.length ? [thread] : [], nextCursor: null };
+    if (method === "thread/read")
+      return {
+        thread: {
+          ...thread,
+          turns: (params as { includeTurns: boolean }).includeTurns ? turns : [],
+        },
+      };
+    if (method === "thread/turns/list") return { data: turns, nextCursor: null };
+    if (method === "turn/start" || method === "turn/steer") {
+      items.push({
+        type: "userMessage",
+        id: `input-${items.length}`,
+        content: (params as { input: unknown }).input,
+      });
+      return method === "turn/start"
+        ? { turn: { id: turnId } }
+        : { turnId: mismatched ? "unexpected-turn" : turnId };
+    }
+    throw new Error(`Unexpected engine request ${method}`);
+  });
+  vi.mocked(openAppServer).mockImplementation(async (options) => {
+    if (options.conversation) callbacks = options;
+    return { request, async close() {} };
+  });
+  const pdf = (name: string, text: string) => ({
+    name,
+    mimeType: "application/pdf",
+    base64: contextPdf(text, "SECOND_PAGE").toString("base64"),
+  });
+  const documents = [
+    pdf("first.pdf", "FIRST_DOCUMENT"),
+    pdf("second.pdf", "SECOND_DOCUMENT"),
+    pdf("second.pdf", "THIRD_DOCUMENT"),
+  ];
+  const openDocument = (index: number) =>
+    owner.getHistoricalDocument({
+      workspacePath,
+      threadId,
+      turnId,
+      index,
+      documentRange: { kind: "pdf", page: 1 },
+    });
+  const steer = (text: string, ...attachments: ComposerFileAttachment[]) =>
+    owner.steerTurn({ ...target, text, attachments });
+  try {
+    await owner.selectWorkspace();
+    expect(await owner.getConversationHistory({ workspacePath })).toEqual([]);
+    owner.submitMessage({
+      ...route,
+      text: "main",
+      attachments: [
+        documents[0]!,
+        { name: "blob.bin", mimeType: "application/octet-stream", base64: "AAEC" },
+      ],
+    });
+    const ack = () =>
+      onEvent.mock.calls.map(([event]) => event).find((event) => event.type === "turn");
+    await vi.waitFor(() => expect(ack()?.fileAttachments).toBeDefined());
+    const first = ack()?.fileAttachments?.[0];
+    const { fileAttachments: firstSteer } = await steer("steer one", documents[1]!, {
+      name: "notes.md",
+      mimeType: "text/markdown",
+      base64: "bm90ZXM=",
+    });
+    const { fileAttachments: secondSteer } = await steer("steer two", documents[2]!);
+    const liveDocs = [first, firstSteer?.[0], secondSteer?.[0]];
+    expect(request.mock.calls.filter(([method]) => method === "thread/turns/list")).toHaveLength(0);
+    // Same host lookup that a click on a live message uses, without restoring the transcript.
+    for (const [i, text] of ["FIRST_DOCUMENT", "SECOND_DOCUMENT", "THIRD_DOCUMENT"].entries()) {
+      await expect(openDocument(liveDocs[i]!.index)).resolves.toMatchObject({ text });
+    }
+    expect(liveDocs.map((file) => file?.index)).toEqual([0, 2, 4]);
+    expect(firstSteer?.[1]).toMatchObject({ index: 3, preparation: { kind: "body" } });
+    const restored = readHistory(threadId, [{ id: turnId, status: "inProgress", items }])[0];
+    expect(restored.fileAttachments?.map(({ index, name }) => [index, name])).toEqual([
+      [0, "first.pdf"],
+      [1, "blob.bin"],
+      [2, "second.pdf"],
+      [3, "notes.md"],
+      [4, "second.pdf"],
+    ]);
+    await expect(
+      owner.getHistoricalDocument({
+        workspacePath,
+        threadId: "foreign",
+        turnId,
+        index: 2,
+        documentRange: { kind: "pdf", page: 1 },
+      }),
+    ).rejects.toThrow("附件不属于当前会话");
+
+    // An ambiguous receipt may hide an accepted batch. Later labels may describe their own
+    // preparation but must not turn a batch-local index into a link to somebody else's file.
+    mismatched = true;
+    await expect(
+      steer("possibly accepted", pdf("unknown.pdf", "UNKNOWN_DOCUMENT")),
+    ).rejects.toThrow("未能确认引导消息已送达");
+    mismatched = false;
+    const confirmed = await steer("confirmed later", pdf("later.pdf", "LATER_DOCUMENT"));
+    expect(confirmed.fileAttachments).toEqual([
+      {
+        name: "later.pdf",
+        index: 0,
+        historyIndexUnconfirmed: true,
+        preparation: { kind: "excerpt", range: { kind: "pdf", page: 1 } },
+      },
+    ]);
+    const last = readHistory(threadId, [
+      { id: turnId, status: "inProgress", items },
+    ])[0].fileAttachments?.at(-1);
+    expect(last).toMatchObject({ name: "later.pdf", index: 6 });
+    await expect(openDocument(last!.index)).resolves.toMatchObject({ text: "LATER_DOCUMENT" });
+    callbacks!.onNotification(completed(turnId));
+  } finally {
+    vi.mocked(openAppServer).mockReset();
+    await owner.close();
+    await historyConnections.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("sends a bounded document excerpt and steers with inline text without exposing either in restored prompts", async () => {
   const attachmentDirectory = await mkdtemp(join(tmpdir(), "codexbun-attachment-wire-"));
   const turnId = "turn-files";
@@ -1621,7 +1925,18 @@ test("sends a bounded document excerpt and steers with inline text without expos
       },
     ]);
     await vi.waitFor(() =>
-      expect(onEvent).toHaveBeenCalledWith({ type: "turn", threadId, turnId }),
+      expect(onEvent).toHaveBeenCalledWith({
+        type: "turn",
+        threadId,
+        turnId,
+        fileAttachments: [
+          {
+            name: "报告.pptx",
+            index: 0,
+            preparation: { kind: "excerpt", range: { kind: "pptx", page: 1 } },
+          },
+        ],
+      }),
     );
     const { input: first } = request.mock.calls[1]![1] as { input: { text: string }[] };
     const file = JSON.parse(first[0]!.text.split("\n").at(-1)!);
@@ -1635,7 +1950,7 @@ test("sends a bounded document excerpt and steers with inline text without expos
 
     const image = "data:image/png;base64,iVBORw0KGgo=";
     const markdown = "第一行\n第二行";
-    await session.steerTurn({
+    const steerReceipt = await session.steerTurn({
       threadId,
       turnId,
       text: "继续",
@@ -1656,6 +1971,10 @@ test("sends a bounded document excerpt and steers with inline text without expos
     expect(second[1]).toEqual({ type: "image", url: image });
     callbacks.onNotification(completed(turnId));
     await send;
+    expect(steerReceipt).toEqual({
+      turnId,
+      fileAttachments: [{ name: "notes.md", index: 1, preparation: { kind: "body" } }],
+    });
 
     const items = [
       { type: "userMessage", id: "first", content: first },
@@ -1666,8 +1985,12 @@ test("sends a bounded document excerpt and steers with inline text without expos
       prompt: "\n继续",
       promptBreaks: [1],
       fileAttachments: [
-        { name: "报告.pptx", index: 0 },
-        { name: "notes.md", index: 1, messageIndex: 1 },
+        {
+          name: "报告.pptx",
+          index: 0,
+          preparation: { kind: "excerpt", range: { kind: "pptx", page: 1 } },
+        },
+        { name: "notes.md", index: 1, messageIndex: 1, preparation: { kind: "body" } },
       ],
       imageAttachments: [{ name: "附件 1", index: 0, messageIndex: 1, url: image }],
     });

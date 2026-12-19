@@ -1,4 +1,18 @@
 import { createConversationLease } from "./conversationLease.ts";
+import type { VerifiedChildScope } from "../../codex/threads/projectThreads.ts";
+import { createExecutionHistory } from "../../orchestration/execution/executionHistory.ts";
+import {
+  emitExecutionObservation,
+  observeExecutionActivity,
+  observeExecutionQueue,
+  type ReadExecutionObserver,
+} from "../../orchestration/execution/observation.ts";
+import {
+  readExecutionRecord,
+  type ReadLoadedExecution,
+} from "../../orchestration/execution/executionRecord.ts";
+import { observeExecutionEvent } from "../../orchestration/execution/observeExecutionEvent.ts";
+import { appendMobileReplay } from "../../orchestration/execution/mobileReplay.ts";
 import { createProjectSources } from "../projects/projectSources.ts";
 import { createChatDirectory } from "../localChat/chatDirectory.ts";
 import { createThreadPreviews } from "../threads/threadPreviews.ts";
@@ -48,7 +62,11 @@ import {
   projectlessProtectedPaths,
 } from "../localChat/localScratch.ts";
 import { resolve } from "node:path";
-import { createMessageQueue, validQueueId } from "../turns/messageQueue.ts";
+import {
+  createMessageQueue,
+  validQueueId,
+  type PausedQueueBackups,
+} from "../turns/messageQueue.ts";
 import type {
   ConversationEvent,
   DesktopConversationEvent,
@@ -56,7 +74,11 @@ import type {
   SubmitMessage,
 } from "@shared/conversation/conversation.ts";
 import type { Workspace } from "@shared/workspace/workspace.ts";
-import { openConversation, type ConversationOptions } from "../../codex/client/conversation.ts";
+import {
+  openConversation,
+  type ConversationOptions,
+  type TakeSupplementalTurnTerminal,
+} from "../../codex/client/conversation.ts";
 import { ComputerSelectionUnavailable } from "../../codex/turns/turnFailure.ts";
 import { engineOverrideArgs } from "../../codex/runtime/engineOverrides.ts";
 import { assertFullAccessAvailable, type SendPolicy } from "../../codex/turns/permissionAdapter.ts";
@@ -77,15 +99,18 @@ import {
 } from "../threads/threadCatalog.ts";
 import type { Conversation, Submission } from "../turns/mainChatSubmission.ts";
 import { editingProjects, liveWorkspaceScopes } from "./workspaceScopes.ts";
+import type { ProjectChecks } from "../checks/checkEvidence.ts";
 export function createWorkspaceRuntime(
   pickDirectory: () => Promise<string[]>,
   options: Pick<
     ConversationOptions,
     "binary" | "onEvent" | "onUsage" | "artifactReceipts" | "attachmentDirectory"
   > & {
+    projectChecks?: ProjectChecks;
     historyConnections?: import("../../codex/client/historyConnections.ts").HistoryConnections;
     readEngineOverrides?: () => NonNullable<ConversationOptions["engineOverrides"]>;
     onFirstText?: (thread: string, turn: string, ms: number) => void;
+    readExecutionObserver?: ReadExecutionObserver;
     onSideChatProgress?: (message: SideChatProgress) => void;
     mobileQuestionsAvailable?: () => boolean;
     confirmDesktopAction?: ConfirmDesktopAction;
@@ -108,6 +133,7 @@ export function createWorkspaceRuntime(
       local?: (signal: AbortSignal) => Promise<ToolChoice>,
     ) => Promise<ToolChoice>;
     requestIds?: ReturnType<typeof createWindowRequestIds>;
+    pausedQueueBackups?: PausedQueueBackups;
     desktopForegroundEpoch?: () => number | undefined;
     sideProjectCurrent?: (path: string) => boolean;
     onDesktopCatalogChanged?: (
@@ -164,6 +190,7 @@ export function createWorkspaceRuntime(
       binary: options.binary,
       onUsage: options.onUsage,
       onFirstText: options.onFirstText,
+      readExecutionObserver: options.readExecutionObserver,
       onProgress: options.onSideChatProgress,
       fullAccessAvailable: options.fullAccessAvailable,
       readEngineOverrides: options.readEngineOverrides,
@@ -368,6 +395,7 @@ export function createWorkspaceRuntime(
     Conversation,
     {
       mode: SendPolicy;
+      childScope?: VerifiedChildScope;
       computerUsed: boolean;
       agentsConcurrencyLimit?: AgentsConcurrencyLimit;
       engineOverridesKey: string;
@@ -378,8 +406,13 @@ export function createWorkspaceRuntime(
 
   const queue = createMessageQueue(
     store && scratchBase ? resolve(scratchBase, "..", "queue-journal") : undefined,
+    options.readExecutionObserver &&
+      ((action, row) =>
+        observeExecutionQueue(options.readExecutionObserver, action, row, state.active)),
+    options.pausedQueueBackups,
   );
 
+  const executionHistory = createExecutionHistory();
   const historyOwner = new AbortController();
 
   const previews = createThreadPreviews({
@@ -420,6 +453,7 @@ export function createWorkspaceRuntime(
     switchingLocal: Boolean(state.changing),
     invalidateEditedHistory(workspacePath: string) {
       if (state.current?.path !== workspacePath) return;
+      executionHistory.invalidate(workspacePath);
       state.historyRevision++;
       state.hydrated = false;
       state.dirty = true;
@@ -786,8 +820,10 @@ export function createWorkspaceRuntime(
     agentsConcurrencyLimit?: AgentsConcurrencyLimit,
     useProviderDefault?: boolean,
     initialThreadName?: string,
+    childScope?: VerifiedChildScope,
   ) {
     const registered = store && workspace.kind !== "projectless";
+    if (childScope && !registered) throw new Error("子代理续聊需要已注册的项目。");
     const budgets = registered ? store.managedBudgets : undefined;
     const checkOwner = resumeThreadId && budgets?.exists() ? budgets.checkOwner : undefined;
     if (checkOwner && resumeThreadId) budgets?.refuseMarked(resumeThreadId);
@@ -798,6 +834,10 @@ export function createWorkspaceRuntime(
     const engineOverrides = options.readEngineOverrides?.();
     const engineOverridesKey = JSON.stringify(engineOverrideArgs(engineOverrides));
     const deadline = setTimeout(() => owner.abort(), 45_000);
+    const projectChecks =
+      workspace.kind !== "projectless"
+        ? options.projectChecks?.openLive(workspace.path, resumeThreadId, owner.signal)
+        : undefined;
     return openConversation({
       engineOverrides,
       ...(link?.shareThreads ? { projectId: link.projectId } : {}),
@@ -813,6 +853,29 @@ export function createWorkspaceRuntime(
       workspace: engineCwd(workspace),
       ...(workspace.kind === "projectless" ? { localChat: true } : {}),
       requireCanonicalWorkspace: Boolean(store),
+      ...(registered &&
+        childScope && {
+          nativeChildContinuation: {
+            ...childScope,
+            boundParentIds: store.projectThreads(workspace.path).threads.map(({ id }) => id),
+            isCurrent() {
+              const submission = state.active;
+              return (
+                !!submission?.requestId &&
+                !submission.origin &&
+                !submission.dispatch &&
+                !submission.editFrom &&
+                submission.continueFromTurnId === undefined &&
+                !submission.terminal &&
+                submission.workspace === workspace &&
+                state.controller === owner &&
+                !owner.signal.aborted &&
+                ownsSubmission(submission) &&
+                ownedThreadId(workspace) === childScope.threadId
+              );
+            },
+          },
+        }),
       artifactReceipts: options.artifactReceipts,
       attachmentDirectory: options.attachmentDirectory,
       enableDefaultQuestions:
@@ -1138,7 +1201,8 @@ export function createWorkspaceRuntime(
         )
           submission.recovery.observe(packet);
       },
-      onEvent(event) {
+      supplementalTurnTerminalEvidence: true,
+      onEvent(event, takeSupplementalTerminal) {
         const submission = state.active;
         if (
           event.type !== "thread" &&
@@ -1146,19 +1210,39 @@ export function createWorkspaceRuntime(
           submission?.conversation &&
           submission.conversation === state.session &&
           submission.workspace === workspace
-        )
-          publishTurnEvent(submission, event, mode);
+        ) {
+          const projected =
+            projectChecks && ownsSubmission(submission) ? projectChecks.observe(event) : event;
+          publishTurnEvent(submission, projected, mode, takeSupplementalTerminal);
+        } else takeSupplementalTerminal?.();
       },
     })
-      .then((conversation) => {
-        conversationRoutes.set(conversation, {
-          mode,
-          computerUsed: false,
-          agentsConcurrencyLimit,
-          engineOverridesKey,
-        });
-        return conversation;
-      })
+      .then(
+        (conversation) => {
+          conversationRoutes.set(conversation, {
+            mode,
+            childScope,
+            computerUsed: false,
+            agentsConcurrencyLimit,
+            engineOverridesKey,
+          });
+          if (projectChecks) {
+            const close = conversation.close;
+            conversation.close = async () => {
+              try {
+                await close();
+              } finally {
+                projectChecks.close();
+              }
+            };
+          }
+          return conversation;
+        },
+        (error: unknown) => {
+          projectChecks?.close();
+          throw error;
+        },
+      )
       .finally(() => clearTimeout(deadline));
   }
 
@@ -1189,15 +1273,26 @@ export function createWorkspaceRuntime(
       throw new Error("此项目已关闭代码审查。");
   }
 
-  function ownedThreadId(workspace: Workspace) {
+  // Keep the lane's scoped reader (including pins). This snapshot is for the
+  // current synchronous guard only, not for a later callback or request.
+  function readOwnedRoute(workspace: Workspace): {
+    threadId: string | null;
+    catalog?: ReturnType<ThreadStore["projectThreads"]>;
+  } {
     if (workspace.kind === "projectless") {
       engineCwd(workspace);
-      return state.session?.threadId ?? state.scratch?.threadId ?? null;
+      return { threadId: state.session?.threadId ?? state.scratch?.threadId ?? null };
     }
     assertProjectRoot(workspace.path);
-    return store
-      ? store.projectThreads(workspace.path).activeThreadId
-      : (state.session?.threadId ?? null);
+    const catalog = store?.projectThreads(workspace.path);
+    return {
+      threadId: catalog ? catalog.activeThreadId : (state.session?.threadId ?? null),
+      catalog,
+    };
+  }
+
+  function ownedThreadId(workspace: Workspace) {
+    return readOwnedRoute(workspace).threadId;
   }
 
   function recoveryProject(workspacePath: string, threadId: string) {
@@ -1226,78 +1321,101 @@ export function createWorkspaceRuntime(
   }
 
   function publishSubmissionMessage(message: DesktopConversationEvent) {
-    const replay = state.active?.mobileEvents;
-    if (replay && state.active?.requestId === message.requestId && !message.sideChat) {
-      const previous = replay.at(-1)!;
-      const mobileSequence = previous.mobileSequence! + 1;
-      message = { ...message, mobileSequence };
+    const active = state.active;
+    // Locally owned Computer approval receipts use this path rather than App Server onEvent.
+    if (
+      active &&
+      !message.sideChat &&
+      active.requestId === message.requestId &&
+      active.workspace.path === message.workspacePath &&
+      ownsSubmission(active)
+    ) {
       const event = message.event;
-      const prior = previous.event;
       if (
-        (event.type === "delta" || event.type === "planDelta") &&
-        prior.type === event.type &&
-        prior.threadId === event.threadId &&
-        prior.turnId === event.turnId &&
-        prior.itemId === event.itemId &&
-        ("phase" in prior ? prior.phase : undefined) ===
-          ("phase" in event ? event.phase : undefined)
+        (event.type === "commandApprovalClosed" && event.computerApprovalReceipt) ||
+        (event.type === "commandApprovalRequested" && event.computerApproval)
       ) {
-        replay[replay.length - 1] = {
-          ...message,
-          event: { ...event, text: prior.text + event.text },
-        };
-      } else if (
-        event.type === "commandOutputDelta" &&
-        prior.type === event.type &&
-        event.itemId === prior.itemId &&
-        event.turnId === prior.turnId &&
-        event.threadId === prior.threadId
-      ) {
-        replay[replay.length - 1] = {
-          ...message,
-          event: { ...event, delta: prior.delta + event.delta },
-        };
-      } else replay.push(message);
+        observeExecutionEvent(active, event);
+        observeExecutionActivity(options.readExecutionObserver, active, event);
+      }
     }
+    message = appendMobileReplay(state.active, message);
     publish?.(message);
   }
 
-  function publishTurnEvent(submission: Submission, event: ConversationEvent, mode?: SendPolicy) {
-    if (!ownsSubmission(submission)) return;
-    if (event.threadId === submission.conversation?.threadId) {
-      if (
-        (event.type === "delta" || event.type === "message") &&
-        event.text.trim() &&
-        event.turnId === submission.turnId &&
-        submission.firstTextStart !== undefined
-      ) {
-        options.onFirstText?.(
-          event.threadId,
-          event.turnId,
-          performance.now() - submission.firstTextStart,
-        );
-        delete submission.firstTextStart;
-      }
-      if (event.type === "turn" && submission.turnId === undefined) {
-        submission.turnId = event.turnId;
-        state.latestTurn = {
-          workspace: submission.workspace,
-          threadId: event.threadId,
-          turnId: event.turnId,
-          interrupted: false,
-          recovery: submission.recovery,
-        };
-      }
-      if (
-        (event.type === "completed" || event.type === "interrupted") &&
-        event.turnId === submission.turnId
-      ) {
-        submission.terminal = event.type;
-        if (state.latestTurn?.turnId === event.turnId)
-          state.latestTurn.interrupted = event.type === "interrupted";
-        previews.cancel();
-      }
+  const readLoadedExecution: ReadLoadedExecution = ({ workspacePath, threadId, turnId }) => {
+    const selected = state.current;
+    if (
+      !selected ||
+      selected.path !== workspacePath ||
+      state.windowClosed ||
+      state.changing ||
+      state.closing
+    )
+      return;
+    const active = state.active;
+    const live = active && ownsSubmission(active) ? active : undefined;
+    const loadedThreadId =
+      live?.conversation?.threadId ??
+      state.session?.threadId ??
+      (state.viewedThread?.workspace === selected ? state.viewedThread.id : undefined);
+    if (loadedThreadId !== threadId) return;
+    return executionHistory.read(workspacePath, threadId, turnId, live);
+  };
+
+  function publishTurnEvent(
+    submission: Submission,
+    event: ConversationEvent,
+    mode?: SendPolicy,
+    takeSupplementalTerminal?: TakeSupplementalTurnTerminal,
+  ) {
+    if (!ownsSubmission(submission)) {
+      takeSupplementalTerminal?.();
+      return;
     }
+    const observed = observeExecutionEvent(submission, event);
+    if (takeSupplementalTerminal) {
+      if (observed === "terminal") submission.takeSupplementalTerminal = takeSupplementalTerminal;
+      else takeSupplementalTerminal();
+    }
+    if (observed === "bound" && event.type === "turn") {
+      state.latestTurn = {
+        workspace: submission.workspace,
+        threadId: event.threadId,
+        turnId: event.turnId,
+        interrupted: false,
+        recovery: submission.recovery,
+      };
+    } else if (
+      observed === "terminal" &&
+      (event.type === "completed" || event.type === "interrupted")
+    ) {
+      if (state.latestTurn?.turnId === event.turnId)
+        state.latestTurn.interrupted = submission.terminal === "interrupted";
+      previews.cancel();
+    } else if (observed === "firstText" && options.onFirstText) {
+      const {
+        threadId,
+        turn: receipt,
+        host: { firstTextMs },
+      } = readExecutionRecord(submission);
+      if (threadId !== undefined && receipt && firstTextMs !== undefined)
+        options.onFirstText(threadId, receipt.id, firstTextMs);
+    }
+    if (observed === "bound")
+      emitExecutionObservation(options.readExecutionObserver, submission, "accepted");
+    else if (observed === "firstText")
+      emitExecutionObservation(
+        options.readExecutionObserver,
+        submission,
+        "firstText",
+        submission.firstTextMs,
+      );
+    else if (
+      !(event.type === "commandApprovalClosed" && event.computerApprovalReceipt) &&
+      !(event.type === "commandApprovalRequested" && event.computerApproval)
+    )
+      observeExecutionActivity(options.readExecutionObserver, submission, event);
     options.onEvent(event);
     if (submission.requestId)
       publishSubmissionMessage({
@@ -1338,6 +1456,14 @@ export function createWorkspaceRuntime(
     return { submission, owner };
   }
 
+  function boundInputTurn(target: InterruptTurn) {
+    const turn = boundTurn(target);
+    // Inspect the verified writer, not the caller's IDs or optional permission mode.
+    if (conversationRoutes.get(turn.owner)?.childScope)
+      throw new Error("已核验的子代理会话仅允许明确选择后的只读续聊，不支持引导或排队。");
+    return turn;
+  }
+
   // Renderer paths are routing assertions, never a caller-selected cwd. A read may
   // finish after a project switch; only release its result to the original selection.
   function selectedProject(path: string) {
@@ -1368,6 +1494,7 @@ export function createWorkspaceRuntime(
     requireLiveScratch,
     store,
     ownedThreadId,
+    readOwnedRoute,
     queue,
     recoveryProject,
     computerTasks,
@@ -1378,6 +1505,9 @@ export function createWorkspaceRuntime(
     options,
     threadCatalog,
     historyOwner,
+    executionHistory,
+    readLoadedExecution,
+
     engineCwd,
     retired,
     conversationRoutes,
@@ -1390,6 +1520,7 @@ export function createWorkspaceRuntime(
     assertReviewEnabled,
     activeSession,
     boundTurn,
+    boundInputTurn,
     verifySendScope,
     requestIds,
     selectedTarget,

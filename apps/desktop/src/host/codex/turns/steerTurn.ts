@@ -9,6 +9,7 @@ import { assertFullAccessAvailable } from "./permissionAdapter.ts";
 
 type SteeringTurn = {
   id?: string;
+  nextFileAttachmentIndex?: number;
   interrupt?: Promise<void>;
   steering?: AbortController;
   hasImages: boolean;
@@ -93,8 +94,22 @@ export function createTurnSteering({
         );
         if (result?.turnId !== turnId) throw new Error("Mismatched turn/steer receipt");
         if (currentTurn() === turn && images.length) rememberImages?.(images);
-        return { turnId };
+        if (!staged) return { turnId };
+        // Like restored history, count all files across user messages in this turn.
+        const firstIndex = turn.nextFileAttachmentIndex;
+        if (firstIndex !== undefined)
+          turn.nextFileAttachmentIndex = firstIndex + staged.preparedFiles.length;
+        return {
+          turnId,
+          fileAttachments: staged.preparedFiles.map((file) =>
+            firstIndex === undefined
+              ? { ...file, historyIndexUnconfirmed: true as const }
+              : { ...file, index: firstIndex + file.index },
+          ),
+        };
       } catch {
+        // This batch might already be in history. Do not guess the offset of later files.
+        if (staged) turn.nextFileAttachmentIndex = undefined;
         // The engine may include submitted input in an error. Do not forward it or retry.
         throw new Error("未能确认引导消息已送达，请先核对当前回复。");
       }

@@ -198,7 +198,9 @@ function QueueRow({
     : updating
       ? messages.updating
       : !live
-        ? messages.unsent
+        ? entry.persistenceUnconfirmed
+          ? messages.unsentUnconfirmed
+          : messages.unsent
         : !entry.acknowledged
           ? messages.queueing
           : null;

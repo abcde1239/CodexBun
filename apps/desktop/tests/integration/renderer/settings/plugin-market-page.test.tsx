@@ -73,16 +73,16 @@ test("catalog actions update the installed sidebar, chat resource revision and a
     expect(container.textContent).toContain("部分市场来源暂不可用");
     await click(button("安装 示例"));
     expect(container.querySelector("aside")?.textContent).toContain("示例");
-    await click(button("管理扩展"));
+    await click(button("已安装"));
     for (const name of ["更新", "停用", "启用", "卸载"]) {
-      await click(container.querySelector("summary")!);
+      await click(container.querySelector(".plugin-card-action summary")!);
       await click(button(name));
       if (name === "停用")
         expect(container.querySelector("article")?.textContent).toContain("已停用");
     }
     expect(container.querySelector("article")).toBeNull();
     expect(resourceRevision() - start).toBe(5);
-    await click(button("返回插件"));
+    await click(button("发现插件"));
     expect(button("安装 示例")).toBeTruthy();
     rpc.changeManagedResource.mockRejectedValueOnce(new Error("private diagnostic"));
     await click(button("安装 示例"));

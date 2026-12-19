@@ -11,6 +11,8 @@ import {
 import { createConcurrentWindowWorkspace } from "@host/workspace/lanes/concurrentWindowWorkspace.ts";
 import { createThreadStore } from "@host/workspace/threads/store/threadStore.ts";
 import { createWindowWorkspace } from "@host/workspace/createWindowWorkspace.ts";
+import { createProjectChecks } from "@host/workspace/checks/checkEvidence.ts";
+import { readProjectCheckHistory } from "@host/workspace/checks/projectCheckHistory.ts";
 import type { ComposerResourceKind } from "@shared/composer/composerResources.ts";
 import {
   CONTINUE_PROMPT,
@@ -274,10 +276,19 @@ async function fixture(
 
 test("typed resource input is not a recovery source even if live and persisted text elide the references", async () => {
   const sourceIdle = Promise.withResolvers<void>();
-  const f = await fixture(null, [], (...args) => {
-    const host = createWindowWorkspace(...args);
+  const f = await fixture(null, [], (pickDirectory, options, ...args) => {
+    const projectChecks = options?.projectChecks ?? createProjectChecks();
+    const host = createWindowWorkspace(
+      pickDirectory,
+      { onEvent() {}, ...options, projectChecks },
+      ...args,
+    );
     host.concurrency.onIdle(sourceIdle.resolve);
-    return host;
+    return {
+      ...host,
+      readLoadedExecution: host.concurrency.readLoadedExecution,
+      readProjectCheckHistory: (...request) => readProjectCheckHistory(projectChecks, ...request),
+    };
   });
   const handles = [
     ...(await f.handles()),
@@ -315,13 +326,28 @@ test.each([null, resumed])(
     const plugins = await f.list("plugins");
     const skills = await f.list();
     expect(skills.references).toEqual([
-      { name: f.verified.name, kind: "skills", handle: expect.stringMatching(/^[a-f0-9]{48}$/) },
+      {
+        name: f.verified.name,
+        kind: "skills",
+        handle: expect.stringMatching(/^[a-f0-9]{48}$/),
+        presentation: { source: "discovered" },
+      },
     ]);
     expect(apps.references).toEqual([
-      { name: "Calendar", kind: "apps", handle: expect.stringMatching(/^[a-f0-9]{48}$/) },
+      {
+        name: "Calendar",
+        kind: "apps",
+        handle: expect.stringMatching(/^[a-f0-9]{48}$/),
+        presentation: { source: "discovered" },
+      },
     ]);
     expect(plugins.references).toEqual([
-      { name: "qa-demo", kind: "plugins", handle: expect.stringMatching(/^[a-f0-9]{48}$/) },
+      {
+        name: "qa-demo",
+        kind: "plugins",
+        handle: expect.stringMatching(/^[a-f0-9]{48}$/),
+        presentation: { source: "discovered" },
+      },
     ]);
     expect(JSON.stringify({ apps, skills, plugins })).not.toContain(f.verified.path);
     expect(JSON.stringify({ apps, skills, plugins })).not.toContain(f.calendar.id);

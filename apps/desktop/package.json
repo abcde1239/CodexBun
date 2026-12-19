@@ -14,7 +14,9 @@
     "build:notification": "node scripts/notification/build-notification.mjs",
     "build:office": "node scripts/build-office.mjs",
     "start:native": "vp run build && vp run build:notification && electrobun dev",
-    "sdk:prepare": "node scripts/prepare-sdk.mjs"
+    "start:memory": "vp run build && node scripts/diagnostics/start-memory.mjs",
+    "sdk:prepare": "node scripts/prepare-sdk.mjs",
+    "mobile:replay": "bun tests/manual/mobile-replay.ts"
   },
   "dependencies": {
     "@codexbun/mobile-protocol": "workspace:*",

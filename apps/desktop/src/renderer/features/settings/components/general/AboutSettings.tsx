@@ -5,6 +5,7 @@ import type { UpdateAction, UpdateState } from "@shared/app/appUpdates";
 import { getDesktopRpc, isDesktop } from "@renderer/services/platform/electrobun";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { SettingsSelectRow } from "../controls/SettingsSelectRow";
+import { AgentDiagnosticsSettings } from "./AgentDiagnosticsSettings";
 import "./about-settings.css";
 
 const modes = [
@@ -172,6 +173,7 @@ export function AboutSettings() {
           无法打开发行说明。
         </span>
       )}
+      {isDesktop && <AgentDiagnosticsSettings />}
     </section>
   );
 }

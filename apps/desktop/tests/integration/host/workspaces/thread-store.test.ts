@@ -108,6 +108,71 @@ test("persists new, switch and project-isolated selections without storing promp
     expect(readFileSync(join(index, file), "utf8")).not.toMatch(/private (body|suffix) sentinel/);
 });
 
+test.each(["bound", "renamed", "archived"] as const)(
+  "validates persisted %s titles by Unicode code points without rewriting them",
+  (field) => {
+    const { project, legacy, fresh } = fixture();
+    const store = fresh();
+    store.select(project);
+    const id = "title-fixture";
+    function writeTitle(value: unknown) {
+      const override = field === "renamed" ? { id, title: value } : { id, archivedTitle: value };
+      const json = JSON.stringify({
+        path: project,
+        activeThreadId: null,
+        threads: [{ id, title: field === "bound" ? value : "Original 标题" }],
+        ...(field !== "bound" && { overrides: [override] }),
+      });
+      writeFileSync(legacy, json);
+      return json;
+    }
+    for (const title of [
+      "项目 Build 🧪",
+      "A\tB",
+      "字".repeat(48),
+      "Build🧪" + "字".repeat(42),
+      "🧪".repeat(48),
+      "👩‍💻".repeat(16),
+      "\uD800" + "🧪".repeat(47),
+      "\uDC00\uD800" + "字".repeat(46),
+    ]) {
+      const json = writeTitle(title);
+      const catalog = store.projectThreads(project);
+      const actual =
+        field === "bound"
+          ? catalog.threads[0]?.title
+          : field === "renamed"
+            ? catalog.overrides?.[0]?.title
+            : catalog.overrides?.[0]?.archivedTitle;
+      expect(actual).toBe(title);
+      expect(readFileSync(legacy, "utf8")).toBe(json);
+    }
+    const error =
+      field === "bound"
+        ? /Invalid saved workspace thread entry/
+        : /Invalid saved workspace thread override/;
+    for (const invalid of [
+      "",
+      " \t",
+      "\u00A0leading",
+      "trailing\uFEFF",
+      null,
+      "字".repeat(49),
+      "🧪".repeat(49),
+      "\uD800" + "🧪".repeat(48),
+      "A\rB",
+      "A\nB",
+      "A\u2028B",
+      "A\u2029B",
+      "Trailing\n",
+    ]) {
+      const json = writeTitle(invalid);
+      expect(() => store.projectThreads(project)).toThrow(error);
+      expect(readFileSync(legacy, "utf8")).toBe(json);
+    }
+  },
+);
+
 test("local title and archive changes preserve binding identity and never write project history", () => {
   const { project, other, legacy, fresh } = fixture();
   const history = join(project, "history.jsonl");

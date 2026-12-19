@@ -5,11 +5,13 @@ import { readEffectivePolicy } from "../../codex/turns/effectivePolicy.ts";
 import type { ComposerResourceRequest } from "@shared/composer/composerResources.ts";
 import type { McpSource } from "@shared/resources/mcpApps.ts";
 import { isCodexThreadId } from "@shared/conversation/codexThreadId.ts";
-import type {
-  ChildTasksRequest,
-  ChildTasksSnapshot,
-  StopChildTaskRequest,
+import {
+  childTaskBatchSize,
+  type ChildTasksRequest,
+  type ChildTasksSnapshot,
+  type StopChildTaskRequest,
 } from "@shared/conversation/childThreadStatus.ts";
+import { createChildTaskReview } from "../../orchestration/delegation/childTaskReview.ts";
 import { inspectSavedChildTasks } from "../../codex/threads/childThreadStatus.ts";
 import { rejectComposerResourceHandles } from "../../codex/resources/composerResources.ts";
 import type { MainChatPermissionMode } from "@shared/settings/permissions.ts";
@@ -34,12 +36,13 @@ export function createResourceCommands({
   requestIds,
   mcp,
 }: WorkspaceRuntime) {
+  const beginReview = createChildTaskReview();
   function childRoute(workspacePath: string, parent: string, ids: string[]) {
     if (
       !isCodexThreadId(parent) ||
       !Array.isArray(ids) ||
       !ids.length ||
-      ids.length > 12 ||
+      ids.length > childTaskBatchSize ||
       !ids.every(
         (id) => isCodexThreadId(id) && id === id.toLowerCase() && id !== parent.toLowerCase(),
       )
@@ -58,6 +61,7 @@ export function createResourceCommands({
     };
     const session = state.session;
     return {
+      owner,
       assertCurrent,
       live:
         session?.threadId === parent && !retired.has(session) && !session.isDisconnected?.()
@@ -68,12 +72,21 @@ export function createResourceCommands({
   return {
     async getChildTasks(
       this: void,
-      { workspacePath, parentThreadId, childIds }: ChildTasksRequest,
+      { workspacePath, parentThreadId, childIds, review }: ChildTasksRequest,
     ): Promise<ChildTasksSnapshot> {
-      const { live, assertCurrent } = childRoute(workspacePath, parentThreadId, childIds);
+      const finishReview = beginReview(workspacePath, parentThreadId, review);
+      const { owner, live, assertCurrent } = childRoute(workspacePath, parentThreadId, childIds);
       const before = assertCurrent();
       const visibleIds = before ? childIds.filter((id) => !isArchivedRoute(before, id)) : childIds;
-      if (!visibleIds.length) return { live: false, tasks: [] };
+      if (!visibleIds.length) {
+        const overlaps = finishReview(
+          owner,
+          live,
+          [],
+          (id) => !before || !isArchivedRoute(before, id),
+        );
+        return { live: false, tasks: [], ...(overlaps && { overlaps }) };
+      }
       const controller = new AbortController();
       state.childStatusRead?.abort();
       state.childStatusRead = controller;
@@ -92,9 +105,12 @@ export function createResourceCommands({
         const after = assertCurrent();
         if (live && (state.session !== live || live.isDisconnected?.()))
           throw new Error("会话连接已切换。");
+        const visible = (id: string) => !after || !isArchivedRoute(after, id);
+        const overlaps = finishReview(owner, live, tasks, visible);
         return {
           live: Boolean(live?.inspectChildTasks),
-          tasks: after ? tasks.filter((task) => !isArchivedRoute(after, task.id)) : tasks,
+          tasks: tasks.filter(({ id }) => visible(id)),
+          ...(overlaps && { overlaps }),
         };
       } finally {
         if (state.childStatusRead === controller) state.childStatusRead = undefined;

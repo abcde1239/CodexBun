@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vite-plus/test";
@@ -14,6 +14,7 @@ import { createWindowWorkspace } from "@host/workspace/createWindowWorkspace.ts"
 
 import { createThreadCatalog } from "@host/workspace/threads/threadCatalog.ts";
 import { createDesktopManagementTools } from "@host/workspace/resources/desktopManagementTools.ts";
+import { readOnlyReceipt } from "../../../fixtures/readOnlyReceipt.ts";
 
 vi.mock("@host/codex/client/appServer.ts", () => ({ openAppServer: vi.fn() }));
 
@@ -297,11 +298,15 @@ test("validates a spawned child before activating it through the window route", 
   const parentId = id(1);
   const childId = id(2);
   store.bind(workspacePath, parentId, "Parent");
+  const attachmentDirectory = join(root, "attachments");
+  const scratchBase = join(root, "scratch");
+  const publish = vi.fn();
   const window = createConcurrentWindowWorkspace(
     async () => [],
-    { onEvent() {} },
-    undefined,
+    { onEvent() {}, fullAccessAvailable: () => true, attachmentDirectory },
+    publish,
     store,
+    scratchBase,
   );
   const parent = {
     id: parentId,
@@ -330,10 +335,12 @@ test("validates a spawned child before activating it through the window route", 
   };
   let childRow: Omit<typeof child, "parentThreadId"> & { parentThreadId: string | null } = child;
   let childRead: typeof child & { attachedToThreadId?: string | null } = child;
+  let resumeReceipt: object = child;
   let directRow: typeof childRead | undefined;
   let v2Only = false;
   let parentItems: unknown[] = [spawn];
   let rootVisible = true;
+  let continuationSavedByEngine = false;
   type Notification = Parameters<typeof openAppServer>[0]["onNotification"];
   let notify: Notification | undefined;
   const request = vi.fn().mockImplementation(async (method, params) => {
@@ -377,8 +384,25 @@ test("validates a spawned child before activating it through the window route", 
             {
               id: isParent ? "parent-turn" : "child-turn",
               status: "completed",
-              items: isParent ? parentItems : [],
+              items: isParent
+                ? parentItems
+                : [{ id: "saved-reply", type: "agentMessage", text: "Persisted child reply" }],
             },
+            ...(!isParent && continuationSavedByEngine
+              ? [
+                  {
+                    id: "new-child-turn",
+                    status: "completed",
+                    items: [
+                      {
+                        id: "saved-follow-up",
+                        type: "agentMessage",
+                        text: "Durable follow-up reply",
+                      },
+                    ],
+                  },
+                ]
+              : []),
           ],
         },
       };
@@ -386,7 +410,7 @@ test("validates a spawned child before activating it through the window route", 
     if (method === "thread/resume") {
       expect(params.threadId).toBe(childId);
       return {
-        thread: { ...childRead, turns: [] },
+        thread: { ...resumeReceipt, turns: [] },
         cwd: workspacePath,
         sandbox: { type: "readOnly", networkAccess: false },
         approvalPolicy: "never",
@@ -399,6 +423,8 @@ test("validates a spawned child before activating it through the window route", 
       expect(params.threadId).toBe(childId);
       return { turn: { id: "new-child-turn" } };
     }
+    if (method === "turn/steer") return { turnId: "new-child-turn" };
+    if (method === "turn/interrupt") return {};
     throw new Error(`Unexpected request: ${method}`);
   });
   vi.mocked(openAppServer).mockImplementation(async ({ purpose, onNotification }) => {
@@ -442,6 +468,10 @@ test("validates a spawned child before activating it through the window route", 
     expect(
       request.mock.calls.some(([method]) => method === "thread/resume" || method === "turn/start"),
     ).toBe(false);
+    await expect(window.getConversationSnapshot({ workspacePath })).resolves.toMatchObject({
+      threadId: childId,
+      childRoute: { parentThreadId: parentId, continuation: "history-only" },
+    });
     childRow = child; // The pre-existing strict send path now has its complete list receipt.
     // Even a strict ordinary row cannot turn a V2 display receipt into send authority.
     parentItems = [{ type: "subAgentActivity", id: "v2", kind: "started", agentThreadId: childId }];
@@ -465,7 +495,15 @@ test("validates a spawned child before activating it through the window route", 
     await rejectChild();
     rootVisible = true;
     await expect(select(childId)).resolves.toMatchObject({ activeThreadId: childId });
-    await expect(history()).resolves.toMatchObject([{ threadId: childId, turnId: "child-turn" }]);
+    await expect(window.getStagedRouteSnapshot(workspacePath)).resolves.toMatchObject({
+      threadId: childId,
+      childRoute: { parentThreadId: parentId, continuation: "history-only" },
+      turns: [{ turnId: "child-turn", events: [{ text: "Persisted child reply" }] }],
+    });
+    await expect(window.getConversationSnapshot({ workspacePath })).resolves.toMatchObject({
+      threadId: childId,
+      childRoute: { parentThreadId: parentId, continuation: "history-only" },
+    });
     expect(request).toHaveBeenCalledWith(
       "thread/list",
       expect.objectContaining({
@@ -485,31 +523,263 @@ test("validates a spawned child before activating it through the window route", 
       threads: [{ id: parentId, title: "Parent" }],
     });
     await expect(select(parentId)).resolves.toMatchObject({ activeThreadId: parentId });
-    await expect(history()).resolves.toMatchObject([{ threadId: parentId }]);
+    const reopenedParent = await window.getConversationSnapshot({ workspacePath });
+    expect(reopenedParent).toMatchObject({ threadId: parentId });
+    expect(reopenedParent).not.toHaveProperty("childRoute");
     await expect(select(childId)).resolves.toMatchObject({ activeThreadId: childId });
-    await history();
-    const send = (expectedThreadId: string) =>
+    await expect(window.getStagedRouteSnapshot(workspacePath)).resolves.toMatchObject({
+      threadId: childId,
+      childRoute: { parentThreadId: parentId, continuation: "read-only" },
+      turns: [{ turnId: "child-turn", events: [{ text: "Persisted child reply" }] }],
+    });
+    const send = (
+      expectedThreadId: string,
+      requestId: string,
+      permissionMode: "read-only" | "full-access" = "read-only",
+    ) =>
       window.submitMessage({
         workspacePath,
-        requestId: "child-request",
+        requestId,
         text: "Synthetic child prompt",
         expectedThreadId,
+        permissionMode,
       });
-    expect(() => send(parentId)).toThrow();
-    send(childId);
+    const calls = (name: string) => request.mock.calls.filter(([method]) => method === name);
+    const expectError = (requestId: string, message: string) =>
+      vi.waitFor(() =>
+        expect(publish).toHaveBeenCalledWith(
+          expect.objectContaining({
+            requestId,
+            event: expect.objectContaining({
+              type: "error",
+              message: expect.stringContaining(message),
+            }),
+          }),
+        ),
+      );
+    const finish = (requestId: string, status: "completed" | "interrupted" = "completed") => {
+      notify?.({
+        method: "turn/completed",
+        params: { threadId: childId, turn: { id: "new-child-turn", status } },
+      });
+      return vi.waitFor(() =>
+        expect(publish).toHaveBeenCalledWith(
+          expect.objectContaining({
+            requestId,
+            event: expect.objectContaining({ type: status }),
+          }),
+        ),
+      );
+    };
+    expect(() => send(parentId, "wrong-thread")).toThrow();
+
+    for (const [requestId, scope] of [
+      ["missing-thread", { permissionMode: "read-only" }],
+      ["missing-mode", { expectedThreadId: childId }],
+      ["missing-both", {}],
+    ] as const) {
+      window.submitMessage({ workspacePath, requestId, text: "Implicit child send", ...scope });
+      await expectError(requestId, "只读续聊");
+    }
+    expect(calls("thread/resume")).toHaveLength(0);
+    expect(calls("turn/start")).toHaveLength(0);
+
+    send(childId, "fresh-escalation", "full-access");
+    await expectError("fresh-escalation", "只读续聊");
+    expect(calls("thread/resume")).toHaveLength(0);
+
+    // Discovery and parent history still prove the original V1 edge. Only
+    // the writer receipt omits the edge or asserts a different one.
+    resumeReceipt = { id: childId, cwd: workspacePath, ephemeral: false };
+    send(childId, "legacy-child-receipt");
+    await expectError("legacy-child-receipt", "父线程归属");
+    expect(calls("thread/resume")).toHaveLength(1);
+    expect(calls("turn/start")).toHaveLength(0);
+    resumeReceipt = {
+      ...child,
+      parentThreadId: id(3),
+      source: { subAgent: { thread_spawn: { parent_thread_id: id(3) } } },
+    };
+    send(childId, "wrong-parent-receipt");
+    await expectError("wrong-parent-receipt", "父线程归属");
+    expect(calls("thread/resume")).toHaveLength(2);
+    expect(calls("turn/start")).toHaveLength(0);
+
+    resumeReceipt = child;
+    send(childId, "child-request");
     await vi.waitFor(() =>
       expect(request).toHaveBeenCalledWith(
         "turn/start",
         expect.objectContaining({ threadId: childId }),
       ),
     );
-    notify?.({
-      method: "turn/completed",
-      params: {
+    const activeTarget = {
+      workspacePath,
+      threadId: childId,
+      requestId: "child-request",
+      turnId: "new-child-turn",
+    };
+    await vi.waitFor(() =>
+      expect(publish).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requestId: activeTarget.requestId,
+          event: expect.objectContaining({ type: "turn", turnId: activeTarget.turnId }),
+        }),
+      ),
+    );
+    const followUp = {
+      ...activeTarget,
+      text: "Never staged or queued",
+      attachments: [
+        { name: "fixture.bin", mimeType: "application/octet-stream", base64: "AAEC/w==" },
+      ],
+    };
+    await expect(window.steerTurn(followUp)).rejects.toThrow("只读续聊");
+    expect(() =>
+      window.queueMessage({
+        ...followUp,
+        queuedRequestId: "child-queue",
+        permissionMode: "read-only",
+      }),
+    ).toThrow("只读续聊");
+    expect(calls("turn/steer")).toHaveLength(0);
+    await expect(stat(attachmentDirectory)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(join(root, "queue-journal"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(window.interruptTurn(activeTarget)).resolves.toEqual({ requested: true });
+    expect(calls("turn/interrupt")).toEqual([
+      [
+        "turn/interrupt",
+        {
+          threadId: childId,
+          turnId: activeTarget.turnId,
+        },
+        expect.anything(),
+      ],
+    ]);
+    await finish("child-request", "interrupted");
+    // The completion event can arrive before the async turn releases its reservation.
+    await vi.waitFor(() => send(childId, "reuse-escalation", "full-access"));
+    await expectError("reuse-escalation", "只读续聊");
+    expect(calls("thread/resume")).toHaveLength(3);
+    expect(calls("turn/start")).toHaveLength(1);
+    window.submitMessage({ workspacePath, requestId: "warm-missing-both", text: "No defaults" });
+    await expectError("warm-missing-both", "只读续聊");
+    expect(calls("thread/resume")).toHaveLength(3);
+    expect(calls("turn/start")).toHaveLength(1);
+
+    send(childId, "reuse-read-only");
+    await vi.waitFor(() => expect(calls("turn/start")).toHaveLength(2));
+    expect(calls("thread/resume")).toHaveLength(3);
+    await finish("reuse-read-only");
+    continuationSavedByEngine = true;
+    await window.close();
+    // New window and store instance: selection comes from the existing registry;
+    // both turns come from engine history, not the retired writer or renderer.
+    const reopened = createConcurrentWindowWorkspace(
+      async () => [],
+      { onEvent() {} },
+      vi.fn(),
+      createThreadStore(join(root, "catalog")),
+    );
+    try {
+      await expect(reopened.getConversationSnapshot({ workspacePath })).resolves.toMatchObject({
         threadId: childId,
-        turn: { id: "new-child-turn", status: "completed" },
-      },
+        childRoute: { parentThreadId: parentId, continuation: "read-only" },
+        turns: [
+          { turnId: "child-turn", events: [{ text: "Persisted child reply" }] },
+          { turnId: "new-child-turn", events: [{ text: "Durable follow-up reply" }] },
+        ],
+      });
+      expect(calls("thread/resume")).toHaveLength(3);
+      expect(calls("turn/start")).toHaveLength(2);
+    } finally {
+      await reopened.close();
+    }
+  } finally {
+    await window.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("an uncatalogued ordinary UUID does not relaunch discovery on its healthy writer", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "codexbun-ordinary-route-")));
+  const project = join(root, "project");
+  await mkdir(project);
+  const store = createThreadStore(join(root, "catalog"));
+  const workspacePath = store.select(project);
+  const threadId = id(1);
+  const receipt = readOnlyReceipt(threadId, workspacePath);
+  const metadata = { ...receipt.thread, ephemeral: false, source: "cli" };
+  const publish = vi.fn();
+  const window = createWindowWorkspace(async () => [], { onEvent() {} }, publish, store);
+  let turn = 0;
+  let notify: Parameters<typeof openAppServer>[0]["onNotification"] | undefined;
+  let disconnect: Parameters<typeof openAppServer>[0]["onDisconnect"] | undefined;
+  const request = vi.fn().mockImplementation(async (method, params) => {
+    if (method === "thread/list") return { data: [metadata], nextCursor: null };
+    if (method === "thread/read") return { thread: { ...metadata, turns: [] } };
+    // A legacy ordinary writer still includes history, but no ancestry fields.
+    if (method === "thread/resume") return { ...receipt, thread: { ...receipt.thread, turns: [] } };
+    if (method === "turn/start") {
+      expect(params.threadId).toBe(threadId);
+      return { turn: { id: `ordinary-${++turn}` } };
+    }
+    throw new Error(`Unexpected request: ${method}`);
+  });
+  const engine = vi
+    .mocked(openAppServer)
+    .mockClear()
+    .mockImplementation(async (options) => {
+      if (!options.purpose) {
+        notify = options.onNotification;
+        disconnect = options.onDisconnect;
+      }
+      return { request, close: async () => {} };
     });
+  try {
+    await window.activateWorkspaceThread({ workspacePath, threadId });
+    await window.getConversationHistory({ workspacePath });
+    expect(store.projectThreads(workspacePath).threads).toEqual([]);
+    const initialLaunches = engine.mock.calls.length;
+    const send = (number: number) =>
+      window.submitMessage({
+        workspacePath,
+        // Legacy ordinary callers need neither expectedThreadId nor permissionMode.
+        requestId: `request-${number}`,
+        text: "Synthetic ordinary prompt",
+      });
+    const finish = async (number: number) => {
+      await vi.waitFor(() => {
+        expect(publish).not.toHaveBeenCalledWith(
+          expect.objectContaining({ event: expect.objectContaining({ type: "error" }) }),
+        );
+        expect(turn).toBe(number);
+      });
+      notify?.({
+        method: "turn/completed",
+        params: { threadId, turn: { id: `ordinary-${number}`, status: "completed" } },
+      });
+      await vi.waitFor(() => expect(window.concurrency.state().busy).toBe(false));
+    };
+    send(1);
+    await finish(1);
+    const launches = engine.mock.calls.length;
+    expect(launches).toBeGreaterThan(initialLaunches);
+    const lists = request.mock.calls.filter(([method]) => method === "thread/list").length;
+    send(2);
+    await finish(2);
+    expect(engine).toHaveBeenCalledTimes(launches);
+    expect(request.mock.calls.filter(([method]) => method === "thread/list")).toHaveLength(lists);
+    expect(request.mock.calls.filter(([method]) => method === "thread/resume")).toHaveLength(1);
+
+    expect(disconnect).toBeTypeOf("function");
+    disconnect?.(new Error("Synthetic writer disconnect"));
+    send(3);
+    await finish(3);
+    expect(request.mock.calls.filter(([method]) => method === "thread/list")).toHaveLength(
+      lists + 1,
+    );
+    expect(request.mock.calls.filter(([method]) => method === "thread/resume")).toHaveLength(2);
   } finally {
     await window.close();
     await rm(root, { recursive: true, force: true });

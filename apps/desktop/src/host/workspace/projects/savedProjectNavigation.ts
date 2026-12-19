@@ -1,16 +1,18 @@
 import type { ModelDisplay } from "@shared/composer/composerModel.ts";
 import { isCodexThreadId } from "@shared/conversation/codexThreadId.ts";
-import type { Workspace, WorkspaceThreads } from "@shared/workspace/workspace.ts";
+import type { ChildThreadRoute, Workspace, WorkspaceThreads } from "@shared/workspace/workspace.ts";
 import type { openConversation } from "../../codex/client/conversation.ts";
 import type { ArtifactReceipts } from "../../codex/turns/generatedArtifact.ts";
 import { runningReview } from "../reviews/detachedReviews.ts";
-import { readProjectThreadHistory } from "../../codex/threads/projectThreads.ts";
+import { readProjectCheckHistory } from "../checks/projectCheckHistory.ts";
+import type { ProjectChecks } from "../checks/checkEvidence.ts";
 import type { ThreadStore } from "../threads/store/threadStore.ts";
 import { rejectArchivedRoute } from "../threads/threadCatalog.ts";
 
 type Conversation = Awaited<ReturnType<typeof openConversation>>;
 type HistoryOptions = {
   binary?: string;
+  projectChecks?: ProjectChecks;
   artifactReceipts?: ArtifactReceipts;
   historyConnections?: import("../../codex/client/historyConnections.ts").HistoryConnections;
 };
@@ -20,6 +22,7 @@ export type StagedProjectHistory = {
   id: string;
   turns: Conversation["history"];
   modelDisplay?: ModelDisplay;
+  childRoute?: ChildThreadRoute;
 };
 
 export function resolveSavedProjectRoute(
@@ -58,7 +61,9 @@ export async function stageProjectHistory(
   options: HistoryOptions,
 ): Promise<StagedProjectHistory> {
   let modelDisplay: ModelDisplay | undefined;
-  const turns = await readProjectThreadHistory(
+  let childRoute: ChildThreadRoute | undefined;
+  const turns = await readProjectCheckHistory(
+    options.projectChecks,
     workspace.path,
     options.binary,
     signal,
@@ -71,8 +76,11 @@ export async function stageProjectHistory(
     },
     options.historyConnections,
     options.historyConnections ? { limit: 1 } : undefined,
+    (value) => {
+      childRoute = value;
+    },
   );
-  return { workspace, id, modelDisplay, turns };
+  return { workspace, id, modelDisplay, turns, ...(childRoute && { childRoute }) };
 }
 
 // Stage the destination while keeping the current conversation usable. Persist

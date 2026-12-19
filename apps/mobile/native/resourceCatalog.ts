@@ -1,11 +1,10 @@
 import type {
   ResourceBrowseResult,
-  ResourceCatalog,
   ResourceKind,
-  ResourceLabel,
   ResourceReference,
 } from "@codexbun/mobile-protocol/chats";
 import { composeResourcePrompt } from "@codexbun/mobile-protocol/resources";
+import { serializableResourcePresentation } from "@codexbun/presentation/resources";
 
 export type ResourceSymbol = "@" | "$" | "/";
 
@@ -24,19 +23,7 @@ export function matchesResource(item: ResourceReference, query: string, symbol: 
   );
 }
 
-export function mentionPresentation(item: ResourceLabel, catalog: ResourceCatalog) {
-  const matches = catalog.references.filter(
-    (ref) => ref.kind === item.kind && ref.name === item.name,
-  );
-  return (
-    matches.find(
-      (ref) =>
-        ref.handle === item.browseHandle ||
-        (item.browseHandle !== undefined && ref.browseHandle === item.browseHandle),
-    )?.presentation ??
-    (!catalog.partial && matches.length === 1 ? matches[0]?.presentation : undefined)
-  );
-}
+export { findResourcePresentation as mentionPresentation } from "@codexbun/presentation/resources";
 
 // The mobile browse endpoint can open selected plugins and skills. Apps are reference-only.
 export function selectedBrowseHandle(item: ResourceReference) {
@@ -52,7 +39,7 @@ export function optimisticResourcePrompt(
     kind: item.kind,
     name: item.name,
     draftOffset: item.draftOffset,
-    presentation: item.presentation,
+    presentation: serializableResourcePresentation(item.presentation),
     browseHandle: selectedBrowseHandle(item),
   }));
   if (inline) {

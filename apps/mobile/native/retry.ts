@@ -4,6 +4,8 @@ import {
   protocolHeader,
 } from "@codexbun/mobile-protocol/pairing";
 import { pairingMessages } from "./messages/pairing";
+import type { RelayTarget } from "./relayBinding";
+import { lanFetch, lanPinFor } from "./relayTransport";
 
 export const jitter = (ceiling: number) => Math.round(ceiling * (0.5 + Math.random() * 0.5));
 
@@ -19,18 +21,23 @@ export class RetryLater extends Error {
 // Shared across foreground remounts. Never schedule or replay a write here.
 const cooldowns = new Map<string, RetryLater>();
 export async function fetchWithCooldown(
-  url: string,
+  target: RelayTarget,
+  path: string,
   options: RequestInit,
   onDispatch?: () => void,
 ) {
-  const key = (options.method ?? "GET") + " " + url;
+  const pin = lanPinFor(target);
+  const url = target.origin + path;
+  const key = JSON.stringify([options.method ?? "GET", url, pin]);
   for (const [entry, error] of cooldowns) if (error.until <= Date.now()) cooldowns.delete(entry);
   const prior = cooldowns.get(key);
   if (prior) throw prior;
   const headers = new Headers(options.headers);
   headers.set(protocolHeader, protocolRange);
   onDispatch?.();
-  const response = await fetch(url, { ...options, headers });
+  const response = pin
+    ? await lanFetch(url, { ...options, headers, redirect: "error" }, pin)
+    : await fetch(url, { ...options, headers });
   const range = response.headers.get(protocolHeader);
   if (compatibleRevision(range) === null || (range !== null && response.status === 426))
     throw new ProtocolMismatch();

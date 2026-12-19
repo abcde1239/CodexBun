@@ -1,4 +1,15 @@
+import type { MobileAttachmentPreparation } from "@codexbun/mobile-protocol/chats";
 import { selectMessages } from "@codexbun/presentation/locale";
+import type { CheckCounts, CheckOutcome, CheckResult } from "@codexbun/mobile-protocol/checks";
+
+const checkOutcomes: Record<CheckOutcome, string> = {
+  passed: "通过",
+  failed: "失败",
+  declined: "已拒绝",
+  cancelled: "已取消",
+  notRun: "未运行",
+  unknown: "结果未知",
+};
 
 export const transcriptMessages = selectMessages({
   "zh-CN": {
@@ -39,8 +50,29 @@ export const transcriptMessages = selectMessages({
         [h && `${h}h`, m % 60 && `${m % 60}m`, s % 60 && `${s % 60}s`].filter(Boolean).join(" ")
       );
     },
+    checkTitle: (label: string, outcome: CheckOutcome) =>
+      `项目检查：${label} · ${checkOutcomes[outcome]}`,
+    checkFreshness: (freshness: CheckResult["freshness"]) =>
+      freshness === "changedAfter" ? "检查后有改动" : "当前适用性未知",
+    checkCounts: ({ passed, failed, skipped }: CheckCounts) =>
+      `通过 ${passed} · 失败 ${failed} · 跳过 ${skipped}`,
+    checkScope: (scope: readonly string[]) => `声明范围：${scope.join("、")}`,
     commandCount: (count: number) => `${count} 条命令`,
     toolActivityCount: (count: number) => `${count} 项工具活动`,
+    attachmentPreparation: (value: MobileAttachmentPreparation) => {
+      switch (value.kind) {
+        case "body":
+          return "已准备正文";
+        case "reference":
+          return "仅准备文件引用";
+        case "unavailable":
+          return "未能准备附件正文";
+        case "excerpt":
+          return value.range.kind === "xlsx"
+            ? `已准备第 ${value.range.sheet} 个工作表的节选`
+            : `已准备第 ${value.range.page} 页的节选`;
+      }
+    },
     openAttachment: (image: boolean, name: string) => `${image ? "查看图片" : "预览文件"} ${name}`,
   },
 });

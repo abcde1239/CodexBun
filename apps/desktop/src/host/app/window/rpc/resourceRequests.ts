@@ -1,4 +1,4 @@
-import type { resourceManager } from "../../../workspace/resources/resourceManagement.ts";
+import type { resourceManager } from "@host/workspace/resources/resourceManagement.ts";
 import type { DesktopRequests, WindowWorkspace } from "./types.ts";
 
 export function resourceRequests(

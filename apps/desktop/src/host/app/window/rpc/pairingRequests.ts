@@ -13,6 +13,11 @@ export function pairingRequests(
       revokeMobileDelegations?.();
       return { changed: true as const };
     },
+    changeMobileLan: async (action) => {
+      await mobilePairing.changeLan(action);
+      revokeMobileDelegations?.();
+      return { changed: true as const };
+    },
     setMobilePairingOrigin: ({ origin }) => mobilePairing.setOrigin(origin),
     createMobilePairingInvite: () => mobilePairing.invite(),
     approveMobilePairing: async ({ code, allowFull }) => {

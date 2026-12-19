@@ -523,7 +523,20 @@ test("window Back and Forward keep Plugins detail separate from the selected con
   expect(gallerySearch().value).toBe("");
   await click(back);
   expect(gallerySearch().value).toBe("Sample");
-  await click(button("管理扩展", host.querySelector("main.plugin-main")!));
+  const main = () => host.querySelector<HTMLElement>("main.plugin-main")!;
+  await click(button("已安装", host.querySelector(".plugin-sidebar")!));
+  expect(detail()).toBe("已安装");
+  expect(host.querySelector(".manage-extensions")).toBeNull();
+  expect(managedCatalog.mock.calls.some(([params]) => params.group === "mcpServers")).toBe(false);
+  await click(button("MCP 服务", host.querySelector(".plugin-sidebar")!));
+  expect(detail()).toBe("MCP 服务");
+  expect(host.querySelector(".manage-extensions")).toBeNull();
+  expect(managedCatalog).toHaveBeenCalledWith({ group: "mcpServers" }, expect.anything());
+  await click(back);
+  expect(detail()).toBe("已安装");
+  await click(back);
+  expect(gallerySearch().value).toBe("Sample");
+  await click(button("管理扩展", main()));
   await waitForSettingsPage();
   const manager = host.querySelector<HTMLElement>(".manage-extensions")!;
   expect(manager).toBeTruthy();
@@ -532,6 +545,8 @@ test("window Back and Forward keep Plugins detail separate from the selected con
   expect(caption.querySelector(".window-history-button")).toBeNull();
   await click(button("浏览目录", manager));
   expect(gallerySearch().value).toBe("Sample");
+  expect(document.activeElement).toBe(button("管理扩展", main()));
+  expect(editor.value).toBe("Preserved project draft");
 });
 
 test("a remounted window previews cached titles but only the live catalog enables thread actions", async () => {

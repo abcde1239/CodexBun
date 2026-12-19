@@ -71,6 +71,9 @@ async function connect() {
         appUpdateChanged: () => {
           window.dispatchEvent(new Event("codexbun-app-update"));
         },
+        agentDiagnosticsChanged: (detail) => {
+          window.dispatchEvent(new CustomEvent("codexbun-agent-diagnostics", { detail }));
+        },
         desktopResourcesChanged: publishResourceChange,
         desktopNoticeAdded: publishDesktopNotice,
         scopedComputerChanged: (detail) => {

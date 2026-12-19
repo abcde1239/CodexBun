@@ -1,3 +1,4 @@
+import type { ProjectCheckEvidence } from "@codexbun/presentation/checks";
 import { groupAdjacent } from "@codexbun/presentation";
 import { Component, useId, useRef, type Ref } from "react";
 import {
@@ -26,6 +27,7 @@ type GroupProps = {
   items: RunItems;
   turnPending: boolean;
   motionBlocked?: boolean;
+  readCheck?: (item: CommandItem) => ProjectCheckEvidence | undefined;
 };
 const rowSelector = "details[data-command-id], details[data-file-change-id], details[data-mcp-id]";
 const itemKey = (item: ActivityItem) => `${item.kind}:${item.itemId}`;
@@ -163,6 +165,7 @@ export class CommandGroup extends Component<GroupProps> {
           items={items}
           turnPending={this.props.turnPending}
           motionBlocked={this.props.motionBlocked}
+          readCheck={this.props.readCheck}
           segmentRef={(node) => {
             if (node) this.segments.set(id, node);
             else this.segments.delete(id);
@@ -185,6 +188,7 @@ function ActivitySegment({
   items,
   turnPending,
   motionBlocked = false,
+  readCheck,
   segmentRef,
 }: GroupProps & { segmentRef: Ref<HTMLDetailsElement> }) {
   const first = useRef<HTMLDetailsElement>(null);
@@ -207,7 +211,8 @@ function ActivitySegment({
       return <McpActivity item={firstItem} turnPending={turnPending} detailsRef={segmentRef} />;
     if (firstItem.kind === "fileChange")
       return <FileChangeCard item={firstItem} turnPending={turnPending} detailsRef={segmentRef} />;
-    if (counts.failed) return renderFailedCommand(firstItem, true, segmentRef);
+    if (counts.failed)
+      return renderFailedCommand(firstItem, true, segmentRef, readCheck?.(firstItem));
   }
   const runningSingle = single && runningItem !== undefined;
   const completedSingle = single && firstItem.kind === "command" && counts.completed === 1;
@@ -310,6 +315,7 @@ function ActivitySegment({
             <CommandCard
               key={key}
               item={item}
+              check={readCheck?.(item)}
               turnPending={turnPending}
               showRunningState={!single}
               detailsRef={index === 0 ? first : undefined}

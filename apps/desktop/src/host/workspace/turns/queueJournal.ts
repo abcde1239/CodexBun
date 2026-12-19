@@ -27,9 +27,40 @@ const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_TEXT_BYTES = 64 * 1024;
 const MAX_PATH_BYTES = 128 * 1024;
 const MAX_ID_BYTES = 1024;
+const WINDOWS_RENAME_DELAYS_MS = [1, 2, 4];
+const WINDOWS_RENAME_WINDOW_MS = 10;
+const renameWait = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
 
 type Owner = Pick<DurableQueueRow["origin"], "workspacePath" | "threadId">;
 type Change = { action: "edit"; text: string } | { action: "up" | "down" };
+type RowWrite = "put" | "insert" | "restore";
+
+export class QueueJournalCommittedError extends Error {
+  #result: DurableQueueRow | void;
+  readonly durabilityConfirmed: boolean;
+
+  constructor(
+    result: DurableQueueRow | void,
+    durabilityConfirmed: boolean,
+    lockReleaseFailed: boolean,
+    errors: unknown[],
+  ) {
+    const durability = durabilityConfirmed ? "" : "无法确认目录已刷盘。";
+    const release = lockReleaseFailed ? "未能释放队列锁；请勿在 CodexBun 运行时手动移除锁。" : "";
+    // Filesystem errors may contain local paths. Keep only validated errno codes.
+    const codes = errors.flatMap((error) => {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      return typeof code === "string" && /^[A-Z][A-Z0-9_]{0,31}$/u.test(code) ? [code] : [];
+    });
+    super(`队列日志已替换。${durability}${release}${codes.length ? ` (${codes.join(", ")})` : ""}`);
+    this.#result = result;
+    this.durabilityConfirmed = durabilityConfirmed;
+  }
+
+  takenRow(): DurableQueueRow | undefined {
+    return this.#result ?? undefined;
+  }
+}
 
 function record(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
   return (
@@ -171,11 +202,52 @@ function syncDirectory(dir: string) {
   // uses a flushed file and atomic rename, without a directory power-loss guarantee.
   if (platform === "win32") return;
   const fd = openSync(dir, "r");
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
+  withCleanup(
+    () => fsyncSync(fd),
+    () => closeSync(fd),
+  );
+}
+
+function replaceJournal(temp: string, file: string) {
+  let deadline: number | undefined;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(temp, file);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      const delay = WINDOWS_RENAME_DELAYS_MS[attempt];
+      if (
+        platform !== "win32" ||
+        delay === undefined ||
+        (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY")
+      ) {
+        throw error;
+      }
+      const now = performance.now();
+      deadline ??= now + WINDOWS_RENAME_WINDOW_MS;
+      if (now + delay >= deadline) throw error;
+      // Wait without spinning. Only retry the rename of the already-flushed temp file.
+      Atomics.wait(renameWait, 0, 0, delay);
+      if (performance.now() >= deadline) throw error;
+    }
   }
+}
+
+function withCleanup<T>(operation: () => T, cleanup: (succeeded: boolean) => void): T {
+  let result: T;
+  try {
+    result = operation();
+  } catch (error) {
+    try {
+      cleanup(false);
+    } catch {
+      // Cleanup is best effort when an earlier operation already failed.
+    }
+    throw error;
+  }
+  cleanup(true);
+  return result;
 }
 
 function writeRows(file: string, owner: Owner, rows: DurableQueueRow[]) {
@@ -184,17 +256,21 @@ function writeRows(file: string, owner: Owner, rows: DurableQueueRow[]) {
   if (Buffer.byteLength(json) > MAX_FILE_BYTES) throw new Error("此会话的队列超过存储上限。");
   const temp = `${file}.${randomUUID()}.tmp`;
   const fd = openSync(temp, "wx", 0o600);
-  try {
-    try {
-      writeFileSync(fd, json);
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    renameSync(temp, file);
-  } finally {
-    rmSync(temp, { force: true });
-  }
+  withCleanup(
+    () => {
+      withCleanup(
+        () => {
+          writeFileSync(fd, json);
+          fsyncSync(fd);
+        },
+        () => closeSync(fd),
+      );
+      replaceJournal(temp, file);
+    },
+    (replaced) => {
+      if (!replaced) rmSync(temp, { force: true });
+    },
+  );
 }
 
 // The caller supplies a private journal directory under userData. Recovery is
@@ -208,9 +284,9 @@ export function createQueueJournal(dir: string) {
     return join(root, `${hash.digest("hex")}.json`);
   }
 
-  function mutate<T>(
+  function mutate<T extends DurableQueueRow | void>(
     owner: Owner,
-    operation: (rows: DurableQueueRow[], commit: () => void) => T,
+    operation: (rows: DurableQueueRow[], markChanged: () => void) => T,
   ): T {
     const file = fileFor(owner);
     const lock = `${file}.lock`;
@@ -227,37 +303,87 @@ export function createQueueJournal(dir: string) {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       // Never guess that a lock is stale: another host may still own it.
-      throw new Error(
-        `队列日志正在使用；若持续无法写入，请关闭所有 CodexBun 进程后再清理锁目录：${lock}`,
-      );
+      throw new Error("队列日志正在使用；请勿在 CodexBun 运行时手动移除锁。");
     }
-    let committed = false;
+    let changed = false;
+    const result = withCleanup(
+      () => {
+        const rows = readRows(file, owner);
+        const value = operation(rows, () => {
+          changed = true;
+        });
+        if (changed) writeRows(file, owner, rows);
+        return value;
+      },
+      (succeeded) => {
+        if (!succeeded) rmdirSync(lock);
+      },
+    );
+
+    // Rename is the commit point. Report later faults with the committed value,
+    // and never retry removal of an existing lock whose ownership could have changed.
+    const errors: unknown[] = [];
+    let lockReleaseFailed = false;
     try {
-      const rows = readRows(file, owner);
-      return operation(rows, () => {
-        writeRows(file, owner, rows);
-        committed = true;
-      });
-    } finally {
       rmdirSync(lock);
-      if (committed) syncDirectory(root);
+    } catch (error) {
+      if (!changed) throw error;
+      lockReleaseFailed = true;
+      errors.push(error);
     }
+    let durabilityConfirmed = true;
+    if (changed) {
+      try {
+        syncDirectory(root);
+      } catch (error) {
+        durabilityConfirmed = false;
+        errors.push(error);
+      }
+    }
+    if (errors.length)
+      throw new QueueJournalCommittedError(result, durabilityConfirmed, lockReleaseFailed, errors);
+    return result;
   }
 
-  function withRow<T>(
-    workspacePath: string,
-    threadId: string,
+  type RowOperation<T> = (rows: DurableQueueRow[], index: number, markChanged: () => void) => T;
+
+  function withOwnedRow<T extends DurableQueueRow | void>(
+    owner: Owner,
     id: string,
-    operation: (rows: DurableQueueRow[], index: number, commit: () => void) => T,
+    operation: RowOperation<T>,
   ) {
-    if (!identifier(id)) throw new Error("队列消息标识无效。");
-    return mutate(ownerFor(workspacePath, threadId), (rows, commit) =>
+    return mutate(owner, (rows, markChanged) =>
       operation(
         rows,
         rows.findIndex((row) => row.id === id),
-        commit,
+        markChanged,
       ),
     );
+  }
+
+  function withRow<T extends DurableQueueRow | void>(
+    workspacePath: string,
+    threadId: string,
+    id: string,
+    operation: RowOperation<T>,
+  ) {
+    if (!identifier(id)) throw new Error("队列消息标识无效。");
+    return withOwnedRow(ownerFor(workspacePath, threadId), id, operation);
+  }
+
+  function writeRow(value: DurableQueueRow, action: RowWrite): void {
+    const row = decodeRow(value);
+    const owner = ownerFor(row.origin.workspacePath, row.origin.threadId);
+    row.origin.workspacePath = owner.workspacePath;
+    // The row ID is already validated by decodeRow. Decide whether it exists
+    // using the same locked snapshot that will be written.
+    withOwnedRow(owner, row.id, (rows, index, markChanged) => {
+      if (index < 0) rows.push(row);
+      else if (action === "restore") throw new Error("无法恢复队列消息：该标识已存在。");
+      else if (action === "insert") throw new Error("排队消息标识已存在。");
+      else rows[index] = row;
+      markChanged();
+    });
   }
 
   return {
@@ -265,25 +391,25 @@ export function createQueueJournal(dir: string) {
       const owner = ownerFor(workspacePath, threadId);
       return readRows(fileFor(owner), owner);
     },
-    put(value: DurableQueueRow): void {
-      const row = decodeRow(value);
-      const owner = ownerFor(row.origin.workspacePath, row.origin.threadId);
-      row.origin.workspacePath = owner.workspacePath;
-      withRow(owner.workspacePath, owner.threadId, row.id, (rows, index, commit) => {
-        if (index < 0) rows.push(row);
-        else rows[index] = row;
-        commit();
-      });
-    },
-    remove(workspacePath: string, threadId: string, id: string): void {
-      withRow(workspacePath, threadId, id, (rows, index, commit) => {
-        if (index < 0) return;
+    put: (value: DurableQueueRow) => writeRow(value, "put"),
+    insert: (value: DurableQueueRow) => writeRow(value, "insert"),
+    restore: (value: DurableQueueRow) => writeRow(value, "restore"),
+    remove(
+      workspacePath: string,
+      threadId: string,
+      id: string,
+      matches?: (row: DurableQueueRow) => boolean,
+    ): void {
+      withRow(workspacePath, threadId, id, (rows, index, markChanged) => {
+        const row = rows[index];
+        if (!row) return;
+        if (matches && !matches(row)) throw new Error("暂停消息已更改，未移除。");
         rows.splice(index, 1);
-        commit();
+        markChanged();
       });
     },
     update(workspacePath: string, threadId: string, id: string, change: Change): void {
-      withRow(workspacePath, threadId, id, (rows, index, commit) => {
+      withRow(workspacePath, threadId, id, (rows, index, markChanged) => {
         const row = rows[index];
         if (!row) throw new Error("未找到此队列消息。");
         switch (change?.action) {
@@ -305,15 +431,23 @@ export function createQueueJournal(dir: string) {
           default:
             throw new Error("不支持此队列操作。");
         }
-        commit();
+        markChanged();
       });
     },
-    take(workspacePath: string, threadId: string, id: string): DurableQueueRow {
-      return withRow(workspacePath, threadId, id, (rows, index, commit) => {
+    take(
+      workspacePath: string,
+      threadId: string,
+      id: string,
+      matches?: (row: DurableQueueRow) => boolean,
+      allowMissing = false,
+    ): DurableQueueRow | undefined {
+      return withRow(workspacePath, threadId, id, (rows, index, markChanged) => {
         const row = rows[index];
-        if (!row) throw new Error("未找到此队列消息。");
+        if (!row && allowMissing) return;
+        if (!row || (matches && !matches(row)))
+          throw new Error(matches ? "暂停消息已失效，未发送消息。" : "未找到此队列消息。");
         rows.splice(index, 1);
-        commit();
+        markChanged();
         return row;
       });
     },

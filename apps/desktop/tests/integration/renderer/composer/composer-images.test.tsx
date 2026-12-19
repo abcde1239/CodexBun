@@ -9,6 +9,7 @@ import { useComposerAttachments } from "@renderer/features/composer/hooks/useCom
 import type { DesktopConversationEvent } from "@shared/conversation/conversation";
 import { MAX_IMAGE_BYTES } from "@shared/composer/imageInput";
 import { Chat } from "@renderer/features/threads/components/Chat";
+import * as projectFiles from "@renderer/services/projectTools/files";
 import {
   getConversationHistory,
   steerTurn,
@@ -265,7 +266,7 @@ test("chat locks navigation while reading or holding an image-only draft and unl
   const workspacePath = "project";
   const onNavigationLock = vi.fn();
   vi.mocked(getConversationHistory).mockResolvedValue([]);
-  vi.mocked(submitMessage).mockImplementation(async ({ requestId }) => ({ requestId }));
+  vi.mocked(submitMessage).mockImplementationOnce(async ({ requestId }) => ({ requestId }));
   vi.mocked(subscribeConversation).mockReturnValue(() => {});
   await act(async () =>
     root.render(<Chat workspacePath={workspacePath} onNavigationLock={onNavigationLock} />),
@@ -368,6 +369,27 @@ test("uses the same draft for picked and pasted files, previews safely, and reta
     expect(event.defaultPrevented).toBe(true);
   });
   await act(async () => reads[1].finish());
+  const openMore = () =>
+    act(async () => {
+      container
+        .querySelector(".composer-add")!
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+  const details = () => container.querySelector(".composer-context-details");
+  const clickMore = (text: string) =>
+    act(async () => {
+      [...container.querySelectorAll<HTMLButtonElement>(".composer-add-panel button")]
+        .find((button) => button.textContent === text)!
+        .click();
+    });
+  await openMore();
+  await clickMore("查看上下文详情");
+  expect(details()?.textContent).toContain("notes.html · 整个文件，发送时准备");
+  expect(details()?.textContent).toContain("photo.png · 整张图片");
+  await openMore();
+  await clickMore("隐藏上下文详情");
+  expect(details()).toBeNull();
+
   const button = (name: string) =>
     container.querySelector<HTMLButtonElement>(`button[aria-label="查看 ${name}"]`)!;
   expect(button(image.name).querySelector("img")?.src).toBe("data:image/png;base64,iVBORw0KGgo=");
@@ -392,7 +414,13 @@ test("uses the same draft for picked and pasted files, previews safely, and reta
     text: "保留原稿",
     images: ["data:image/png;base64,iVBORw0KGgo="],
     attachments: [
-      { name: html.name, mimeType: html.type, base64: expect.stringMatching(/^[A-Za-z0-9+/]+=*$/) },
+      {
+        name: html.name,
+        mimeType: html.type,
+        base64: Buffer.from(
+          "<script>alert('preview')</script>" + "x".repeat(8192) + "UNSEEN",
+        ).toString("base64"),
+      },
     ],
   });
   expect(button(html.name)).toBeTruthy();
@@ -446,7 +474,7 @@ test("shows the mixed main input before its receipt and keeps the mixed steer in
       ),
     ).toEqual([[image.file.name, image.url]]);
     expect(
-      [...node.querySelectorAll(".user-file-attachment")].map((entry) => entry.textContent),
+      [...node.querySelectorAll(".user-file-attachment bdi")].map((entry) => entry.textContent),
     ).toEqual([`${stem}.txt`]);
   }
   await draftInput("Original text", firstImage.file, "first", 0);
@@ -459,11 +487,34 @@ test("shows the mixed main input before its receipt and keeps the mixed steer in
   });
   expect(messages()).toHaveLength(1);
   expectMessage(messages()[0], "Original text", firstImage, "first");
+  expect(messages()[0].querySelector(".user-file-attachment small")).toBeNull();
   const receive = vi.mocked(subscribeConversation).mock.lastCall![0];
   await act(async () => {
     submit.resolve({ requestId: request.requestId });
-    receive({ workspacePath, requestId: request.requestId, event: { type: "turn", ...target } });
+    receive({
+      workspacePath,
+      requestId: "foreign-request",
+      event: {
+        type: "turn",
+        ...target,
+        fileAttachments: [{ name: "foreign.txt", index: 0, preparation: { kind: "reference" } }],
+      },
+    });
   });
+  expectMessage(messages()[0], "Original text", firstImage, "first");
+  expect(messages()[0].querySelector(".user-file-attachment small")).toBeNull();
+  await act(async () => {
+    receive({
+      workspacePath,
+      requestId: request.requestId,
+      event: {
+        type: "turn",
+        ...target,
+        fileAttachments: [{ name: "first.txt", index: 0, preparation: { kind: "body" } }],
+      },
+    });
+  });
+  expect(messages()[0].querySelector(".user-file-attachment small")?.textContent).toBe("正文");
   const emit = (event: DesktopConversationEvent["event"]) =>
     act(async () => receive({ workspacePath, requestId: request.requestId, event }));
   const stream = (itemId: string, text: string) =>
@@ -484,10 +535,17 @@ test("shows the mixed main input before its receipt and keeps the mixed steer in
   expect(messages()).toHaveLength(1);
   await stream("before", " updated");
   await stream("middle", "New before first ACK");
-  await act(async () => steer.resolve({ turnId: target.turnId }));
+  await act(async () =>
+    steer.resolve({
+      turnId: target.turnId,
+      fileAttachments: [{ name: "steer.txt", index: 1, preparation: { kind: "body" } }],
+    }),
+  );
   expect(messages()).toHaveLength(2);
   expectMessage(messages()[0], "Original text", firstImage, "first");
   expectMessage(messages()[1], "本回合补充：More text", steerImage, "steer");
+  expect(messages()[0].querySelector(".user-file-attachment small")?.textContent).toBe("正文");
+  expect(messages()[1].querySelector(".user-file-attachment small")?.textContent).toBe("正文");
   expect(activity()[1]).toBe(existing);
   expect(activity().map((row) => row.textContent)).toEqual([
     "Original text",
@@ -522,4 +580,118 @@ test("shows the mixed main input before its receipt and keeps the mixed steer in
     "New before second ACK",
     "New after second ACK",
   ]);
+
+  const foreignSteer = Promise.withResolvers<Awaited<ReturnType<typeof steerTurn>>>();
+  vi.mocked(steerTurn).mockReturnValueOnce(foreignSteer.promise);
+  await draftInput("Retain this draft", steerImage.file, "pending", 4);
+  await clickSend();
+  await act(async () =>
+    foreignSteer.resolve({
+      turnId: "foreign-turn",
+      fileAttachments: [{ name: "pending.txt", index: 0, preparation: { kind: "body" } }],
+    }),
+  );
+  expect(messages()).toHaveLength(3);
+  expect(editor.value).toBe("Retain this draft");
+  expect(
+    container.querySelector('.composer-attachments [aria-label="查看 pending.txt"]'),
+  ).not.toBeNull();
+});
+
+test("opens each live PDF by its acknowledged turn-wide index before restoring history", async () => {
+  stubDialog();
+  const workspacePath = "live-document-previews";
+  const target = { threadId: "live-doc-thread", turnId: "live-doc-turn" };
+  const pages = new Map([
+    [0, "FIRST_DOCUMENT"],
+    [2, "SECOND_DOCUMENT"],
+    [4, "THIRD_DOCUMENT"],
+  ]);
+  const openDocument = vi
+    .spyOn(projectFiles, "getHistoricalDocument")
+    .mockImplementation(async ({ index }) => {
+      const text = pages.get(index);
+      if (!text) throw new Error("Unexpected history document index");
+      return { text, documentPage: { kind: "pdf", page: 1, pageCount: 2, truncated: false } };
+    });
+  const history = vi.mocked(getConversationHistory).mockClear().mockResolvedValue([]);
+  vi.mocked(subscribeConversation).mockReturnValue(() => {});
+  vi.mocked(submitMessage).mockImplementationOnce(async ({ requestId }) => ({ requestId }));
+  const names = ["first.pdf", "second.pdf", "second.pdf"];
+  const excerpt = (name: string, index: number) =>
+    ({
+      name,
+      index,
+      preparation: { kind: "excerpt", range: { kind: "pdf", page: 1 } },
+    }) as const;
+  vi.mocked(steerTurn)
+    .mockReset()
+    .mockResolvedValueOnce({ turnId: target.turnId, fileAttachments: [excerpt(names[1], 2)] })
+    .mockResolvedValueOnce({ turnId: target.turnId, fileAttachments: [excerpt(names[2], 4)] })
+    .mockResolvedValueOnce({
+      turnId: target.turnId,
+      fileAttachments: [
+        {
+          ...excerpt("unconfirmed.pdf", 0),
+          historyIndexUnconfirmed: true,
+        },
+      ],
+    })
+    .mockResolvedValueOnce({ turnId: target.turnId });
+  await act(async () => root.render(<Chat workspacePath={workspacePath} />));
+  const historyReads = history.mock.calls.length;
+  const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const editor = container.querySelector("textarea")!;
+  const reads = holdReads();
+  async function send(name: string, index: number) {
+    await act(async () => {
+      editTextarea(editor, `input-${index}`);
+      Object.defineProperty(picker, "files", {
+        configurable: true,
+        value: [new File([`%PDF-fixture-${index}`], name, { type: "application/pdf" })],
+      });
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => reads[index].finish());
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(),
+    );
+  }
+  await send(names[0], 0);
+  const [{ requestId }] = vi.mocked(submitMessage).mock.lastCall!;
+  const receive = vi.mocked(subscribeConversation).mock.lastCall![0];
+  await act(async () =>
+    receive({
+      workspacePath,
+      requestId,
+      event: { type: "turn", ...target, fileAttachments: [excerpt(names[0], 0)] },
+    }),
+  );
+  await send(names[1], 1);
+  await send(names[2], 2);
+  await send("unconfirmed.pdf", 3);
+  await send("no-receipt.pdf", 4);
+  const files = [...container.querySelectorAll(".chat-user-message .user-file-attachment")];
+  expect(files.map((file) => [file.tagName, file.querySelector("bdi")?.textContent])).toEqual([
+    ["BUTTON", "first.pdf"],
+    ["BUTTON", "second.pdf"],
+    ["BUTTON", "second.pdf"],
+    ["SPAN", "unconfirmed.pdf"],
+    ["SPAN", "no-receipt.pdf"],
+  ]);
+  expect(files[3].querySelector("small")?.textContent).toContain("摘录");
+  for (const [i, [index, text]] of [...pages].entries()) {
+    await act(async () => (files[i] as HTMLButtonElement).click());
+    const dialog = document.querySelector<HTMLDialogElement>("dialog[open]")!;
+    expect(dialog.querySelector('[aria-label="文档内容"]')?.textContent).toBe(text);
+    expect(openDocument).toHaveBeenLastCalledWith({
+      workspacePath,
+      ...target,
+      index,
+      documentRange: { kind: "pdf", page: 1, visual: true },
+    });
+    await act(async () => dialog.querySelector<HTMLButtonElement>("button")!.click());
+  }
+  expect(openDocument).toHaveBeenCalledTimes(3);
+  expect(history).toHaveBeenCalledTimes(historyReads);
 });

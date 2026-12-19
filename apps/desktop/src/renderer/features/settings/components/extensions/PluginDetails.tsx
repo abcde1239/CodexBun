@@ -21,6 +21,7 @@ export type OpenPluginSkill = (
 export function PluginDetails({
   group,
   row,
+  label,
   busy,
   workspacePath,
   onOpenSkill,
@@ -28,6 +29,7 @@ export function PluginDetails({
 }: {
   group: "market" | "plugins";
   row: ManagedResource;
+  label: string;
   busy: boolean;
   workspacePath?: string;
   onOpenSkill?: OpenPluginSkill;
@@ -82,7 +84,7 @@ export function PluginDetails({
     }
   }
 
-  const description = value?.longDescription || value?.description;
+  const description = value?.longDescription || value?.description || row.description;
   const pluginId = row.installed && row.state === "enabled" ? row.source : undefined;
   const promptAction = pluginId ? "在新聊天中使用此示例" : "仅将示例文本放入新聊天草稿";
 
@@ -118,7 +120,7 @@ export function PluginDetails({
                           kind="plugins"
                           presentation={row.icon ? { icon: row.icon } : undefined}
                         />
-                        <bdi>{row.title}</bdi>
+                        <bdi>{label}</bdi>
                       </span>
                       <bdi>{prompt}</bdi>
                       <span aria-hidden="true" className="plugin-detail-example-arrow">
@@ -132,7 +134,7 @@ export function PluginDetails({
               ))}
             </ul>
           ) : null}
-          {description && description !== row.description && (
+          {description && (
             <p className="plugin-detail-description" dir="auto">
               {description}
             </p>

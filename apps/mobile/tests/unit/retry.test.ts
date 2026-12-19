@@ -1,6 +1,13 @@
 import { it, expect, vi } from "vite-plus/test";
 import { fetchWithCooldown } from "../../native/retry.ts";
 
+const lanFetch = vi.hoisted(() => vi.fn());
+vi.mock("../../native/lanClient", () => ({
+  lanAvailable: () => true,
+  lanFetch,
+  lanSocket: vi.fn(),
+}));
+
 it("accepts an older desktop without metadata and compatible newer hosts, and reports a protocol mismatch", async () => {
   const fetcher = vi
     .fn()
@@ -14,7 +21,7 @@ it("accepts an older desktop without metadata and compatible newer hosts, and re
   vi.stubGlobal("fetch", fetcher);
   try {
     const host = () =>
-      fetchWithCooldown("https://example.test/v1/host", {
+      fetchWithCooldown({ origin: "https://example.test" }, "/v1/host", {
         headers: { Authorization: "Bearer fixture" },
       });
     expect((await host()).ok).toBe(true);
@@ -40,7 +47,8 @@ it.each([429, 503])(
         .mockResolvedValueOnce(new Response(null, { status, headers: { "Retry-After": raw } }))
         .mockResolvedValueOnce(Response.json({}));
       vi.stubGlobal("fetch", fetcher);
-      const submit = () => fetchWithCooldown("https://example.test/op", { method: "POST" });
+      const submit = () =>
+        fetchWithCooldown({ origin: "https://example.test" }, "/op", { method: "POST" });
       await expect(submit()).rejects.toMatchObject({ status, until: now + 10000 });
       vi.advanceTimersByTime(9999);
       await expect(submit()).rejects.toMatchObject({ status });
@@ -53,3 +61,36 @@ it.each([429, 503])(
     }
   },
 );
+
+it("does not share cooldowns between pins or with an unpinned binding at the same origin", async () => {
+  const origin = "https://10.60.70.80:8443";
+  const pinA = "ef".repeat(32),
+    pinB = "cd".repeat(32);
+  const fallback = vi.fn().mockResolvedValue(Response.json({ host: "Public" }));
+  vi.stubGlobal("fetch", fallback);
+  lanFetch.mockResolvedValueOnce(
+    new Response(null, { status: 429, headers: { "Retry-After": "60" } }),
+  );
+  lanFetch.mockRejectedValueOnce(new TypeError("pin mismatch"));
+  try {
+    const host = (lanPin?: string) =>
+      fetchWithCooldown({ origin, lanPin }, "/v1/host", { redirect: "follow" });
+    await expect(host(pinA)).rejects.toMatchObject({ status: 429 });
+    await expect(host(pinA)).rejects.toMatchObject({ status: 429 });
+    expect(lanFetch).toHaveBeenCalledOnce();
+    await expect(host(pinB)).rejects.toThrow("pin mismatch");
+    expect(fallback).not.toHaveBeenCalled();
+    expect(lanFetch).toHaveBeenLastCalledWith(
+      `${origin}/v1/host`,
+      expect.objectContaining({ redirect: "error" }),
+      pinB,
+    );
+    await expect(host()).resolves.toMatchObject({ ok: true });
+    expect(fallback).toHaveBeenCalledOnce();
+    await expect(host("INVALID")).rejects.toThrow("Invalid LAN relay target");
+    expect(lanFetch).toHaveBeenCalledTimes(2);
+    expect(fallback).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

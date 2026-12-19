@@ -1,3 +1,7 @@
+import type {
+  ReadExecutionObserver,
+  ExecutionObserver,
+} from "../../orchestration/execution/observation.ts";
 import { preferredComputerApprovalVersion } from "@codexbun/mobile-protocol/computerApproval";
 import { timingSafeEqual } from "node:crypto";
 import {
@@ -15,6 +19,7 @@ export function listenChatBridge(
   bridge: MobileChatBridge,
   port = 8791,
   consumeCommit?: (ticket: string) => Promise<void>,
+  readExecutionObserver?: ReadExecutionObserver,
 ) {
   if (!key || !/^[a-f\d]{64}$/i.test(key)) return;
   try {
@@ -33,6 +38,8 @@ export function listenChatBridge(
           !timingSafeEqual(auth, wanted)
         )
           return new Response(null, { status: 403 });
+        let delivery: ExecutionObserver | undefined;
+        let deliveryTrace: number | undefined;
         try {
           const body: unknown = await req.json();
           if (
@@ -78,9 +85,29 @@ export function listenChatBridge(
               return new Response(null, { status: 409 });
             commit = () => consumeCommit(ticket);
           }
+          if (input.action === "send") {
+            try {
+              delivery = readExecutionObserver?.();
+            } catch {
+              /* Diagnostics are optional. */
+            }
+          }
           const headers = new Headers({ "Cache-Control": "no-store" });
-          let value = await bridge.dispatch(input, commit, () =>
-            headers.set("x-codexbun-replayed", "1"),
+          let value = await bridge.dispatch(
+            input,
+            commit,
+            () => {
+              delivery = undefined;
+              headers.set("x-codexbun-replayed", "1");
+            },
+            delivery
+              ? {
+                  observe: delivery,
+                  onTrace: (key) => {
+                    deliveryTrace = key;
+                  },
+                }
+              : undefined,
           );
           if (input.action === "timeline") {
             const timeline = value as ThreadTimeline;
@@ -91,8 +118,11 @@ export function listenChatBridge(
           } else if (input.action === "progress" || input.action === "send") {
             value = projectComputerApprovalProgress(value as Progress, version);
           }
-          return Response.json(value, { headers });
+          const response = Response.json(value, { headers });
+          reportDelivery(delivery, "success", deliveryTrace);
+          return response;
         } catch (error) {
+          reportDelivery(delivery, "failed", deliveryTrace);
           if (error instanceof IncompleteDirectory) return new Response(null, { status: 503 });
           if (error instanceof MobileCreationError)
             return new Response(null, {
@@ -105,5 +135,19 @@ export function listenChatBridge(
     });
   } catch {
     console.warn("Mobile chat bridge unavailable; continuing without mobile chat.");
+  }
+}
+
+function reportDelivery(
+  observe: ExecutionObserver | undefined,
+  outcome: "success" | "failed",
+  traceKey?: number,
+) {
+  if (!observe) return;
+  try {
+    // The host produced (or failed to produce) a response; this is not phone visibility.
+    observe({ kind: "delivery", origin: "mobile", outcome, traceKey });
+  } catch {
+    /* Diagnostics cannot change the response. */
   }
 }

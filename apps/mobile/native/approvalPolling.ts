@@ -1,3 +1,4 @@
+import { sameBinding } from "./relayBinding";
 import {
   isComputerApprovalRequest,
   type ComputerApprovalAnswer,
@@ -74,9 +75,7 @@ export function watchApprovals(
   const credentials = { ...binding };
   const saved = submissions.get(binding);
   const journal =
-    saved?.origin === credentials.origin && saved.token === credentials.token
-      ? saved.journal
-      : new Map<string, Submission>();
+    saved && sameBinding(saved, credentials) ? saved.journal : new Map<string, Submission>();
   submissions.set(binding, { ...credentials, journal });
   let live = true;
   let tracking = false;

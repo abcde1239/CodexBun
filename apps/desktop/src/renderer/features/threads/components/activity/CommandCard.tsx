@@ -1,5 +1,7 @@
 import { DeferredOutput } from "./DeferredOutput";
 import { FailureShell } from "./CommandFailure";
+import type { ProjectCheckEvidence } from "@codexbun/presentation/checks";
+import { checkFreshness, checkTitle } from "../../state/threadChecks";
 import type { Ref } from "react";
 import type { CommandItem } from "../../utils/timelineItems";
 import { ActivityIcon } from "./ActivityIcon";
@@ -33,6 +35,7 @@ export function renderFailedCommand(
   item: CommandItem,
   timelineRow = false,
   ref?: Ref<HTMLDetailsElement>,
+  check?: ProjectCheckEvidence,
 ) {
   const preview = item.command && commandPreview(item.command);
   return (
@@ -49,24 +52,48 @@ export function renderFailedCommand(
         </span>
         <CommandChevron />
       </summary>
-      <FailureShell item={item} preview={preview} />
+      <FailureShell item={item} preview={preview} check={check && <CommandCheck check={check} />} />
     </details>
+  );
+}
+
+function CommandCheck({ check }: { check: ProjectCheckEvidence }) {
+  const counts = check.counts;
+  return (
+    <div className="command-check-result">
+      <div>
+        项目检查：<bdi>{checkTitle(check)}</bdi>
+      </div>
+      <div>{checkFreshness(check)}</div>
+      {counts && (
+        <div>
+          通过 {counts.passed} · 失败 {counts.failed} · 跳过 {counts.skipped}
+        </div>
+      )}
+      {check.scope && (
+        <div>
+          声明范围：<bdi>{check.scope.join("、")}</bdi>
+        </div>
+      )}
+    </div>
   );
 }
 
 export function CommandCard({
   item,
+  check,
   turnPending,
   showRunningState = true,
   detailsRef,
 }: {
   item: CommandItem;
+  check?: ProjectCheckEvidence;
   turnPending: boolean;
   showRunningState?: boolean;
   detailsRef?: Ref<HTMLDetailsElement>;
 }) {
   const status = commandStatus(item, turnPending);
-  if (status === "failed") return renderFailedCommand(item, false, detailsRef);
+  if (status === "failed") return renderFailedCommand(item, false, detailsRef, check);
   const label = commandStatusLabels[status];
   const result = status === "completed" && item.exitCode === 0 ? "成功" : label;
   return (
@@ -119,6 +146,7 @@ export function CommandCard({
             Windows 沙箱配置服务不可用，命令未执行。请先检查 Codex 的 Windows 沙箱设置，再重试。
           </p>
         )}
+        {check && <CommandCheck check={check} />}
         <div className="command-activity-footer">
           <dl>
             <dt>工作目录</dt>

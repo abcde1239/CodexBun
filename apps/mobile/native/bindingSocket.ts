@@ -2,6 +2,7 @@ import { computerApprovalRequestHeaders } from "@codexbun/mobile-protocol/comput
 import { validAlias } from "@codexbun/mobile-protocol";
 import { protocolHeader, protocolRange } from "@codexbun/mobile-protocol/pairing";
 import type { Binding } from "@codexbun/mobile-protocol/pairing";
+import { lanPinFor, lanSocket } from "./relayTransport";
 
 // React Native supports handshake headers. The DOM constructor in Expo's types omits them.
 export type NativeSocketConstructor = new (
@@ -12,22 +13,34 @@ export type NativeSocketConstructor = new (
 export function bindingSocket(
   b: Binding,
   path: string,
-  NativeSocket = WebSocket as unknown as NativeSocketConstructor,
+  NativeSocket?: NativeSocketConstructor,
   heartbeat = false,
 ) {
-  return new NativeSocket(b.origin.replace(/^https:/, "wss:") + path, null, {
-    headers: {
-      Authorization: "Bearer " + b.token,
-      [protocolHeader]: protocolRange,
-      ...(path.startsWith("/v1/threads/") && computerApprovalRequestHeaders),
-      ...(heartbeat && { "X-CodexBun-Heartbeat": "1" }),
-    },
-  });
+  const pin = lanPinFor(b);
+  const url = b.origin.replace(/^https:/, "wss:") + path;
+  const headers = {
+    Authorization: "Bearer " + b.token,
+    // Match the relay's bound HTTPS origin, including an explicit non-default port.
+    Origin: b.origin,
+    [protocolHeader]: protocolRange,
+    ...(path.startsWith("/v1/threads/") && computerApprovalRequestHeaders),
+    ...(heartbeat && { "X-CodexBun-Heartbeat": "1" }),
+  };
+  if (pin) return lanSocket(url, headers, pin);
+  const Socket = NativeSocket ?? (WebSocket as unknown as NativeSocketConstructor);
+  return new Socket(url, null, { headers });
 }
 export function watchHost(b: Binding, connected: (host: string) => void, disconnected: () => void) {
   const socket = bindingSocket(b, "/v1/host/live");
   let watching = true;
-  const timer = setTimeout(() => socket.close(), 12000);
+  const timer = setTimeout(() => end(true, true), 12000);
+  function end(notify: boolean, close: boolean) {
+    if (!watching) return;
+    watching = false;
+    clearTimeout(timer);
+    if (close) socket.close();
+    if (notify) disconnected();
+  }
   socket.onmessage = (event) => {
     if (!watching) return;
     try {
@@ -36,16 +49,10 @@ export function watchHost(b: Binding, connected: (host: string) => void, disconn
       clearTimeout(timer);
       connected(host);
     } catch {
-      socket.close();
+      end(true, true);
     }
   };
-  socket.onclose = () => {
-    clearTimeout(timer);
-    if (watching) disconnected();
-  };
-  return () => {
-    watching = false;
-    clearTimeout(timer);
-    socket.close();
-  };
+  socket.onerror = () => end(true, true);
+  socket.onclose = () => end(true, false);
+  return () => end(false, true);
 }

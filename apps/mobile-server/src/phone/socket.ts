@@ -7,8 +7,10 @@ import {
 } from "@codexbun/mobile-protocol/chats";
 import {
   compatibleRevision,
+  presenceSocketPath,
   protocolHeader,
   protocolRange,
+  websocketProbeHeader,
 } from "@codexbun/mobile-protocol/pairing";
 import type { sharedChats } from "../chats/shares.ts";
 import type { pairing } from "../pairing/session.ts";
@@ -16,6 +18,7 @@ type WatchHost = ReturnType<typeof pairing>["watchHost"];
 type Chats = ReturnType<typeof sharedChats>;
 type Grant = NonNullable<ReturnType<Chats["live"]>>;
 type SocketData =
+  | { probe: true }
   | { presence: NonNullable<ReturnType<WatchHost>>; detach?: () => void }
   | {
       grant: Grant;
@@ -33,17 +36,40 @@ export function serveChats(
   chats: Chats,
   http: (req: Request) => Promise<Response>,
   watchHost?: WatchHost,
+  probeInstance?: () => string,
+  lan?: { hostname: string; tls: { cert: string; key: string } },
 ) {
   return Bun.serve({
-    hostname: "127.0.0.1",
     port,
+    ...(lan ?? { hostname: "127.0.0.1" }),
     maxRequestBodySize: mobileChatRequestMaxBytes,
     fetch(req, srv) {
       const publicOrigin = typeof origin === "function" ? origin() : origin;
       if (!publicOrigin) return new Response(null, { status: 503 });
       const url = new URL(req.url),
         m = /^\/v1\/threads\/([\da-f-]{36})\/live$/.exec(url.pathname);
-      const presence = url.pathname === "/v1/host/live";
+      const presence = url.pathname === presenceSocketPath;
+      if (presence && req.headers.has(websocketProbeHeader)) {
+        if (
+          !probeInstance ||
+          req.method !== "GET" ||
+          url.search ||
+          req.headers.get(websocketProbeHeader) !== "1" ||
+          req.headers.has("authorization") ||
+          req.headers.has("cookie") ||
+          req.headers.has("origin")
+        )
+          return new Response(null, { status: 403 });
+        // The probe owns no presence or chat slot and closes immediately.
+        if (
+          !srv.upgrade(req, {
+            data: { probe: true },
+            headers: { "X-CodexBun-Instance": probeInstance() },
+          })
+        )
+          return new Response(null, { status: 426 });
+        return;
+      }
       if (!m && !presence) {
         const message =
           req.method === "POST" && /^\/v1\/threads\/[\da-f-]{36}\/messages$/.test(url.pathname);
@@ -118,6 +144,10 @@ export function serveChats(
       closeOnBackpressureLimit: true,
       open(ws) {
         const d = ws.data;
+        if ("probe" in d) {
+          ws.close(1000);
+          return;
+        }
         if ("presence" in d) {
           d.detach = d.presence.attach(() => ws.close(1008));
           if (!d.detach) ws.close(1008);
@@ -136,7 +166,7 @@ export function serveChats(
       },
       async message(ws, raw) {
         const d = ws.data;
-        if ("presence" in d || d.started || typeof raw !== "string") {
+        if ("probe" in d || "presence" in d || d.started || typeof raw !== "string") {
           ws.close(1008);
           return;
         }
@@ -201,9 +231,11 @@ export function serveChats(
         }
       },
       drain(ws) {
-        if (!("presence" in ws.data) && ws.getBufferedAmount() === 0) ws.data.drained?.();
+        if (!("probe" in ws.data) && !("presence" in ws.data) && ws.getBufferedAmount() === 0)
+          ws.data.drained?.();
       },
       close(ws) {
+        if ("probe" in ws.data) return;
         if (!("presence" in ws.data)) {
           clearTimeout(ws.data.timer);
           clearInterval(ws.data.pulse);

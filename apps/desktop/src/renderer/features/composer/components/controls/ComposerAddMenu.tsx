@@ -30,6 +30,7 @@ type Props = {
   onPickFiles: () => void;
   onSketch: () => void;
   onResources?: () => void;
+  context?: { pinned: boolean; visible: boolean; toggle: () => void; togglePinned: () => void };
   pluginSelection?: {
     selected: readonly ComposerResourceReference[];
     canReference: boolean;
@@ -170,6 +171,7 @@ export function ComposerAddMenu({
   onPickFiles,
   onSketch,
   onResources,
+  context,
   pluginSelection,
   onStop,
   onQueue,
@@ -183,7 +185,7 @@ export function ComposerAddMenu({
   const id = useId();
   const localMore = useRef<HTMLButtonElement>(null);
   const more = moreTriggerRef ?? localMore;
-  const hasMore = Boolean(onResources || plan || onStop || onQueue || onSteer || onPeek);
+  const hasMore = Boolean(context || onResources || plan || onStop || onQueue || onSteer || onPeek);
   const isMore = page === "more";
   const open = page !== null && !disabled && (!isMore || hasMore);
   // Keep secondary actions off the attachment menu and out of the primary toolbar layout.
@@ -434,6 +436,30 @@ export function ComposerAddMenu({
                 >
                   预览同项目会话
                 </button>
+              )}
+              {context && (
+                <>
+                  {!context.pinned && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        close();
+                        context.toggle();
+                      }}
+                    >
+                      {context.visible ? "隐藏上下文详情" : "查看上下文详情"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      close();
+                      context.togglePinned();
+                    }}
+                  >
+                    {context.pinned ? "恢复隐藏上下文详情" : "常显上下文详情"}
+                  </button>
+                </>
               )}
             </>
           ) : (

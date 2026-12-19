@@ -23,12 +23,14 @@ export function createLaneRouting(
     threadCatalog,
     applyProjectSettings,
     ownedThreadId,
+    readLoadedExecution,
   }: WorkspaceRuntime,
   { start }: ReturnType<typeof createMainChatExecution>,
 ) {
   return {
     // Internal to the window router. Neither this state nor its lifecycle hooks are RPCs.
     concurrency: {
+      readLoadedExecution,
       state() {
         const submission = state.active;
         const conversation = submission?.conversation;

@@ -24,6 +24,8 @@ import { useComposerModels } from "../hooks/useComposerModels";
 import { ComposerAddMenu } from "./controls/ComposerAddMenu";
 import { ComposerAttachments } from "./attachments/ComposerAttachments";
 import { ComposerInput } from "./ComposerInput";
+import { ComposerContextDetails } from "./context/ComposerContextDetails";
+import { useComposerContextDetails } from "../hooks/useComposerContextDetails";
 import {
   ComposerModelControls,
   composerModelDisplay,
@@ -159,6 +161,7 @@ export function Composer({
   const { mode: submitMode } = useComposerSubmitPreference();
   const { intent: runningIntent } = useComposerRunningSubmitPreference();
   const attachments = useComposerAttachments();
+  const context = useComposerContextDetails();
   // Publish only the navigation signal; files and data URLs stay with the draft.
   const [sketchOpen, setSketchOpen] = useState(false);
   const addTrigger = useRef<HTMLButtonElement>(null);
@@ -707,6 +710,9 @@ export function Composer({
                 onRemove={attachments.remove}
                 disabled={disabled}
               />
+              {context.visible && (
+                <ComposerContextDetails items={attachments.items} references={references} />
+              )}
               <ReferenceRemoval
                 draft={projection}
                 disabled={referencesLocked || !onResourceReferencesChange}
@@ -730,6 +736,7 @@ export function Composer({
                 triggerRef={addTrigger}
                 moreTriggerRef={moreTriggerRef}
                 openDirectoryRef={openDirectory}
+                context={context}
                 onResources={resourceAvailable ? () => setResourceScope(workspacePath) : undefined}
                 pluginSelection={
                   resourceAvailable
@@ -871,6 +878,11 @@ export function Composer({
           )}
         </ComposerInput>
 
+        {context.saveError && (
+          <p className="composer-feedback" role="status">
+            无法保存上下文显示偏好，仅在此窗口生效。
+          </p>
+        )}
         {exactModelCommand && !canRunLocalCommand && (
           <p className="composer-feedback" role="status">
             {modelCommandsBlocked

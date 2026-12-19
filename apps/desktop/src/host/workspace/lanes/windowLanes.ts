@@ -4,6 +4,7 @@ import type { WorkspacePickerSelection } from "@shared/workspace/workspace.ts";
 import { DesktopToolError } from "../../platform/toolContract.ts";
 import { releaseResources } from "../../platform/storage/resourceCleanup.ts";
 import type { ThreadStore } from "../threads/store/threadStore.ts";
+import type { PausedQueueBackups } from "../turns/messageQueue.ts";
 import { createWindowWorkspace } from "../createWindowWorkspace.ts";
 
 export type WindowWorkspace = ReturnType<typeof createWindowWorkspace>;
@@ -83,6 +84,8 @@ export function createWindowLanes({
   windowState,
 }: Dependencies) {
   const lanes = new Set<Lane>();
+  // Retiring a lane must not discard content that the window offered for manual recovery.
+  const pausedQueueBackups: PausedQueueBackups = new Map();
   let idleMobile:
     | {
         lane: Lane;
@@ -170,6 +173,7 @@ export function createWindowLanes({
         historyConnections,
         windowThreadScans,
         requestIds,
+        pausedQueueBackups,
         desktopForegroundEpoch: () =>
           !windowState.closed() && !windowState.navigating() && lane === selected
             ? windowState.epoch()
@@ -435,6 +439,12 @@ export function createWindowLanes({
     activeLane,
     turnLane,
     threadLane,
-    close: () => releaseResources(...[...lanes].map((lane) => () => retire(lane))),
+    async close() {
+      try {
+        await releaseResources(...[...lanes].map((lane) => () => retire(lane)));
+      } finally {
+        pausedQueueBackups.clear();
+      }
+    },
   };
 }

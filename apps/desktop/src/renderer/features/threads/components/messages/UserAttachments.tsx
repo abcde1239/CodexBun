@@ -2,6 +2,7 @@ import { ToolIcon } from "@renderer/features/projectTools/components/ToolIcon";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useCallback, useState } from "react";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
+import type { AttachmentPreparation } from "@shared/composer/attachmentInput";
 import type { RestoredTurn } from "@shared/conversation/conversation";
 import { AttachmentFileIcon } from "@renderer/features/messages/components/AttachmentFileIcon";
 import { getHistoricalDocument } from "@renderer/services/projectTools/files";
@@ -15,6 +16,23 @@ import {
   ImagePreviewDialog,
 } from "@renderer/features/messages/components/ImagePreviewDialog";
 import "./user-attachments.css";
+function preparationLabel(preparation: AttachmentPreparation) {
+  switch (preparation.kind) {
+    case "body":
+      return "正文";
+    case "excerpt": {
+      const range = preparation.range;
+      return range.kind === "xlsx"
+        ? `部分摘录 · 工作表 ${range.sheet}`
+        : `部分摘录 · 第 ${range.page} 页`;
+    }
+    case "reference":
+      return "文件引用";
+    case "unavailable":
+      return "无法提取 · 已保留文件引用";
+  }
+}
+
 type AttachmentDocument = Omit<HistoricalDocumentRequest, "documentRange"> & {
   name: string;
   range: DocumentRange;
@@ -79,7 +97,10 @@ function OwnedUserAttachments({
   const [selected, select] = useState<{ url: string; name: string }>();
   const [document, setDocument] = useState<AttachmentDocument>();
   const activeDocument = files.some(
-    (file) => document?.index === file.index && document.name === file.name,
+    (file) =>
+      !file.historyIndexUnconfirmed &&
+      document?.index === file.index &&
+      document.name === file.name,
   )
     ? document
     : undefined;
@@ -169,9 +190,17 @@ function OwnedUserAttachments({
       )}
       {files.length > 0 && (
         <div className="user-attachment-files">
-          {files.map(({ name, index }) => {
+          {files.map(({ name, index, preparation, historyIndexUnconfirmed }) => {
             const range = initialDocumentRange(name);
-            return range && workspacePath && threadId && turnId ? (
+            const title = preparation && preparationLabel(preparation);
+            const caption = (
+              <>
+                <AttachmentFileIcon name={name} />
+                <bdi title={name}>{name}</bdi>
+                {title && <small title="表示发送时准备的资料，不表示模型已读取。">{title}</small>}
+              </>
+            );
+            return range && workspacePath && threadId && turnId && !historyIndexUnconfirmed ? (
               <button
                 type="button"
                 key={index}
@@ -179,13 +208,11 @@ function OwnedUserAttachments({
                 aria-haspopup="dialog"
                 onClick={() => setDocument({ name, range, workspacePath, threadId, turnId, index })}
               >
-                <AttachmentFileIcon name={name} />
-                <bdi>{name}</bdi>
+                {caption}
               </button>
             ) : (
-              <span className="user-file-attachment" key={index} title={name}>
-                <AttachmentFileIcon name={name} />
-                <bdi>{name}</bdi>
+              <span className="user-file-attachment" key={index}>
+                {caption}
               </span>
             );
           })}

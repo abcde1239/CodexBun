@@ -9,3 +9,6 @@ export type DurableQueueRow = {
   attachments?: import("../composer/attachmentInput.ts").ComposerFileAttachment[];
   options?: TurnOptions;
 };
+
+// A paused backup is not a promise that the row can survive a process exit.
+export type RecoveredQueueRow = DurableQueueRow & { persistenceUnconfirmed?: true };

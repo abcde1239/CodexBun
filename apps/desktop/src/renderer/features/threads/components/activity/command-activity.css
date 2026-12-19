@@ -82,6 +82,12 @@
   outline-offset: -2px;
   border-radius: 3px;
 }
+.command-check-result {
+  padding-block: 0.375rem;
+  color: inherit;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
 .command-activity-heading {
   display: flex;
   flex: 1;

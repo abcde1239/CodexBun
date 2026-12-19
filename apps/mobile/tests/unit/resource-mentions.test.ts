@@ -91,7 +91,7 @@ test("history presentation uses exact identity when available and never chooses 
     kind: "plugins" as const,
     name: "demo",
     handle: "a",
-    presentation: { displayName: "A" },
+    presentation: { displayName: "A", source: "discovered" as const },
   };
   const second = { ...first, handle: "b", presentation: { displayName: "B" } };
   const history = { kind: first.kind, name: first.name, browseHandle: "history-ticket" };
@@ -101,9 +101,15 @@ test("history presentation uses exact identity when available and never chooses 
     second.presentation,
   );
   expect(mentionPresentation(history, { references: [first], partial: true })).toBeUndefined();
-  expect(mentionPresentation(history, { references: [first], partial: false })).toEqual(
+  expect(mentionPresentation(history, { references: [first], partial: false })).toEqual({
+    displayName: "A",
+  });
+  expect(mentionPresentation({ ...history, browseHandle: "a" }, catalog)).toEqual(
     first.presentation,
   );
+  expect(
+    mentionPresentation(history, { ...catalog, references: [...catalog.references].reverse() }),
+  ).toBeUndefined();
   expect(history.browseHandle).toBe("history-ticket");
 });
 

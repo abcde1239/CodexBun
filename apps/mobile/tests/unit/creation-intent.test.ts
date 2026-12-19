@@ -36,3 +36,20 @@ it("recovers the same encrypted intent after a reload and isolates names and bin
   await intent.confirm(first);
   expect(await intent.prepare()).toBe(second);
 });
+
+it("does not adopt another pin's creation or send receipt at the same origin and thread", async () => {
+  const { creationIntent, messageReceipt } = await import("../../native/creationIntent.ts");
+  const plain = { origin: "https://192.168.5.7:8443", token: "C".repeat(43) };
+  const first = { ...plain, lanPin: "ee".repeat(32) };
+  const second = { ...plain, lanPin: "ff".repeat(32) };
+  const opA = "left".repeat(4);
+  const opB = "right".repeat(4);
+  await messageReceipt("shared-thread", first).save(opA);
+  await messageReceipt("shared-thread", plain).save(opB);
+  expect(await messageReceipt("shared-thread", second).read()).toBeUndefined();
+  expect(await messageReceipt("shared-thread", first).read()).toBe(opA);
+  expect(await messageReceipt("shared-thread", plain).read()).toBe(opB);
+  const intentA = await creationIntent(first, "p", "name").prepare();
+  expect(await creationIntent(second, "p", "name").prepare()).not.toBe(intentA);
+  expect(await creationIntent(first, "p", "name").prepare()).toBe(intentA);
+});

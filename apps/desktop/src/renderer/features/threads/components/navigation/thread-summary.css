@@ -139,6 +139,21 @@ button.thread-summary-trigger {
   color: light-dark(#8a4e10, #f4be73);
 }
 
+.thread-summary-check {
+  display: grid;
+  justify-content: start;
+  row-gap: 0;
+  overflow-wrap: anywhere;
+}
+.thread-summary-check-freshness {
+  color: var(--summary-secondary);
+  font-size: 0.8125rem;
+}
+
+.thread-summary-check:focus-visible .thread-summary-check-freshness {
+  color: inherit;
+}
+
 .thread-summary-repo-name {
   min-inline-size: 0;
   overflow: hidden;

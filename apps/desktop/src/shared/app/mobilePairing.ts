@@ -5,11 +5,14 @@ import type {
 } from "@codexbun/mobile-protocol/pairing";
 
 export type QuickTunnelAction = "start" | "stop" | "renew";
+export type MobileLanAction = { action: "start"; address: string } | { action: "stop" };
 export type DesktopPairingState = MobilePairingState & {
+  lanControl?: { active: boolean; switching: boolean; addresses: string[] };
   quickTunnel?: { active: boolean; retryAt?: number; missing?: boolean; switching?: boolean };
 };
 export type MobilePairingControl = {
   changeQuickTunnel(action: QuickTunnelAction): Promise<void>;
+  changeLan(action: MobileLanAction): Promise<void>;
   state(refreshTunnel?: boolean): Promise<DesktopPairingState>;
   setOrigin(origin: string): Promise<MobilePairingState>;
   invite(): Promise<MobilePairingInvite>;

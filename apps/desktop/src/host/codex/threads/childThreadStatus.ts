@@ -1,10 +1,34 @@
-import type { ChildTask } from "@shared/conversation/childThreadStatus.ts";
+import { childTaskBatchSize, type ChildTask } from "@shared/conversation/childThreadStatus.ts";
 import { isCodexThreadId } from "@shared/conversation/codexThreadId.ts";
 import { openAppServer } from "../client/appServer.ts";
 import { confirmedChildSpawns, type ChildSpawn } from "../events/childThreadsCreated.ts";
 import { asRecord } from "../turns/planMode.ts";
 import { listedSpawnParent, readValidatedThread, spawnParent } from "./projectThreads.ts";
-import { readTurnDurationMs } from "../turns/turnTiming.ts";
+import { hasRecordedCompletion } from "../turns/turnTiming.ts";
+import {
+  readChildEffects,
+  readChildResult,
+  uniqueRecentTurnIds,
+  type EffectRecord,
+} from "./childThreadEvidence.ts";
+
+type ChildEvidence = {
+  parentThreadId: string;
+  records: readonly EffectRecord[];
+  paths: ReadonlySet<string>;
+};
+type ParentEvidence = {
+  parentThreadId: string;
+  pathsByTurn: ReadonlyMap<string, ReadonlySet<string>>;
+};
+const childEvidence = new WeakMap<ChildTask, ChildEvidence>();
+const parentEvidence = new WeakMap<readonly ChildTask[], ParentEvidence>();
+export function readChildEffectEvidence(task: ChildTask) {
+  return childEvidence.get(task);
+}
+export function readParentEffectEvidence(batch: readonly ChildTask[]) {
+  return parentEvidence.get(batch);
+}
 
 type ThreadRead = Awaited<ReturnType<typeof openAppServer>>["request"];
 type ThreadPair = { workspace: string; parentThreadId: string; childThreadId: string };
@@ -17,6 +41,7 @@ async function inspectChild(
   childThreadId: string,
   signal: AbortSignal,
   live: boolean,
+  includeEvidence: boolean,
 ): Promise<ChildTask | undefined> {
   const { version, task } = spawn;
   // V2 must pass the direct-parent filter; never fall back to ordinary list
@@ -54,7 +79,14 @@ async function inspectChild(
   };
   const runtime = asRecord(fields?.status);
   const state = runtime?.type;
-  const turn = asRecord(child.turns.at(-1));
+  const unique = uniqueRecentTurnIds(child.turns);
+  const latest = asRecord(child.turns.at(-1));
+  const turn = typeof latest?.id === "string" && unique.has(latest.id) ? latest : undefined;
+  if (includeEvidence) {
+    const evidence = readChildEffects(childThreadId, child.turns, workspace, unique);
+    info.effects = evidence.summary;
+    childEvidence.set(info, { parentThreadId, paths: evidence.paths, records: evidence.records });
+  }
   // A detached App Server cannot prove another process is still running a turn.
   if (state === "active") {
     if (live && Array.isArray(runtime?.activeFlags)) {
@@ -72,11 +104,15 @@ async function inspectChild(
   if (state !== "notLoaded" && (!live || state !== "idle")) return info;
   if (typeof turn?.id !== "string" || !turn.id.trim()) return info;
   if (
-    (readTurnDurationMs(turn.completedAt) !== undefined ||
-      readTurnDurationMs(turn.durationMs) !== undefined) &&
+    hasRecordedCompletion(turn) &&
     (turn.status === "completed" || turn.status === "failed" || turn.status === "interrupted")
-  )
+  ) {
     info.state = turn.status;
+    if (includeEvidence && info.state === "completed") {
+      const result = readChildResult(turn);
+      if (result) info.result = result;
+    }
+  }
   return info;
 }
 
@@ -87,8 +123,13 @@ export async function inspectChildTasks(
   ids: readonly string[],
   signal: AbortSignal,
   live: boolean,
+  includeEvidence = true,
 ): Promise<ChildTask[]> {
-  if (!ids.length || ids.length > 12 || !ids.every((id) => validPair(parentThreadId, id)))
+  if (
+    !ids.length ||
+    ids.length > childTaskBatchSize ||
+    !ids.every((id) => validPair(parentThreadId, id))
+  )
     return [];
   const server = { request: (method: string, params: object) => request(method, params, signal) };
   const parent = await untilAbort(
@@ -97,10 +138,15 @@ export async function inspectChildTasks(
   );
   const tasks: ChildTask[] = [];
   const spawns = confirmedChildSpawns(parent.turns, parentThreadId, new Set(ids));
+  if (includeEvidence && Array.isArray(parent.turns)) {
+    const { pathsByTurn } = readChildEffects(parentThreadId, parent.turns, workspace);
+    parentEvidence.set(tasks, { parentThreadId, pathsByTurn });
+  }
   for (const [id, spawn] of spawns) {
     try {
       const task = await untilAbort(
-        () => inspectChild(server, workspace, spawn, parentThreadId, id, signal, live),
+        () =>
+          inspectChild(server, workspace, spawn, parentThreadId, id, signal, live, includeEvidence),
         signal,
       );
       if (task) tasks.push(task);
@@ -126,6 +172,7 @@ export async function interruptChildTask(
     [pair.childThreadId],
     signal,
     true,
+    false,
   );
   if (!task || task.activeTurnId !== expectedTurnId) return false;
   signal.throwIfAborted();

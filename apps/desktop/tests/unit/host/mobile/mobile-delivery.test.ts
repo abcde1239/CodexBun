@@ -1,6 +1,17 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { unzipSync } from "fflate";
 import { isProgress } from "@codexbun/mobile-protocol/chats";
 import { expect, it, vi } from "vite-plus/test";
 import * as threads from "@host/codex/threads/projectThreads.ts";
+import { listenChatBridge } from "@host/app/mobile/listenChatBridge.ts";
+import { createDiagnostics } from "@host/app/observability/diagnostics.ts";
+import {
+  emitExecutionObservation,
+  takeMobileExecutionTrace,
+} from "@host/orchestration/execution/observation.ts";
+import type { SubmitMessage } from "@shared/conversation/conversation.ts";
 import { chatBridge } from "@host/app/mobile/chatBridge.ts";
 import { mobileApprovals } from "@host/app/mobile/approvals.ts";
 import { createMobilePublisher } from "@host/app/mobile/mobilePublisher.ts";
@@ -23,58 +34,173 @@ function fixture() {
   return { bridge, submitMessage, decideCommandApproval };
 }
 
-async function start() {
+async function start(service?: ReturnType<typeof createDiagnostics>) {
   const { bridge, submitMessage } = fixture();
   const [project] = (await bridge.dispatch({ action: "projects" })) as { id: string }[];
   const [{ id: route }] = (await bridge.dispatch({ action: "threads", route: project.id })) as {
     id: string;
   }[];
   const send = { action: "send", route, op, text: "Hello" };
-  await bridge.dispatch(send);
+  const facts = { origin: "mobile" as const };
+  let replay = async () => bridge.dispatch(send);
+  if (service) {
+    const read = service.readExecutionObserver;
+    submitMessage.mockImplementation((input: SubmitMessage) => {
+      emitExecutionObservation(
+        read,
+        facts,
+        "submitted",
+        undefined,
+        undefined,
+        takeMobileExecutionTrace(input),
+      );
+    });
+    const auth = "f".repeat(64);
+    let fetch!: (request: Request) => Promise<Response>;
+    vi.stubGlobal("Bun", {
+      serve(options: { fetch: typeof fetch }) {
+        fetch = options.fetch;
+      },
+    });
+    listenChatBridge(auth, bridge, undefined, undefined, read);
+    const post = () =>
+      fetch(
+        new Request("http://localhost/chat", {
+          method: "POST",
+          headers: { authorization: `Bearer ${auth}` },
+          body: JSON.stringify(send),
+        }),
+      );
+    expect((await post()).status).toBe(200);
+    replay = async () => {
+      const response = await post();
+      expect(response.headers.get("x-codexbun-replayed")).toBe("1");
+      return response.json();
+    };
+    emitExecutionObservation(read, facts, "accepted");
+  } else await bridge.dispatch(send);
   bridge.observe({ ...source, event: { type: "turn", ...turn } });
   return {
     bridge,
     route,
-    send,
+    replay,
     submitMessage,
+    disconnect(this: void) {
+      bridge.observe({ ...source, event: { type: "error", message: "Disconnected" } });
+      emitExecutionObservation(
+        service?.readExecutionObserver,
+        facts,
+        "terminal",
+        undefined,
+        "unknown",
+      );
+    },
     progress: () => bridge.dispatch({ action: "progress", route, op }),
   };
 }
 
-it("reconciles a disconnected accepted turn by watch and poll without restart or resubmission", async () => {
-  const read = vi
-    .spyOn(threads, "readProjectTurnOutcome")
-    .mockResolvedValueOnce("running")
-    .mockResolvedValueOnce("completed");
-  const { bridge, route, progress, send, submitMessage } = await start();
-  try {
-    bridge.observe({
-      ...source,
-      event: { type: "message", ...turn, itemId: "partial", text: "So far" },
-    });
-    bridge.observe({ ...source, event: { type: "error", message: "Disconnected" } });
-    const frame = await bridge.stream(route, op, new AbortController().signal).json();
-    expect(frame).toMatchObject({ status: "pending", reply: "So far", turnAccepted: true });
-    expect(read).toHaveBeenCalledWith(
-      workspacePath,
-      undefined,
-      expect.any(AbortSignal),
-      threadId,
-      turn.turnId,
-      true,
-      [threadId],
+it.each(["enabled", "revoked"])(
+  "reconciles a disconnected turn once without another send or read (diagnostics %s)",
+  async (mode) => {
+    const folder = await mkdtemp(
+      join(process.env.CODEXBUN_DIAGNOSTICS_TEST_OUTPUT ?? tmpdir(), "diagnostics-mobile-"),
     );
-    const result = await progress();
-    expect(result).toMatchObject({ status: "completed", reply: "So far", turnAccepted: true });
-    expect(await progress()).toEqual(result);
-    expect(await bridge.dispatch(send)).toEqual(result);
-    expect(read).toHaveBeenCalledTimes(2);
-    expect(submitMessage).toHaveBeenCalledOnce();
-  } finally {
-    bridge.close();
-    read.mockRestore();
-  }
-});
+    const service = createDiagnostics();
+    service.setEnabled(true);
+    const final = Promise.withResolvers<"completed">();
+    const read = vi
+      .spyOn(threads, "readProjectTurnOutcome")
+      .mockResolvedValueOnce("running")
+      .mockReturnValueOnce(final.promise);
+    const { bridge, route, progress, replay, submitMessage, disconnect } = await start(service);
+    try {
+      bridge.observe({
+        ...source,
+        event: { type: "message", ...turn, itemId: "partial", text: "So far" },
+      });
+      disconnect();
+      const frame = await bridge.stream(route, op, new AbortController().signal).json();
+      expect(frame).toMatchObject({ status: "pending", reply: "So far", turnAccepted: true });
+      expect(read).toHaveBeenCalledWith(
+        workspacePath,
+        undefined,
+        expect.any(AbortSignal),
+        threadId,
+        turn.turnId,
+        true,
+        [threadId],
+      );
+      const poll = progress();
+      const duplicate = progress();
+      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+      if (mode === "revoked") {
+        service.setEnabled(false);
+        service.setEnabled(true);
+      }
+      final.resolve("completed");
+      const result = await poll;
+      expect(result).toMatchObject({ status: "completed", reply: "So far", turnAccepted: true });
+      expect(await duplicate).toEqual(result);
+      expect(await progress()).toEqual(result);
+      expect(await replay()).toEqual(result);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(submitMessage).toHaveBeenCalledOnce();
+
+      const target = join(folder, "mobile.zip");
+      await expect(service.export({}, target, { includeDetails: true })).resolves.toEqual({
+        status: "exported",
+      });
+      const zip = unzipSync(await readFile(target));
+      const text = (file: string) => new TextDecoder().decode(zip[file]);
+      const rows = (file: string) =>
+        text(file)
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map((row) => JSON.parse(row));
+      const spans = rows("spans.jsonl");
+      const metrics = rows("metrics.jsonl");
+      const metric = (name: string) => metrics.find((row) => row.metric === name);
+      if (mode === "enabled") {
+        const trace = spans[0].trace;
+        expect(trace).toBeTruthy();
+        expect(spans.map(({ kind, outcome, trace: id }) => [kind, outcome, id])).toEqual([
+          ["submitted", undefined, trace],
+          ["delivery", "success", trace],
+          ["accepted", undefined, trace],
+          ["terminal", "unknown", trace],
+          ["reconciled", "completed", trace],
+        ]);
+        expect(metric("logical_submissions")).toMatchObject({
+          count: 1,
+          accepted: 1,
+          recovered: 1,
+        });
+        expect(metric("turn_fault_rate")).toMatchObject({
+          unresolved: 0,
+          numerator: 0,
+          denominator: 1,
+        });
+      } else {
+        expect(spans).toEqual([]);
+        expect(metric("logical_submissions")).toMatchObject({
+          count: 0,
+          accepted: 0,
+          recovered: 0,
+        });
+      }
+      expect(text("spans.jsonl")).not.toContain(op);
+      expect(text("spans.jsonl")).not.toContain(threadId);
+      expect(text("spans.jsonl")).not.toContain("So far");
+    } finally {
+      final.resolve("completed");
+      bridge.close();
+      read.mockRestore();
+      vi.unstubAllGlobals();
+      await rm(folder, { recursive: true, force: true });
+    }
+  },
+);
 
 it("keeps the final answer in both live timeline and plain reply after long commentary", async () => {
   const { bridge, progress } = await start();

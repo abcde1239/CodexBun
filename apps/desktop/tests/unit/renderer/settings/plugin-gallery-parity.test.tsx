@@ -41,7 +41,7 @@ test("Customize searches independently and exposes its gallery, Add and Skills c
     key: "public-fixture",
     source: "public-fixture@fixture",
     category: "Fixture category",
-    description: "Verified catalog description",
+    description: "Review the Node.js workspace. Check the result.",
     starterPrompt: "Review this fixture",
     state: "enabled",
     installed: true,
@@ -49,6 +49,7 @@ test("Customize searches independently and exposes its gallery, Add and Skills c
   const personalRow = {
     ...publicRow,
     title: "Personal fixture",
+    description: "Connects to private infrastructure. See https://internal.example/Private.",
     key: "personal-fixture",
     origin: "personal",
     installed: false,
@@ -97,6 +98,10 @@ test("Customize searches independently and exposes its gallery, Add and Skills c
     await type(installedSearch, "no-match");
     expect(container.querySelector("aside")?.textContent).toContain("没有匹配的已安装插件");
     expect(main().textContent).toContain("Public fixture");
+    expect(main().querySelector(".plugin-summary")?.textContent).toBe(
+      "Review the Node.js workspace.",
+    );
+    expect(main().querySelector(".plugin-summary")?.textContent).not.toContain(publicRow.source);
     const installedActions = main().querySelector<HTMLElement>(".plugin-gallery-actions summary")!;
     await click(installedActions);
     await click(button("立即试用"));
@@ -104,8 +109,14 @@ test("Customize searches independently and exposes its gallery, Add and Skills c
     expect(document.activeElement).toBe(installedActions);
 
     const gallerySearch = input("搜索插件");
-    await type(gallerySearch, "Personal fixture");
+    await type(gallerySearch, "internal.example/Private");
     expect(main().textContent).toContain("Personal fixture");
+    expect(main().querySelector(".plugin-summary")).toBeNull();
+    const personalFacts = main().querySelector<HTMLDetailsElement>("article .plugin-facts")!;
+    expect(personalFacts.open).toBe(false);
+    await click(personalFacts.querySelector("summary")!);
+    expect(personalFacts.open).toBe(true);
+    expect(personalFacts.textContent).toContain(personalRow.description);
     expect(main().textContent).not.toContain("Public fixture");
     await escape(gallerySearch);
     expect(button("公开").getAttribute("aria-pressed")).toBe("true");
@@ -131,8 +142,7 @@ test("Customize searches independently and exposes its gallery, Add and Skills c
     const summary = menu.querySelector("summary")!;
     await click(summary);
     expect(menu.open).toBe(true);
-    expect(button("创建插件").disabled).toBe(true);
-    expect(button("创建插件").getAttribute("aria-describedby")).toBeTruthy();
+    expect(button("创建插件")).toBeUndefined();
     await escape(button("添加市场"));
     expect(menu.open).toBe(false);
     expect(document.activeElement).toBe(summary);
@@ -166,20 +176,22 @@ test("Customize searches independently and exposes its gallery, Add and Skills c
     );
     expect(main().querySelector(".marketplace-dialog")).toBeNull();
 
-    await click(button("管理扩展"));
-    expect(main().querySelector("h1")?.textContent).toBe("管理扩展");
+    await click(button("已安装"));
+    expect(main().querySelector("h1")?.textContent).toBe("已安装");
     expect(main().textContent).toContain("Public fixture");
+    expect(main().querySelector(".plugin-summary")?.textContent).toBe(
+      "Review the Node.js workspace.",
+    );
     expect(main().textContent).not.toContain("Personal fixture");
-    await click(button("返回插件"));
-    expect(main().querySelector("h1")?.textContent).toBe("插件");
+    await click(button("发现插件"));
+    expect(main().querySelector("h1")?.textContent).toBe("发现插件");
 
     await click(button("技能"));
     expect(button("技能").getAttribute("aria-current")).toBe("page");
     expect(input("搜索技能")).toBeTruthy();
-    expect(listManagedResources).toHaveBeenCalledWith(
-      expect.objectContaining({ group: "skills", workspacePath: "C:/gallery-fixture" }),
-      expect.anything(),
-    );
+    expect(
+      listManagedResources.mock.calls.filter(([request]) => request.group === "skills"),
+    ).toHaveLength(1);
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -188,3 +200,48 @@ test("Customize searches independently and exposes its gallery, Add and Skills c
     vi.unstubAllGlobals();
   }
 });
+
+test.each(["pointer", "focus"] as const)(
+  "only Skills %s intent warms the current workspace and activation joins the pending read",
+  async (intent) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    listManagedResources.mockReset();
+    publishResourceChange();
+    const skills = Promise.withResolvers<{ entries: ManagedResource[]; partial: boolean }>();
+    listManagedResources.mockImplementation(({ group }) =>
+      group === "skills" ? skills.promise : Promise.resolve({ entries: [], partial: false }),
+    );
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    const button = (name: string) =>
+      [...container.querySelectorAll("button")].find((item) => item.textContent?.trim() === name)!;
+    const signal = (target: HTMLElement) =>
+      act(async () => {
+        if (intent === "focus") target.focus();
+        else target.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+      });
+    const readGroups = () => listManagedResources.mock.calls.map(([params]) => params.group);
+    try {
+      await act(async () =>
+        root.render(<PluginPage workspacePath="C:/intent-fixture" onBack={() => {}} />),
+      );
+      await signal(button("已安装"));
+      await signal(button("MCP 服务"));
+      expect(readGroups()).toEqual(["plugins", "market"]);
+      await signal(button("技能"));
+      expect(container.querySelector("main h1")?.textContent).toBe("发现插件");
+      expect(listManagedResources).toHaveBeenLastCalledWith(
+        { group: "skills", workspacePath: "C:/intent-fixture" },
+        expect.anything(),
+      );
+      await act(async () => button("技能").click());
+      expect(readGroups()).toEqual(["plugins", "market", "skills"]);
+      await act(async () => skills.resolve({ entries: [], partial: false }));
+      expect(container.querySelector("main")?.textContent).toContain("当前工作区暂无技能");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  },
+);

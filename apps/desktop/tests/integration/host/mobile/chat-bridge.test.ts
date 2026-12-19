@@ -364,6 +364,8 @@ it("only serves linked files for the issuing thread of a still shared project", 
     const message = page.lines.find((line) => line.role === "user" && line.attachments?.length);
     const attachment = message?.role === "user" && message.attachments?.[0].preview;
     if (!attachment) throw Error("Missing attachment preview");
+    const preparation = { kind: "excerpt", range: { kind: "pdf", page: 1 } };
+    expect(message?.role === "user" && message.attachments?.[0]).toMatchObject({ preparation });
     expect(JSON.stringify(page)).not.toContain(JSON.stringify(attachmentDirectory).slice(1, -1));
     const attachmentRequest = {
       action: "filePreview",
@@ -420,6 +422,11 @@ it("only serves linked files for the issuing thread of a still shared project", 
     expect(legacy.lines.find((line) => line.role === "assistant")).toMatchObject({
       fileLinks: row.fileLinks,
     });
+    expect(legacy.lines).toContainEqual({
+      role: "user",
+      text: "读取附件",
+      attachments: [{ name: "attached.pdf", mimeType: "application/octet-stream", preparation }],
+    });
     const { href, ticket } = row.fileLinks[0];
     const request = { action: "filePreview", route: a.id, op: ticket, text: href };
     expect(await bridge.dispatch(request)).toEqual({
@@ -471,19 +478,29 @@ it("reads the thread model and passes a selected skill handle through mobile sub
     kind: "skills" as const,
     name: "Review",
     handle,
-    presentation: { displayName: "Review", icon: "https://example.test/review.png" },
+    presentation: {
+      displayName: "Review",
+      icon: "https://example.test/review.png",
+      source: "discovered" as const,
+    },
   };
+  // Internal metadata added by an upstream caller must not cross the mobile wire.
+  const internal = {
+    ...reference,
+    presentation: { ...reference.presentation, engineId: "internal-app-id", root: "C:/private" },
+  };
+  const legacy = { kind: reference.kind, name: reference.name, handle: "ef".repeat(24) };
   const submitMessage = vi.fn();
   const host = {
     readThreadPermission: vi.fn(async () => "auto-review" as const),
     getProjectThreads: async () => ({ threads: [{ id, title: "Thread" }] }),
     listGlobalMobileResources: vi.fn(async () => ({
-      references: [reference],
+      references: [internal, legacy],
       names: ["Review"],
       partial: false,
     })),
     listMobileResources: vi.fn(async () => ({
-      references: [reference],
+      references: [internal, legacy],
       names: ["Review"],
       partial: false,
     })),
@@ -506,7 +523,11 @@ it("reads the thread model and passes a selected skill handle through mobile sub
     h.dispatch({ action: "resources", text: "skills" }),
     h.dispatch({ action: "resources", text: "skills" }),
   ]);
-  expect(global).toEqual({ references: [reference], inlineReferences: true, partial: false });
+  expect(global).toEqual({
+    references: [reference, legacy],
+    inlineReferences: true,
+    partial: false,
+  });
   expect(concurrent).toEqual(global);
   expect(host.listGlobalMobileResources).toHaveBeenCalledExactlyOnceWith("skills");
   expect(host.listMobileResources).not.toHaveBeenCalled();
@@ -520,7 +541,7 @@ it("reads the thread model and passes a selected skill handle through mobile sub
     model: { model: "test-model", effort: "high" },
   });
   expect(await h.dispatch({ action: "resources", route, text: "skills" })).toEqual({
-    references: [reference],
+    references: [reference, legacy],
     inlineReferences: true,
     partial: false,
   });

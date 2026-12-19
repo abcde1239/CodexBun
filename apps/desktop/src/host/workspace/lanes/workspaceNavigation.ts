@@ -33,6 +33,7 @@ import {
   projectlessProtectedPaths,
 } from "../localChat/localScratch.ts";
 import type {
+  ChildThreadRoute,
   ThreadActionRequest,
   ThreadSelection,
   Workspace,
@@ -47,6 +48,7 @@ import {
   liveWorkspaceScopes,
   localChatIdleForStorage,
 } from "./workspaceScopes.ts";
+import { readProjectCheckHistory } from "../checks/projectCheckHistory.ts";
 export function createWorkspaceNavigation({
   selectedProject,
   store,
@@ -57,6 +59,7 @@ export function createWorkspaceNavigation({
   threadCatalog,
   navigationBusy,
   historyOwner,
+  executionHistory,
   options,
   discovery,
   release,
@@ -87,6 +90,8 @@ export function createWorkspaceNavigation({
   previews,
 }: WorkspaceRuntime) {
   let handoffPending = false;
+  // Key by the host-owned observation, not a thread ID that can outlive a route.
+  const viewedChildren = new WeakMap<object, ChildThreadRoute>();
   async function getWorkspaceThreadSnapshot(params: { workspacePath: string }) {
     const { path } = selectedProject(params?.workspacePath);
     return store?.readSidebarSnapshot(path) ?? null;
@@ -384,7 +389,7 @@ export function createWorkspaceNavigation({
           assertSelected();
           state.viewedThread = { workspace: selected, id, modelDisplay };
           state.hydrated = true;
-          return turns;
+          return executionHistory.project(selected.path, id, turns);
         }
         if (state.dirty) throw new Error("找不到已保存的会话标识，请开始新的本地聊天。");
         state.hydrated = true;
@@ -422,17 +427,25 @@ export function createWorkspaceNavigation({
       }
       let result: Conversation["history"] = [];
       let modelDisplay: ModelDisplay | undefined;
+      let childRoute: ChildThreadRoute | undefined;
       if (store && id) {
         const staged = state.stagedHistory;
         state.stagedHistory = undefined;
         if (state.session) {
-          result = state.session.history;
+          result =
+            options.projectChecks?.history(workspacePath, id, state.session.history) ??
+            state.session.history;
           modelDisplay = state.session.readModelDisplay?.();
+          const viewed = state.viewedThread;
+          if (viewed?.workspace === selected && viewed.id === id)
+            childRoute = viewedChildren.get(viewed);
         } else if (staged?.workspace === selected && staged.id === id) {
           result = staged.turns;
           modelDisplay = staged.modelDisplay;
+          childRoute = staged.childRoute;
         } else if (isCodexThreadId(id)) {
-          result = await readProjectThreadHistory(
+          result = await readProjectCheckHistory(
+            options.projectChecks,
             workspacePath,
             options.binary,
             historyOwner.signal,
@@ -445,6 +458,9 @@ export function createWorkspaceNavigation({
             },
             options.historyConnections,
             options.historyConnections ? { limit: 1, fresh: true } : undefined,
+            (value) => {
+              childRoute = value;
+            },
           );
         } else {
           if (!bound)
@@ -452,7 +468,8 @@ export function createWorkspaceNavigation({
           assertSelected();
           if (ownedThreadId(selected) !== id) throw new Error("Workspace selection has changed");
           const loaded = await connect(selected, id);
-          result = loaded.history;
+          result =
+            options.projectChecks?.history(workspacePath, id, loaded.history) ?? loaded.history;
           modelDisplay = loaded.readModelDisplay?.();
         }
       }
@@ -464,6 +481,7 @@ export function createWorkspaceNavigation({
       state.viewedThread = id
         ? { workspace: selected, id, modelDisplay, turns: result }
         : undefined;
+      if (state.viewedThread && childRoute) viewedChildren.set(state.viewedThread, childRoute);
       const last = result.at(-1);
       const known = state.latestTurn;
       // History must not revive an older turn if it omits a newer turn already seen locally.
@@ -489,7 +507,7 @@ export function createWorkspaceNavigation({
         known.interrupted = false;
       }
       state.hydrated = true;
-      return result;
+      return id ? executionHistory.project(selected.path, id, result) : result;
     };
     // Publish the reservation before releasing the old session; only this task clears it.
     const task = Promise.resolve()
@@ -875,7 +893,8 @@ export function createWorkspaceNavigation({
         const controller = new AbortController();
         earlierRead = controller;
         try {
-          const turns = await readProjectThreadHistory(
+          const turns = await readProjectCheckHistory(
+            options.projectChecks,
             engineCwd(selected),
             options.binary,
             AbortSignal.any([historyOwner.signal, controller.signal, AbortSignal.timeout(15000)]),
@@ -889,7 +908,7 @@ export function createWorkspaceNavigation({
           );
           controller.signal.throwIfAborted();
           check();
-          return turns;
+          return executionHistory.project(selected.path, threadId, turns);
         } finally {
           if (earlierRead === controller) earlierRead = undefined;
         }
@@ -912,9 +931,13 @@ export function createWorkspaceNavigation({
       ) {
         const catalog = store.projectThreads(selected.path);
         rejectArchivedRoute(catalog, viewed.id);
-        let turns = active.conversation?.history ?? viewed.turns;
+        const liveHistory = active.conversation?.history;
+        let turns = liveHistory
+          ? (options.projectChecks?.history(selected.path, viewed.id, liveHistory) ?? liveHistory)
+          : viewed.turns;
         if (turns === undefined || active.refreshMobileHistory) {
-          turns = await readProjectThreadHistory(
+          turns = await readProjectCheckHistory(
+            options.projectChecks,
             selected.path,
             options.binary,
             historyOwner.signal,
@@ -940,7 +963,7 @@ export function createWorkspaceNavigation({
         return {
           threadId: viewed.id,
           modelDisplay: active.conversation?.readModelDisplay?.() ?? viewed.modelDisplay,
-          turns,
+          turns: executionHistory.project(selected.path, viewed.id, turns),
           mobileEvents: active.mobileEvents.slice(),
         };
       }
@@ -949,11 +972,13 @@ export function createWorkspaceNavigation({
           state.viewedThread?.workspace === selected && selected === state.current
             ? state.viewedThread
             : undefined;
+        const childRoute = scope && viewedChildren.get(scope);
         return scope
           ? {
               turns,
               threadId: scope.id,
               ...(scope.modelDisplay ? { modelDisplay: scope.modelDisplay } : {}),
+              ...(childRoute && { childRoute }),
             }
           : turns;
       });
@@ -981,7 +1006,12 @@ export function createWorkspaceNavigation({
         staged.id !== ownedThreadId(selected)
       )
         return;
-      return { threadId: staged.id, modelDisplay: staged.modelDisplay, turns };
+      return {
+        threadId: staged.id,
+        modelDisplay: staged.modelDisplay,
+        ...(staged.childRoute && { childRoute: staged.childRoute }),
+        turns,
+      };
     },
 
     peekWorkspaceThread: previews.peek,

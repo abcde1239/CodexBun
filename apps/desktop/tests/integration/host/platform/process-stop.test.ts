@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { runCommand } from "@host/platform/process/commandProcess.ts";
 import { watchProcessClose } from "@host/platform/process/processStop.ts";
 import { runGit } from "@host/tools/git/process.ts";
+import { managedPairingModes } from "@host/app/mobile/managedPairingModes.ts";
 import { startManagedMobileService } from "@host/app/mobile/managedService.ts";
 
 const { spawn, execFile } = vi.hoisted(() => ({ spawn: vi.fn(), execFile: vi.fn() }));
@@ -187,5 +188,91 @@ test("managed mobile shutdown attempts termination when EOF is ignored", async (
   expect(service.status()).toContain("未确认");
   child.emit("close", 0);
   await vi.runAllTimersAsync();
+  await expect(service.close()).resolves.toBe("confirmed");
   expect(spawn).toHaveBeenCalledOnce();
+});
+
+const startLan = { action: "start", address: "192.168.42.7" } as const;
+
+async function timeOutFixedToLan() {
+  const env = { MOBILE_PAIR_PORT: "8790", MOBILE_PUBLIC_ORIGIN: "https://fixed.example.test" };
+  const fixed = childProcess();
+  const verify = vi.fn(async () => true);
+  const modes = managedPairingModes(env, undefined, { addresses: () => [startLan.address] });
+  modes.start();
+  fixed.stdout.write("CODEXBUN_MOBILE_READY\n");
+  const rejection = expect(modes.changeLan(startLan, verify)).rejects.toThrow(/未确认/);
+  await vi.runAllTimersAsync();
+  await rejection;
+  expect(spawn).toHaveBeenCalledOnce();
+  expect(verify).not.toHaveBeenCalled();
+  return { env, fixed, modes, verify };
+}
+
+test("a timed-out fixed-to-LAN switch restores only fixed on late close and permits a fresh switch", async () => {
+  const { env, fixed, modes, verify } = await timeOutFixedToLan();
+  fixed.exitCode = 0;
+  fixed.emit("exit", 0);
+  await expect(modes.changeLan(startLan, verify)).rejects.toThrow();
+  expect(spawn).toHaveBeenCalledOnce();
+
+  const restored = childProcess();
+  fixed.emit("close", 0);
+  await vi.advanceTimersByTimeAsync(120000);
+  expect(spawn).toHaveBeenCalledTimes(2);
+  expect(spawn.mock.calls[1][2].env).toEqual(env);
+  expect(modes.lanAddress()).toBeUndefined();
+  expect(verify).not.toHaveBeenCalled();
+
+  restored.stdout.write("CODEXBUN_MOBILE_READY\n");
+  const lan = childProcess();
+  const changed = modes.changeLan(startLan, verify);
+  restored.emit("close", 0);
+  await vi.advanceTimersByTimeAsync(0);
+  lan.stdout.write("CODEXBUN_MOBILE_READY\n");
+  await changed;
+  expect(spawn).toHaveBeenCalledTimes(3);
+  expect(spawn.mock.calls[2][2].env.MOBILE_LAN_ADDRESS).toBe(startLan.address);
+  expect(verify).toHaveBeenCalledExactlyOnceWith(startLan.address);
+  const shutdown = modes.close();
+  lan.emit("close", 0);
+  await expect(shutdown).resolves.toBe("confirmed");
+  expect(spawn).toHaveBeenCalledTimes(3);
+});
+
+test("desktop shutdown suppresses fixed recovery from a timed-out switch", async () => {
+  const { fixed, modes, verify } = await timeOutFixedToLan();
+  await expect(modes.close()).resolves.toBe("unconfirmed");
+  fixed.emit("close", 0);
+  await vi.runAllTimersAsync();
+  expect(spawn).toHaveBeenCalledOnce();
+  expect(verify).not.toHaveBeenCalled();
+});
+
+test("managed LAN readiness is bounded and closed LAN children never retry", async () => {
+  const child = childProcess();
+  const service = startManagedMobileService({
+    MOBILE_LAN_ADDRESS: "192.168.42.7",
+    MOBILE_PAIR_PORT: "0",
+  });
+  const ready = service.ready();
+  await vi.advanceTimersByTimeAsync(8000);
+  await expect(ready).resolves.toBe(false);
+  child.emit("close", 76);
+  await expect(service.lanExit).resolves.toBe(76);
+  await vi.advanceTimersByTimeAsync(120000);
+  expect(spawn).toHaveBeenCalledOnce();
+  await expect(service.close()).resolves.toBe("confirmed");
+});
+
+test("LAN readiness follows the mobile child's readiness marker, not tunnel output", async () => {
+  const child = childProcess();
+  const service = startManagedMobileService({ MOBILE_LAN_ADDRESS: "192.168.42.7" });
+  child.stdout.write("CODEXBUN_TUNNEL_ALLOCATED\n");
+  expect(service.status()).toContain("正在启动临时局域网");
+  child.stdout.write("CODEXBUN_MOBILE_READY\n");
+  await expect(service.ready()).resolves.toBe(true);
+  child.emit("close", 1);
+  await expect(service.lanExit).resolves.toBe(1);
+  expect(service.status()).toContain("已停止");
 });

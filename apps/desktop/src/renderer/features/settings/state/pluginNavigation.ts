@@ -1,4 +1,4 @@
-export type View = "market" | "plugins" | "skills";
+export type View = "market" | "plugins" | "skills" | "mcpServers";
 export type GallerySource = "public" | "personal" | "local";
 export type PluginLocation = {
   view: View;
@@ -8,6 +8,7 @@ export type PluginLocation = {
   plugin: string;
   key: string;
   focusKey?: string;
+  management?: true;
 };
 export const marketHome: PluginLocation = {
   view: "market",
@@ -64,8 +65,11 @@ export function createPluginHistory(initial?: PluginPageNavigation) {
       return target;
     },
     canGoForward: () => forward.length > 0,
-    lastGallery: () =>
-      back.findLast((entry) => entry.view === "market" && !entry.plugin) ?? marketHome,
+    lastList: (view?: View) =>
+      back.findLast(
+        (entry) =>
+          !entry.management && !entry.plugin && !entry.key && (!view || entry.view === view),
+      ),
     snapshot: () => ({ back: back.slice(), forward: forward.slice() }),
   };
 }

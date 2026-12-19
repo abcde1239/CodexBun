@@ -76,7 +76,8 @@ function MessageAttachment({
   const [uri, setUri] = useState<string>();
   const [invalid, setInvalid] = useState(false);
   const [open, setOpen] = useState(false);
-  const { name, mimeType, preview, bytes } = item;
+  const { name, mimeType, preview, bytes, preparation } = item;
+  const evidence = preparation && transcriptMessages.attachmentPreparation(preparation);
   const projectImage = preview?.image === true;
   const image = projectImage || isMobileChatImageMimeType(mimeType);
   const href = preview?.href;
@@ -131,13 +132,30 @@ function MessageAttachment({
     paddingHorizontal: 10,
     backgroundColor: c.fill,
   };
-  if (!source && !(preview && openFile)) return <View style={style}>{label}</View>;
+  if (!source && !(preview && openFile))
+    return (
+      <View
+        style={style}
+        accessible={evidence ? true : undefined}
+        accessibilityLabel={
+          evidence
+            ? [name, bytes === undefined ? undefined : attachmentSizeLabel(bytes), evidence]
+                .filter(Boolean)
+                .join("，")
+            : undefined
+        }
+      >
+        {label}
+      </View>
+    );
   return (
     <>
       <ControlPressable
         focusIndicator="fill"
         accessibilityRole="button"
-        accessibilityLabel={transcriptMessages.openAttachment(image, name)}
+        accessibilityLabel={[transcriptMessages.openAttachment(image, name), evidence]
+          .filter(Boolean)
+          .join("，")}
         onPress={() => (source ? setOpen(true) : preview && openFile?.(preview))}
         style={({ pressed }) => [
           style,

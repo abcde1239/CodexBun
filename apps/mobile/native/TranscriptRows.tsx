@@ -1,13 +1,15 @@
 import type { useTranscriptScroll } from "./TranscriptScroll";
-import { Component, memo, useCallback, useMemo, useState, type ReactNode } from "react";
+import { Component, memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { FlatList, StyleSheet, Text, View } from "react-native";
 import type {
+  MobileAttachmentPreparation,
   MobileFileLink,
   MobileFilePreview,
   MobileQuestionAnswerSummary,
   Progress,
   TimelineLine,
 } from "@codexbun/mobile-protocol/chats";
+import { mobileCheckForDisplay, type MobileProjectCheck } from "@codexbun/mobile-protocol/checks";
 import { commandStatus, groupAdjacent } from "@codexbun/presentation";
 import { MessageAttachments } from "./MessageAttachments";
 import { ChatMessage } from "./ChatMessage";
@@ -53,6 +55,20 @@ type RowGroupProps = {
   loadFile?: (link: MobileFileLink) => Promise<MobileFilePreview>;
 };
 
+function samePreparation(left?: MobileAttachmentPreparation, right?: MobileAttachmentPreparation) {
+  if (left === right) return true;
+  if (left?.kind !== right?.kind) return false;
+  if (left?.kind !== "excerpt" || right?.kind !== "excerpt") return true;
+  const a = left.range;
+  const b = right.range;
+  return (
+    a.kind === b.kind &&
+    (a.kind === "xlsx"
+      ? b.kind === "xlsx" && a.sheet === b.sheet
+      : b.kind !== "xlsx" && a.page === b.page)
+  );
+}
+
 function sameRow(left: MobileTranscriptLine, right: MobileTranscriptLine) {
   if (left === right) return true;
   if (
@@ -68,7 +84,8 @@ function sameRow(left: MobileTranscriptLine, right: MobileTranscriptLine) {
       left.output === right.output &&
       left.status === right.status &&
       left.exitCode === right.exitCode &&
-      left.final === right.final
+      left.final === right.final &&
+      (left.check === right.check || JSON.stringify(left.check) === JSON.stringify(right.check))
     );
   if (left.role === "activity" && right.role === "activity")
     return (
@@ -104,7 +121,9 @@ function sameRow(left: MobileTranscriptLine, right: MobileTranscriptLine) {
         entry.mimeType === other.mimeType &&
         entry.bytes === other.bytes &&
         entry.preview?.href === other.preview?.href &&
-        entry.preview?.ticket === other.preview?.ticket
+        entry.preview?.ticket === other.preview?.ticket &&
+        entry.preview?.image === other.preview?.image &&
+        samePreparation(entry.preparation, other.preparation)
       );
     }) &&
     (a === b ||
@@ -199,6 +218,58 @@ const answerStyles = StyleSheet.create({
   entry: { gap: 3 },
 });
 
+function attachedCheck(row: MobileTranscriptLine) {
+  return row.role === "command" ? mobileCheckForDisplay(row) : undefined;
+}
+
+type TranscriptCommand = Extract<MobileTranscriptLine, { role: "command" }>;
+type ObservedCheck = { row: TranscriptCommand; check: MobileProjectCheck };
+const observedCheckLimit = 256;
+
+function sameCommandSnapshot(left: TranscriptCommand, right: TranscriptCommand) {
+  return (
+    left.id === right.id &&
+    left.command === right.command &&
+    left.status === right.status &&
+    left.exitCode === right.exitCode &&
+    left.final === right.final &&
+    left.output === right.output
+  );
+}
+
+// A replay of the same command can omit the optional check or predate a known change.
+function mergeCommandCheck(
+  restored: MobileTranscriptLine,
+  incoming: MobileTranscriptLine,
+): MobileTranscriptLine {
+  if (
+    incoming.role !== "command" ||
+    restored.role !== "command" ||
+    !sameCommandSnapshot(incoming, restored)
+  )
+    return incoming;
+  const known = attachedCheck(restored);
+  if (!known || known.rowId !== incoming.id) return incoming;
+  const check = attachedCheck(incoming);
+  if (!check) return { ...incoming, check: known };
+  if (check.id === known.id && check.freshness === "unknown" && known.freshness === "changedAfter")
+    return { ...incoming, check: { ...check, freshness: "changedAfter" } };
+  return incoming;
+}
+
+function CheckDetails({ check }: { check: MobileProjectCheck }) {
+  const c = usePalette();
+  const style = { color: c.soft, fontSize: 13 };
+  return (
+    <View style={{ gap: 4 }}>
+      <Text style={style}>{transcriptMessages.checkTitle(check.label, check.outcome)}</Text>
+      <Text style={style}>{transcriptMessages.checkFreshness(check.freshness)}</Text>
+      {check.counts && <Text style={style}>{transcriptMessages.checkCounts(check.counts)}</Text>}
+      {check.scope && <Text style={style}>{transcriptMessages.checkScope(check.scope)}</Text>}
+    </View>
+  );
+}
+
 const RowGroup = memo(
   function RowGroup({
     rows,
@@ -227,8 +298,14 @@ const RowGroup = memo(
       (!grouped || open) &&
       rows.map((row) => {
         const key = rowKey(row);
-        if (row.role === "command")
-          return <CommandRow key={key} card={row} pending={live.has(row.id)} />;
+        if (row.role === "command") {
+          const check = attachedCheck(row);
+          return (
+            <CommandRow key={key} card={row} pending={live.has(row.id)}>
+              {check && <CheckDetails check={check} />}
+            </CommandRow>
+          );
+        }
         if (row.role === "activity")
           return row.answeredQuestion ? (
             <AnsweredQuestionRow
@@ -381,7 +458,7 @@ function mergeTimeline(
   for (const row of incoming) {
     const existing = index.get(row.id);
     if (existing !== undefined) {
-      replaced.set(existing, row);
+      replaced.set(existing, mergeCommandCheck(replaced.get(existing) ?? history[existing], row));
       slot = existing + 1;
       offset = 0;
       continue;
@@ -476,7 +553,8 @@ export const TranscriptRows = memo(function TranscriptRows({
       }),
     [],
   );
-  const { groups, live, headers } = useMemo(() => {
+  const [observed, setObserved] = useState<ReadonlyMap<string, ObservedCheck>>(() => new Map());
+  const { rows, live, nextObserved } = useMemo(() => {
     // Older hosts send a single reply and a separate command list.
     const incoming: TimelineLine[] = progress?.timeline ?? [
       ...(progress?.commands ?? []).map((card) => ({
@@ -490,9 +568,66 @@ export const TranscriptRows = memo(function TranscriptRows({
     ];
     const live = new Set(progress?.status === "pending" ? incoming.map((row) => row.id) : []);
     const merged = mergeTimeline(history, index, incoming);
+    // Only a later confirmed file row can stale a settled, scoped check. The
+    // host sends opaque row anchors, not engine IDs, paths or patch text.
+    let changed: Map<string, boolean> | undefined;
+    let projected: MobileTranscriptLine[] | undefined;
+    const next = new Map<string, ObservedCheck>();
+    let added = false;
+    for (let index = merged.length - 1; index >= 0; index--) {
+      const row = merged[index];
+      if (
+        row.role === "activity" &&
+        row.kind === "file" &&
+        row.status === "completed" &&
+        row.checkChanges
+      ) {
+        changed ??= new Map();
+        const streamed = incoming.includes(row);
+        for (const id of row.checkChanges)
+          if (streamed || !changed.has(id)) changed.set(id, streamed);
+      }
+      if (row.role !== "command") continue;
+      const patch = changed?.get(row.id);
+      const prior = observed.get(row.id);
+      if (patch === undefined && !prior) continue;
+      const check = attachedCheck(row);
+      if (!check?.scope || (check.outcome !== "failed" && check.outcome !== "passed")) continue;
+      const retained =
+        prior &&
+        sameCommandSnapshot(prior.row, row) &&
+        prior.check.id === check.id &&
+        prior.check.outcome === check.outcome &&
+        check.scope.length === prior.check.scope?.length &&
+        check.scope.every((path, i) => path === prior.check.scope?.[i])
+          ? prior
+          : undefined;
+      if (patch === undefined && !retained) continue;
+      // Only retain evidence already applied from the stream, never an unresolved
+      // patch anchor. Drop absent/conflicting rows and favor the newest at the cap.
+      if ((patch || retained) && next.size < observedCheckLimit) {
+        next.set(row.id, retained ?? { row, check });
+        added ||= !retained;
+      }
+      if (check.freshness !== "changedAfter")
+        (projected ??= merged.slice())[index] = {
+          ...row,
+          check: { ...check, freshness: "changedAfter" },
+        };
+    }
+    return {
+      rows: projected ?? merged,
+      live,
+      nextObserved: added || next.size !== observed.size ? next : observed,
+    };
+  }, [history, index, progress, observed]);
+  useEffect(() => {
+    if (nextObserved !== observed) setObserved(nextObserved);
+  }, [nextObserved, observed]);
+  const { groups, headers } = useMemo(() => {
     const headers = new Set<MobileTranscriptLine>();
     const seen = new Set<string>();
-    const visible = merged.filter((row) => {
+    const visible = rows.filter((row) => {
       const work = row.work;
       if (!work) return true;
       if (!seen.has(work.answer)) {
@@ -514,8 +649,8 @@ export const TranscriptRows = memo(function TranscriptRows({
             row.toolType !== "imageView" &&
             (row.status === "completed" || row.status === "failed"),
     );
-    return { groups, live, headers };
-  }, [history, index, progress, expandedWork]);
+    return { groups, headers };
+  }, [rows, live, expandedWork]);
   return (
     <FlatList<MobileTranscriptLine[]>
       {...scrollProps}

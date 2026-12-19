@@ -13,10 +13,15 @@ import {
 import { useTranscriptScroll } from "@renderer/features/messages/hooks/useTranscriptScroll";
 import type { ChatState } from "../state/chatState";
 import { TurnNavigation } from "./navigation/TurnNavigation";
+import type { CommandTarget } from "../state/commandReveal";
 
 const pageSize = 12;
 
-export type TranscriptReveal = { turnId: string; finish: (found: boolean) => void };
+export type TranscriptReveal = {
+  turnId: string;
+  command?: CommandTarget;
+  finish: (found: boolean) => void;
+};
 
 export function ChatTranscript({
   turns,
@@ -118,7 +123,7 @@ export function ChatTranscript({
   );
   useEffect(() => {
     if (!pageVisible || !before || failed === before || !enabled || fetching) return;
-    const seeking = reveal && !turns.some((t) => t.turnId === reveal.turnId);
+    const seeking = reveal && !reveal.command && !turns.some((t) => t.turnId === reveal.turnId);
     const pane = viewportRef.current;
     const needsMore =
       pane &&
@@ -171,8 +176,11 @@ export function ChatTranscript({
       return;
     }
     if (historyStatus !== "ready") return;
-    const index = turns.findIndex((turn) => turn.turnId === reveal.turnId);
-    if (index < 0 && before && failed !== before) return;
+    const command = reveal.command;
+    const index = turns.findIndex(
+      (turn) => turn.turnId === reveal.turnId && (!command || turn.threadId === command.threadId),
+    );
+    if (index < 0 && !command && before && failed !== before) return;
     if (index >= 0 && index < start) {
       setWindowStart({ owner, index: Math.max(0, index - 2) });
       return;
@@ -186,9 +194,27 @@ export function ChatTranscript({
     }
     function jump() {
       if (!pane?.clientHeight || !row || pane.closest("[hidden], [inert]")) return false;
-      pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().top - 12;
+      let target = row;
+      if (command) {
+        const details = Array.from(
+          row.querySelectorAll<HTMLDetailsElement>("details[data-command-id]"),
+        ).find((entry) => entry.dataset.commandId === command.itemId);
+        const summary = details?.querySelector<HTMLElement>(":scope > summary");
+        if (!details || !summary || details.closest("[hidden], [inert]")) {
+          reveal?.finish(false);
+          return true;
+        }
+        for (
+          let disclosure: HTMLDetailsElement | null = details;
+          disclosure && row.contains(disclosure);
+          disclosure = disclosure.parentElement?.closest("details") ?? null
+        )
+          disclosure.open = true;
+        target = summary;
+      }
+      pane.scrollTop += target.getBoundingClientRect().top - pane.getBoundingClientRect().top - 12;
       pauseFollowing();
-      row.focus({ preventScroll: true });
+      target.focus({ preventScroll: true });
       reveal?.finish(true);
       return true;
     }

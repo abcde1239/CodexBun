@@ -103,7 +103,7 @@ const session = pairing("Test PC", origin, grants);
 const admin = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch: pairingAdmin(session, grants, key, "Test PC", fetch, () => {}, undefined, commits.consume),
+  fetch: pairingAdmin(session, grants, key, "Test PC", { consumeCommit: commits.consume }),
 });
 const { commitOperation } = createMobilePairingControl({
   CODEXBUN_MOBILE_BRIDGE_KEY: key,

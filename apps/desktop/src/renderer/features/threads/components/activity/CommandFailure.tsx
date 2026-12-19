@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { CommandItem } from "../../utils/timelineItems";
 
 function CopyOutput({ output }: { output: string }) {
@@ -32,7 +32,15 @@ function CopyOutput({ output }: { output: string }) {
   );
 }
 
-export function FailureShell({ item, preview }: { item: CommandItem; preview: string }) {
+export function FailureShell({
+  item,
+  preview,
+  check,
+}: {
+  item: CommandItem;
+  preview: string;
+  check?: ReactNode;
+}) {
   return (
     <div className="command-activity-detail command-failure-shell">
       <div className="command-activity-shell-title">Shell</div>
@@ -57,6 +65,7 @@ export function FailureShell({ item, preview }: { item: CommandItem; preview: st
         )}
         <CopyOutput output={item.output} />
       </div>
+      {check}
       <div className="command-failure-footer">
         <span className="command-activity-state">执行失败</span>
         {item.cwd && (

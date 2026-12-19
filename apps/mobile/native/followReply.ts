@@ -12,7 +12,7 @@ export function followReply(
   initial: string | { text: string; options: ChatOptions } | undefined,
   received: (p: Progress) => void,
   notice: (s: string) => void,
-  NativeSocket = WebSocket as unknown as NativeSocketConstructor,
+  NativeSocket?: NativeSocketConstructor,
   recoverRoute?: () => Promise<void>,
   readReceipt?: () => Promise<Progress>,
 ) {

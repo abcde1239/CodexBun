@@ -21,6 +21,7 @@ import type {
 import { listManagedResources } from "@renderer/services/composer/managedResources";
 import { publishResourceChange } from "@renderer/services/composer/resourceEvents";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
+import { resourceListName } from "./resourcePresentation";
 import "./plugin-page.css";
 import { useManagedCatalog } from "../../hooks/usePluginRead";
 
@@ -30,6 +31,94 @@ import {
   ResourceCard,
   resourceActionLabels,
 } from "./PluginResourceCard";
+
+const views = {
+  market: { label: "发现插件", search: "搜索插件", empty: "目录中暂无条目。", item: "插件" },
+  plugins: { label: "已安装", search: "搜索已安装目录", empty: "暂无已安装插件。", item: "插件" },
+  skills: { label: "技能", search: "搜索技能", empty: "当前工作区暂无技能。", item: "技能" },
+  mcpServers: {
+    label: "MCP 服务",
+    search: "搜索 MCP 服务",
+    empty: "当前配置暂无 MCP 服务。",
+    item: "MCP 服务",
+  },
+} satisfies Record<View, { label: string; search: string; empty: string; item: string }>;
+
+function catalogueNames(rows: ManagedResource[], view: View) {
+  return new Map(
+    rows.map((row, index) => [
+      row,
+      resourceListName(row.title, `${views[view].item} ${index + 1}`),
+    ]),
+  );
+}
+
+function PluginFacts({
+  row,
+  label,
+  server,
+  includeDescription,
+}: {
+  row: ManagedResource;
+  label: string;
+  server?: boolean;
+  includeDescription?: boolean;
+}) {
+  return (
+    <details className="plugin-facts">
+      <summary>{server || includeDescription ? "详情" : "插件信息"}</summary>
+      <dl>
+        {label !== row.title && row.title && (
+          <div>
+            <dt>目录名称</dt>
+            <dd>
+              <bdi>{row.title}</bdi>
+            </dd>
+          </div>
+        )}
+        {row.publisher && (
+          <div>
+            <dt>发布者</dt>
+            <dd>
+              <bdi>{row.publisher}</bdi>
+            </dd>
+          </div>
+        )}
+        {row.source && (
+          <div>
+            <dt>来源</dt>
+            <dd>
+              <bdi>{row.source}</bdi>
+            </dd>
+          </div>
+        )}
+        {row.provider && row.provider !== row.source && (
+          <div>
+            <dt>提供者</dt>
+            <dd>
+              <bdi>{row.provider}</bdi>
+            </dd>
+          </div>
+        )}
+        {includeDescription && row.description && (
+          <div>
+            <dt>说明</dt>
+            <dd dir="auto">{row.description}</dd>
+          </div>
+        )}
+        {server && (
+          <div>
+            <dt>设置范围</dt>
+            <dd>当前 Codex 用户配置。开启不代表服务已连接。</dd>
+          </div>
+        )}
+      </dl>
+      {row.canBrowse && !server && !includeDescription && (
+        <p className="plugin-detail-capability-note">目录未提供此插件的工具明细。</p>
+      )}
+    </details>
+  );
+}
 
 function GallerySkeleton({ sidebar = false }: { sidebar?: boolean }) {
   return (
@@ -104,10 +193,10 @@ export function PluginPage({
     initialNavigation?.railSearching ?? Boolean(initialNavigation?.installedQuery),
   );
   const railSearchId = useId();
-  const createPluginReason = useId();
   const railSearch = useRef<HTMLInputElement>(null);
   const railSearchToggle = useRef<HTMLButtonElement>(null);
   const gallerySearch = useRef<HTMLInputElement>(null);
+  const manageButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (railSearching) railSearch.current?.focus();
   }, [railSearching]);
@@ -127,20 +216,29 @@ export function PluginPage({
     initialNavigation ? "returning" : undefined,
   );
   const detailOpen = Boolean(selected || selectedKey);
-  const managementOpen = view === "plugins" && !detailOpen && Boolean(renderManagement);
+  const managementOpen = location.management === true && Boolean(renderManagement);
+  const copy = views[view];
   const installed = useManagedCatalog("plugins", undefined, installedRefresh, {
     enabled: !managementOpen,
+    retainDisplay: true,
   });
   const other = useManagedCatalog(
     view === "plugins" ? null : view,
     view === "skills" ? workspacePath : undefined,
     refresh,
+    { enabled: !managementOpen, retainDisplay: true },
   );
   const result = view === "plugins" ? installed : other;
   const mine = installed.catalog?.entries.filter((row) => row.installed) ?? [];
+  const installedNames = catalogueNames(mine, "plugins");
+  const entries = view === "plugins" ? mine : (result.catalog?.entries ?? []);
+  const names = view === "plugins" ? installedNames : catalogueNames(entries, view);
   const installedNeedle = installedQuery.trim().toLocaleLowerCase();
   const installedRows = mine.filter((row) =>
-    [row.title, row.source].join(" ").toLocaleLowerCase().includes(installedNeedle),
+    [installedNames.get(row), row.title, row.source]
+      .join(" ")
+      .toLocaleLowerCase()
+      .includes(installedNeedle),
   );
   const detailRows = selectedKey
     ? (result?.catalog?.entries ?? []).filter((row) => row.key === selectedKey)
@@ -148,6 +246,7 @@ export function PluginPage({
       ? mine.filter((row) => row.source === selected)
       : [];
   const detail = detailRows.length === 1 ? detailRows[0] : undefined;
+  const detailName = detail ? (names.get(detail) ?? "插件详情") : "插件详情";
   useLayoutEffect(() => {
     onManagementChange?.(managementOpen);
     return () => onManagementChange?.(false);
@@ -181,17 +280,18 @@ export function PluginPage({
     ).find((button) => button.dataset.pluginCardKey === location.focusKey);
     (target?.key === location.focusKey && target?.element.isConnected
       ? target.element
-      : (replacement ?? title.current)
+      : location.focusKey === "manage-extensions"
+        ? (manageButton.current ?? title.current)
+        : (replacement ?? title.current)
     )?.focus({
       preventScroll: true,
     });
   }, [catalogPending, location, detailOpen, selected, selectedKey, view]);
   const needle = query.trim().toLocaleLowerCase();
-  const rows = (result?.catalog?.entries ?? []).filter(
+  const rows = entries.filter(
     (row) =>
-      (view !== "plugins" || row.installed) &&
       (view !== "market" || Boolean(needle) || (row.origin ?? "public") === gallerySource) &&
-      [row.title, row.description, row.source, row.category]
+      [names.get(row), row.title, row.description, row.source, row.provider, row.category]
         .join(" ")
         .toLocaleLowerCase()
         .includes(needle),
@@ -199,11 +299,9 @@ export function PluginPage({
   const sections = new Map<string, ManagedResource[]>();
   for (const row of rows) {
     const group =
-      view === "market" && needle
+      view === "mcpServers" || view === "skills" || (view === "market" && needle)
         ? ""
-        : view === "skills"
-          ? row.source || "技能"
-          : row.category || "其他插件";
+        : resourceListName(row.category ?? "", "其他插件");
     const list = sections.get(group);
     if (list) list.push(row);
     else sections.set(group, [row]);
@@ -238,9 +336,20 @@ export function PluginPage({
     if (source !== gallerySource) visit({ ...marketHome, source });
   }
   function show(next: View) {
-    if (next === view && !detailOpen && !query && (next !== "market" || gallerySource === "public"))
+    if (next === view && !detailOpen && !managementOpen) return;
+    visit(history.lastList(next) ?? { ...marketHome, view: next });
+  }
+  function resetGallery() {
+    if (view === "market" && !detailOpen && !managementOpen && !query && gallerySource === "public")
       return;
-    visit({ ...marketHome, view: next });
+    visit(marketHome);
+  }
+  function openManagement() {
+    const from = snapshot();
+    visit(
+      { ...from, management: true, plugin: "", key: "", focusKey: undefined },
+      { ...from, focusKey: "manage-extensions" },
+    );
   }
   function openDetail(next: "market" | "plugins", row: ManagedResource, target: HTMLElement) {
     if (selectedKey === row.key && view === next) return;
@@ -251,11 +360,17 @@ export function PluginPage({
     );
   }
   function lastGallery() {
-    if (view === "market" && !detailOpen) return snapshot();
-    return history.lastGallery();
+    if (view === "market" && !detailOpen && !managementOpen) return snapshot();
+    return history.lastList("market") ?? marketHome;
+  }
+  function lastPluginList() {
+    const previous = history.lastList();
+    return previous && (previous.view === "market" || previous.view === "plugins")
+      ? previous
+      : lastGallery();
   }
   function goToGalleryBreadcrumb() {
-    visit(lastGallery());
+    visit(lastPluginList());
   }
   function goBack() {
     if (adding || addMenu.current?.open) {
@@ -278,7 +393,7 @@ export function PluginPage({
   useImperativeHandle(ref, () => ({
     goBack,
     goForward,
-    openGallery: () => show("market"),
+    openGallery: resetGallery,
     snapshotNavigation: (galleryOnly) =>
       galleryOnly
         ? {
@@ -320,9 +435,7 @@ export function PluginPage({
       }
     } catch {
       if (stillAtOrigin()) {
-        setMessage(
-          resourceActionLabels[change.action] + "失败，请检查市场来源、网络或 Codex 策略后重试。",
-        );
+        setMessage(resourceActionLabels[change.action] + "失败，请重试。");
       }
     } finally {
       if (
@@ -340,7 +453,7 @@ export function PluginPage({
   const focusRoot = useSettingsFocus(!managementOpen);
   if (managementOpen && renderManagement) {
     return renderManagement({
-      browse: goToGalleryBreadcrumb,
+      browse: () => visit(lastGallery()),
       open: (plugin, key) => visit({ ...marketHome, view: "plugins", plugin, key }),
       back: () => {
         if (!goBack()) onBack();
@@ -415,27 +528,22 @@ export function PluginPage({
           )}
         </div>
         <nav className="plugin-rail-nav" aria-label="自定义">
-          <button
-            type="button"
-            aria-current={view !== "skills" && !selected ? "page" : undefined}
-            onClick={() => show("market")}
-          >
-            <ResourceIcon kind="plugins" />
-            插件
-          </button>
-          <button
-            type="button"
-            aria-current={view === "skills" ? "page" : undefined}
-            onPointerEnter={prepareSkills}
-            onFocus={prepareSkills}
-            onClick={() => show("skills")}
-          >
-            <ResourceIcon kind="skills" />
-            技能
-          </button>
+          {(Object.keys(views) as View[]).map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-current={view === name && !detailOpen ? "page" : undefined}
+              onPointerEnter={name === "skills" ? prepareSkills : undefined}
+              onFocus={name === "skills" ? prepareSkills : undefined}
+              onClick={() => show(name)}
+            >
+              <ResourceIcon kind={name === "skills" ? "skills" : "plugins"} />
+              {views[name].label}
+            </button>
+          ))}
         </nav>
         <div className="plugin-installed">
-          <h3>已安装</h3>
+          <h3>已安装快捷方式</h3>
           <span className="chat-sr-only" role="status">
             {installedPending ? "正在读取已安装插件" : ""}
           </span>
@@ -449,7 +557,7 @@ export function PluginPage({
               onClick={(event) => openDetail("plugins", row, event.currentTarget)}
             >
               <PluginResourceIcon row={row} />
-              <bdi>{row.title}</bdi>
+              <bdi>{installedNames.get(row)}</bdi>
             </button>
           ))}
           {installedPending ? (
@@ -485,11 +593,11 @@ export function PluginPage({
                       type="button"
                       onClick={goToGalleryBreadcrumb}
                     >
-                      插件
+                      {views[lastPluginList().view].label}
                     </button>
                   </li>
                   <li aria-current="page">
-                    <bdi>{detail?.title ?? "插件详情"}</bdi>
+                    <bdi>{detailName}</bdi>
                   </li>
                 </ol>
               </nav>
@@ -498,31 +606,20 @@ export function PluginPage({
                   {detail && <PluginResourceIcon row={detail} />}
                   <div className="plugin-detail-heading">
                     <h1 tabIndex={-1} ref={title}>
-                      <bdi>{detail?.title ?? "插件详情"}</bdi>
+                      <bdi>{detailName}</bdi>
                     </h1>
-                    {(detail?.publisher || detail?.description) && (
-                      <p>
-                        {detail.publisher && (
-                          <>
-                            由 <bdi>{detail.publisher}</bdi> 发布
-                          </>
-                        )}
-                        {detail.publisher && detail.description && (
-                          <span aria-hidden="true"> · </span>
-                        )}
-                        {detail.description && <bdi>{detail.description}</bdi>}
-                      </p>
-                    )}
+                    {detail?.state === "disabled" && <p className="plugin-detail-status">已停用</p>}
                   </div>
                 </div>
-                {detail && view !== "skills" && (
+                {detail && (view === "market" || view === "plugins") && (
                   <div className="plugin-detail-actions">
                     <ResourceActions
                       row={detail}
+                      label={detailName}
                       detail
                       busy={busy || result.loading || result.error}
                       act={(action) =>
-                        void change({ group: view, key: detail.key, action }, detail.title)
+                        void change({ group: view, key: detail.key, action }, detailName)
                       }
                     />
                     {detail.installed &&
@@ -547,16 +644,25 @@ export function PluginPage({
                   </div>
                 )}
               </header>
+              {detail && (
+                <PluginFacts
+                  key={detail.key}
+                  row={detail}
+                  label={detailName}
+                  includeDescription={!detail.canBrowse}
+                />
+              )}
               {busy ? (
                 <LoadingIndicator label={message} />
               ) : (
                 message && <p role="status">{message}</p>
               )}
-              {detail?.canBrowse && view !== "skills" ? (
+              {detail?.canBrowse && (view === "market" || view === "plugins") ? (
                 <PluginDetails
                   key={JSON.stringify([workspacePath, view, detail.key])}
                   group={view}
                   row={detail}
+                  label={detailName}
                   busy={busy || result.loading || result.error}
                   workspacePath={workspacePath}
                   onOpenSkill={onOpenSkill}
@@ -586,28 +692,17 @@ export function PluginPage({
               <header className="plugin-gallery-header">
                 <div>
                   <h1 tabIndex={-1} ref={title}>
-                    {view === "skills" ? "技能" : view === "plugins" ? "管理扩展" : "插件"}
+                    {copy.label}
                   </h1>
-                  <p>
-                    {view === "skills"
-                      ? "管理当前工作区可用的技能。"
-                      : view === "market"
-                        ? "连接插件，让 CodexBun 在你的各类工具中协同工作。"
-                        : "管理已安装的插件。"}
-                  </p>
                 </div>
                 <div className="plugin-toolbar">
-                  <div
-                    className="plugin-search"
-                    role="search"
-                    aria-label={view === "skills" ? "技能目录" : "插件目录"}
-                  >
+                  <div className="plugin-search" role="search" aria-label={`${copy.label}目录`}>
                     <SearchGlyph />
                     <input
                       ref={gallerySearch}
                       type="search"
-                      aria-label={view === "skills" ? "搜索技能" : "搜索插件"}
-                      placeholder={view === "skills" ? "搜索技能" : "搜索插件"}
+                      aria-label={copy.search}
+                      placeholder={copy.search}
                       value={query}
                       onChange={(e) => {
                         setQuery(e.target.value);
@@ -660,12 +755,14 @@ export function PluginPage({
                       </svg>
                     )}
                   </button>
-                  {view === "market" && (
+                  {renderManagement && (
                     <button
+                      ref={manageButton}
                       type="button"
+                      className="plugin-manage-button"
                       aria-label="管理扩展"
                       data-hover-tag="管理扩展"
-                      onClick={() => show("plugins")}
+                      onClick={openManagement}
                     >
                       <svg
                         aria-hidden="true"
@@ -683,6 +780,7 @@ export function PluginPage({
                         />
                         <circle cx="12" cy="12" r="2.7" />
                       </svg>
+                      管理扩展
                     </button>
                   )}
                   {view === "market" && (
@@ -716,18 +814,6 @@ export function PluginPage({
                       <div>
                         <button
                           type="button"
-                          disabled
-                          aria-describedby={createPluginReason}
-                          title="当前环境不提供创建插件"
-                        >
-                          <ResourceIcon kind="plugins" />
-                          创建插件
-                        </button>
-                        <span className="chat-sr-only" id={createPluginReason}>
-                          当前环境不提供创建插件
-                        </span>
-                        <button
-                          type="button"
                           aria-label="添加市场"
                           disabled={busy}
                           onClick={() => {
@@ -741,11 +827,6 @@ export function PluginPage({
                         </button>
                       </div>
                     </details>
-                  )}
-                  {view === "plugins" && (
-                    <button type="button" onClick={() => show("market")}>
-                      返回插件
-                    </button>
                   )}
                   <button type="button" className="plugin-back" onClick={onBack}>
                     返回
@@ -811,20 +892,14 @@ export function PluginPage({
               ) : (
                 <>
                   {result.error && <p role="status">刷新失败，仍显示上次读取的目录。</p>}
-                  {result.catalog.partial && (
-                    <p role="status">部分市场来源暂不可用，已显示可读取的条目。</p>
-                  )}
-                  {!rows.length && (
+                  {result.catalog.partial && !result.error && (
                     <p role="status">
-                      {needle
-                        ? view === "skills"
-                          ? "未找到技能。"
-                          : "没有匹配的结果。"
-                        : view === "plugins"
-                          ? "暂无已安装插件。"
-                          : "目录中暂无条目。"}
+                      {view === "market"
+                        ? "部分市场来源暂不可用。"
+                        : "部分来源暂不可用，已显示可读取的条目。"}
                     </p>
                   )}
+                  {!rows.length && <p role="status">{needle ? "没有匹配的结果。" : copy.empty}</p>}
                   {!rows.length && needle && (
                     <button
                       type="button"
@@ -842,32 +917,78 @@ export function PluginPage({
                       <section
                         className={name ? "plugin-category" : "plugin-search-results"}
                         key={name}
-                        aria-label={name ? undefined : "搜索结果"}
+                        aria-label={name ? undefined : needle ? "搜索结果" : copy.label}
                       >
                         {name && <h2>{name}</h2>}
                         <div className="plugin-grid">
-                          {entries.map((row) => (
-                            <ResourceCard
-                              key={row.key}
-                              row={row}
-                              view={view}
-                              open={
-                                view !== "skills" && row.canBrowse
-                                  ? (target) => openDetail(view, row, target)
-                                  : undefined
-                              }
-                              manage={
-                                view === "market" && row.installed
-                                  ? () => show("plugins")
-                                  : undefined
-                              }
-                              usePrompt={view === "market" ? onUsePrompt : undefined}
-                              busy={busy || result.loading || result.error}
-                              act={(action) =>
-                                void change({ group: view, key: row.key, action }, row.title)
-                              }
-                            />
-                          ))}
+                          {entries.map((row) => {
+                            const label = names.get(row) ?? copy.item;
+                            return view === "mcpServers" ? (
+                              <article key={row.key} className="plugin-mcp-card">
+                                <span className="plugin-icon" aria-hidden="true">
+                                  <svg
+                                    viewBox="0 0 24 24"
+                                    width="20"
+                                    height="20"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="1.5"
+                                  >
+                                    <rect x="4" y="5" width="16" height="6" rx="2" />
+                                    <rect x="4" y="13" width="16" height="6" rx="2" />
+                                    <path d="M7 8h2m-2 8h2" />
+                                  </svg>
+                                </span>
+                                <div className="plugin-copy">
+                                  <h3>
+                                    <bdi>{label}</bdi>
+                                  </h3>
+                                  <PluginFacts row={row} label={label} server includeDescription />
+                                </div>
+                                {row.state === "blocked" ? (
+                                  <small>受限制</small>
+                                ) : row.enabled === false ? (
+                                  <small>已关闭</small>
+                                ) : row.enabled === true ? (
+                                  <small>已开启</small>
+                                ) : null}
+                              </article>
+                            ) : (
+                              <ResourceCard
+                                key={row.key}
+                                row={row}
+                                label={label}
+                                facts={
+                                  (view === "skills" || !row.canBrowse) &&
+                                  (row.description ||
+                                    row.source ||
+                                    row.publisher ||
+                                    row.provider ||
+                                    label !== row.title) ? (
+                                    <PluginFacts row={row} label={label} includeDescription />
+                                  ) : undefined
+                                }
+                                view={view}
+                                open={
+                                  view !== "skills" && row.canBrowse
+                                    ? (target) => openDetail(view, row, target)
+                                    : undefined
+                                }
+                                manage={
+                                  view === "market" && row.installed
+                                    ? renderManagement
+                                      ? openManagement
+                                      : () => show("plugins")
+                                    : undefined
+                                }
+                                usePrompt={view === "market" ? onUsePrompt : undefined}
+                                busy={busy || result.loading || result.error}
+                                act={(action) =>
+                                  void change({ group: view, key: row.key, action }, label)
+                                }
+                              />
+                            );
+                          })}
                         </div>
                       </section>
                     ))}

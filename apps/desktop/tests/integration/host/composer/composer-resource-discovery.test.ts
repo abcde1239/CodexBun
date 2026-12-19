@@ -51,11 +51,13 @@ test("discovery exposes the package composer icon as image data and ignores path
     expect((await get(root)).presentation).toEqual({
       displayName: "Demo",
       shortDescription: "Edit files",
+      source: "discovered",
       icon: "data:image/png;base64," + bytes.toString("base64"),
     });
     expect((await get(cwd)).presentation).toEqual({
       displayName: "Demo",
       shortDescription: "Edit files",
+      source: "discovered",
     });
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -172,7 +174,10 @@ test("plugins use one local catalog; only unique, installed and enabled IDs can 
     list: { names: ["qa.demo", "duplicate", "Duplicate"], partial: false },
     inputs: [{ kind: "plugins", name: "qa.demo", path: "plugin://qa.demo@qa-market" }],
     presentations: new Map([
-      ["plugin://qa.demo@qa-market", { displayName: "untrusted display title" }],
+      [
+        "plugin://qa.demo@qa-market",
+        { displayName: "untrusted display title", source: "discovered" },
+      ],
     ]),
   });
   expect(request.mock.calls).toEqual([
@@ -236,6 +241,49 @@ test("plugins use one local catalog; only unique, installed and enabled IDs can 
   request.mockResolvedValue({ data: page.marketplaces });
   await expect(readComposerResources("plugins", cwd, request)).rejects.toThrow();
 });
+
+test.each(["installed-first", "not-installed-first", "incomplete"])(
+  "composer reports only verified curated states (%s)",
+  async (scenario) => {
+    const word = {
+      name: "word",
+      id: "word@codexbun-office",
+      installed: true,
+      enabled: true,
+      availability: "AVAILABLE",
+    };
+    const office = (source: string, installed: boolean) => ({
+      name: "codexbun-office",
+      path: resolve(cwd, source, "marketplace.json"),
+      plugins: [{ ...word, installed }],
+    });
+    const runtime = {
+      name: "openai-primary-runtime",
+      path: resolve(cwd, "runtime", "marketplace.json"),
+      plugins: [{ ...word, name: "pdf", id: "pdf@openai-primary-runtime" }],
+    };
+    const incomplete = scenario === "incomplete";
+    const observed = office("direct", true);
+    const another = office("checkout", false);
+    const marketplaces = incomplete
+      ? [observed, runtime]
+      : scenario === "installed-first"
+        ? [observed, another, runtime]
+        : [another, observed, runtime];
+    const catalog = await readComposerResources("plugins", cwd, async () => ({
+      marketplaces,
+      marketplaceLoadErrors: incomplete ? [{ message: "one marketplace could not be read" }] : [],
+    }));
+    const list = createComposerResourceHandles().expose(cwd, catalog);
+    expect(list.builtinPlugins).toEqual(
+      incomplete ? undefined : { "pdf@openai-primary-runtime": "installed" },
+    );
+    expect(list.partial).toBe(true);
+    expect(list.references?.map(({ builtinPluginId }) => builtinPluginId)).toEqual(
+      incomplete ? undefined : ["pdf@openai-primary-runtime"],
+    );
+  },
+);
 
 test("stale discovery cannot publish to another project; failures sanitized, connections closed", async () => {
   const host = createWindowWorkspace(

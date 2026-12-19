@@ -21,6 +21,8 @@ import { isDesktop } from "@renderer/services/platform/electrobun";
 import { useChatReview } from "../hooks/useChatReview";
 import type { ExternalWebLink } from "@shared/computer/externalWebLink";
 import { ChatTranscript, type TranscriptReveal } from "./ChatTranscript";
+import { RevealCommand, type CommandTarget } from "../state/commandReveal";
+import { loadedCheckChanges, ThreadCheckChanges } from "../state/threadChecks";
 import type { TurnOptions } from "@shared/composer/composerModel";
 import { readDetachedReviewUpdate } from "@renderer/services/conversations/detachedReview";
 import { isCodexThreadId } from "@shared/conversation/codexThreadId";
@@ -29,6 +31,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useReducer,
   useRef,
   useState,
@@ -86,7 +89,7 @@ import { ApprovalCard } from "./approvals/ApprovalCard";
 import { McpDirectoryResult } from "./activity/McpDirectoryResult";
 import { useMcpDirectory } from "../hooks/useMcpDirectory";
 import { Fragment } from "react";
-import type { RouteHistory } from "@shared/workspace/workspace";
+import type { ChildThreadRoute, RouteHistory } from "@shared/workspace/workspace";
 import { commandStatus } from "./activity/CommandCard";
 import { TurnMessages, TurnFailure } from "./messages/TurnMessages";
 import { didChangeModel, ModelChangeNotice } from "./messages/ModelChangeNotice";
@@ -127,6 +130,7 @@ export function Chat({
   projectHome = false,
   workspaceName,
   threadSummary,
+  onReadChildRoute,
   onReviewVisible,
   reviewSummaryButton,
   turnReviewSidebar,
@@ -163,6 +167,7 @@ export function Chat({
     close: () => void;
   };
   threadSummary?: (turns: ChatState["turns"], onAddSource?: () => void) => ReactNode;
+  onReadChildRoute?: (threadId: string, route: ChildThreadRoute) => void;
   onOpenProjectFile?: (path: string, line?: number, endLine?: number) => void;
   onOpenReviewThread?: (threadId: string) => void;
   onNewChat?: () => void;
@@ -271,6 +276,18 @@ export function Chat({
   }, [currentPeek, foreground, navigationPending, peekOwner]);
   const stopping = last?.stop?.status === "requested";
   const historyThreadId = state.history.status === "ready" ? state.history.threadId : undefined;
+  const childRoute =
+    registeredProject &&
+    savedThreadId &&
+    historyThreadId === savedThreadId &&
+    state.history.status === "ready"
+      ? state.history.childRoute
+      : undefined;
+  const childHistoryOnly = childRoute?.continuation === "history-only";
+  useLayoutEffect(() => {
+    if (foreground && !navigationPending && historyThreadId && childRoute)
+      onReadChildRoute?.(historyThreadId, childRoute);
+  }, [foreground, navigationPending, historyThreadId, childRoute, onReadChildRoute]);
   const occupied = useThreadOccupancy(
     workspacePath,
     savedThreadId ?? projectlessThreadId ?? historyThreadId ?? last?.threadId,
@@ -278,6 +295,7 @@ export function Chat({
     dispatch,
   );
   const composerDisabled =
+    childHistoryOnly ||
     occupied ||
     !foreground ||
     navigationPending ||
@@ -343,7 +361,15 @@ export function Chat({
           if (queueScope.current !== scope) return;
           setUnreadableQueue(undefined);
           const entries: QueuedDraft[] = [];
-          for (const { id, origin, text, images, attachments, options } of rows) {
+          for (const {
+            id,
+            origin,
+            text,
+            images,
+            attachments,
+            options,
+            persistenceUnconfirmed,
+          } of rows) {
             if (origin.workspacePath !== workspacePath || origin.threadId !== threadId) continue;
             if (!text.trim() && !images.length && !attachments?.length) continue;
             const entry: QueuedDraft = {
@@ -355,6 +381,7 @@ export function Chat({
               fileAttachments: fileAttachmentLabels(attachments),
               abandoned: true,
               recovered: true,
+              ...(persistenceUnconfirmed && { persistenceUnconfirmed }),
               ...(options ? { options } : {}),
             };
             restoringAttachments.current.set(entry, { images, attachments });
@@ -394,6 +421,16 @@ export function Chat({
     resolve: (consume: boolean) => void;
   } | null>(null);
   const resumeFollowing = useRef<(() => void) | null>(null);
+  const checkChanges = useMemo(() => loadedCheckChanges(state.turns), [state.turns]);
+  const [commandReveal, setCommandReveal] = useState<TranscriptReveal>();
+  const revealCommand = useCallback((target: CommandTarget) => {
+    const request: TranscriptReveal = {
+      turnId: target.turnId,
+      command: target,
+      finish: () => setCommandReveal((current) => (current === request ? undefined : current)),
+    };
+    setCommandReveal(request);
+  }, []);
   const threadScope = useRef(savedThreadId);
   useLayoutEffect(() => {
     threadScope.current = savedThreadId;
@@ -562,6 +599,7 @@ export function Chat({
     (projectlessThreadId !== undefined ? projectlessThreadId : projectHome ? null : undefined);
   const scopedComputerEnabled = useScopedComputerEnabled();
   const canUseComputer =
+    !childRoute &&
     scopedComputerEnabled &&
     foreground &&
     (registeredProject || projectless) &&
@@ -580,7 +618,7 @@ export function Chat({
     expectedThreadId,
     routeId,
     foreground,
-    registeredProject,
+    registeredProject: registeredProject && !childRoute,
     navigationPending,
     composerDisabled,
     clearDraft: () => editDraft(""),
@@ -610,7 +648,11 @@ export function Chat({
       : null
     : defaultMode;
   const nextPermissionMode =
-    waitingForRoute || permissionIdentityMismatch ? null : (permission.chosen ?? initialMode);
+    waitingForRoute || permissionIdentityMismatch || childHistoryOnly
+      ? null
+      : childRoute
+        ? "read-only"
+        : (permission.chosen ?? initialMode);
 
   const planScope = JSON.stringify([workspacePath, expectedThreadId]);
   const mcp = useMcpDirectory(workspacePath, planScope, foreground && !navigationPending);
@@ -642,6 +684,7 @@ export function Chat({
     return () => window.removeEventListener("codexbun:ask-context", context);
   }, [foreground, workspacePath, savedThreadId, state.draft, editDraft, commitDraftAvailable]);
   const canSelectPlan =
+    !childRoute &&
     !state.resourceReferences?.length &&
     isDesktop &&
     registeredProject &&
@@ -654,6 +697,7 @@ export function Chat({
 
   const engineTail = lastEngineTurn(state.turns);
   const editableThread =
+    !childRoute &&
     isDesktop &&
     registeredProject &&
     !composerDisabled &&
@@ -850,7 +894,7 @@ export function Chat({
             resourceOffsets: refs.map(({ draftOffset }) => draftOffset ?? 0),
           }
         : {}),
-      ...(projectless || permissionMode !== "read-only" ? { permissionMode } : {}),
+      ...(projectless || childRoute || permissionMode !== "read-only" ? { permissionMode } : {}),
       ...(expectedThreadId === undefined ? {} : { expectedThreadId }),
       ...(agentsConcurrencyLimit === "inherit" ? {} : { agentsConcurrencyLimit }),
       ...(turnOptions ? { options: turnOptions } : {}),
@@ -908,6 +952,7 @@ export function Chat({
   }
 
   const continuationTarget =
+    childRoute ||
     state.resourceReferences?.length ||
     composerDisabled ||
     currentPeek ||
@@ -957,6 +1002,7 @@ export function Chat({
     const attachments = attachmentInput?.files;
     if (
       state.resourceReferences?.length ||
+      childRoute ||
       currentPeek ||
       !target ||
       composerDisabled ||
@@ -1002,7 +1048,7 @@ export function Chat({
         entry: { ...input, origin: target, ...(options ? { options } : {}) },
       });
     }
-    const receipt =
+    const receipt: Promise<{ accepted: boolean; fileAttachments?: typeof input.fileAttachments }> =
       kind === "queue"
         ? queueMessage({
             ...message,
@@ -1010,16 +1056,33 @@ export function Chat({
             ...(computerUse && { computerUse }),
             permissionMode: nextPermissionMode ?? undefined,
             ...(options ? { options } : {}),
-          }).then((result) => result.queuedRequestId === input.id)
-        : steerTurn(message).then((result) => result.turnId === target.turnId);
+          }).then((result) => ({ accepted: result.queuedRequestId === input.id }))
+        : steerTurn(message).then((result) => ({
+            accepted: result.turnId === target.turnId,
+            fileAttachments: result.fileAttachments,
+          }));
     return receipt
-      .then((accepted) => {
+      .then(({ accepted, fileAttachments }) => {
         if (!accepted) throw new Error("消息确认与请求不匹配。");
         dispatch({
           type: "acceptInput",
           revision,
           ...(kind === "steer"
-            ? { steer: { target, input, activityIndex } }
+            ? {
+                steer: {
+                  target,
+                  input: {
+                    ...input,
+                    fileAttachments:
+                      fileAttachments ??
+                      input.fileAttachments?.map((file) => ({
+                        ...file,
+                        historyIndexUnconfirmed: true,
+                      })),
+                  },
+                  activityIndex,
+                },
+              }
             : { queueAck: { id: input.id, origin: target } }),
         });
         if (kind === "steer") resumeFollowing.current?.();
@@ -1123,6 +1186,7 @@ export function Chat({
   }
 
   function canSendPaused(entry: QueuedDraft) {
+    if (childRoute) return false;
     return (
       entry.abandoned === true &&
       !queueDisabled &&
@@ -1312,18 +1376,22 @@ export function Chat({
         <h2 id="chat-heading" className="chat-sr-only">
           项目对话
         </h2>
-        {threadSummary?.(
-          state.turns,
-          composerDisabled || approval || hostApproval || question || attachmentBusy
-            ? undefined
-            : () => attachmentPicker.current?.click(),
-        )}
+        <RevealCommand.Provider value={foreground ? revealCommand : undefined}>
+          <ThreadCheckChanges.Provider value={checkChanges}>
+            {threadSummary?.(
+              state.turns,
+              composerDisabled || approval || hostApproval || question || attachmentBusy
+                ? undefined
+                : () => attachmentPicker.current?.click(),
+            )}
+          </ThreadCheckChanges.Provider>
+        </RevealCommand.Provider>
 
         <ChatTranscript
           workspacePath={workspacePath}
           dispatch={dispatch}
           foreground={foreground}
-          reveal={turnReveal}
+          reveal={commandReveal ?? turnReveal}
           historyStatus={state.history.status}
           turns={state.turns}
           resumeFollowing={resumeFollowing}
@@ -1344,7 +1412,15 @@ export function Chat({
                     )}
                     <article className="chat-turn" data-turn-index={index} tabIndex={-1}>
                       <TurnMessages
+                        checkChanges={checkChanges}
+                        revealCommandId={
+                          commandReveal?.command?.threadId === turn.threadId &&
+                          commandReveal?.turnId === turn.turnId
+                            ? commandReveal?.command?.itemId
+                            : undefined
+                        }
                         onImplementPlan={
+                          !childRoute &&
                           registeredProject &&
                           foreground &&
                           !composerDisabled &&
@@ -1491,6 +1567,11 @@ export function Chat({
           )}
         </ChatTranscript>
         <div className="chat-input-tools">
+          {childRoute && (
+            <p className="chat-status">
+              {childHistoryOnly ? "此子会话仅可查看历史。" : "此子会话仅支持手动只读续聊。"}
+            </p>
+          )}
           {landing && projectPicker && (
             <ProjectLocation
               {...projectPicker}
@@ -1585,200 +1666,207 @@ export function Chat({
               </div>
             )}
         </div>
-        <Composer
-          attachmentPicker={attachmentPicker}
-          verifyingPluginReference={verifyingPluginReference}
-          replacement={
-            approval || hostApproval || question ? (
-              <>
-                {approval ? (
-                  <ApprovalCard
-                    key={approval.approvalKey}
-                    approval={approval}
-                    onDecide={decideApproval}
-                    editingDraft={Boolean(state.draft)}
-                  />
-                ) : (
-                  hostApproval && (
-                    <HostApprovalCard
-                      key={hostApproval.id}
-                      request={hostApproval}
-                      editingDraft={!!state.draft}
+        {!childHistoryOnly && (
+          <Composer
+            attachmentPicker={attachmentPicker}
+            verifyingPluginReference={verifyingPluginReference}
+            replacement={
+              approval || hostApproval || question ? (
+                <>
+                  {approval ? (
+                    <ApprovalCard
+                      key={approval.approvalKey}
+                      approval={approval}
+                      onDecide={decideApproval}
+                      editingDraft={Boolean(state.draft)}
                     />
-                  )
-                )}
-                {last && question && (
-                  <div className="plan-questions-slot" hidden={!showingQuestion}>
-                    <PlanQuestionCard
-                      key={JSON.stringify([last.requestId, question.questionKey])}
-                      request={question}
-                      disabled={
-                        !showingQuestion || composerDisabled || stopping || Boolean(currentPeek)
-                      }
-                      onAnswer={async (answers) => {
-                        const { threadId, turnId, itemId, questionKey } = question;
-                        await answerPlanQuestion({
-                          workspacePath,
-                          requestId: last.requestId,
-                          threadId,
-                          turnId,
-                          itemId,
-                          questionKey,
-                          answers,
-                        });
-                      }}
-                    />
-                  </div>
-                )}
-              </>
-            ) : undefined
-          }
-          inheritedModel={state.modelDisplay}
-          resourceReferences={state.resourceReferences}
-          onResourceReferencesChange={
-            (registeredProject || projectless) &&
-            foreground &&
-            expectedThreadId !== undefined &&
-            !navigationPending &&
-            !planSelected
-              ? (references) => dispatch({ type: "editReferences", references })
-              : undefined
-          }
-          themeToolEnabled={
-            isDesktop &&
-            registeredProject &&
-            foreground &&
-            !navigationPending &&
-            !!nextPermissionMode &&
-            nextPermissionMode !== "read-only"
-          }
-          catalogEnabled={
-            (registeredProject || projectless) && foreground && isDesktop && !navigationPending
-          }
-          placeholder="问问 CodexBun"
-          workspacePath={workspacePath}
-          newChat={expectedThreadId === undefined ? projectHome : expectedThreadId === null}
-          draft={state.draft}
-          disabled={composerDisabled}
-          onNewChat={composerDisabled || lockReason ? undefined : onNewChat}
-          onPrepareReview={
-            registeredProject && foreground
-              ? (target, text) => {
-                  prepareReview(target);
-                  editDraft(text);
+                  ) : (
+                    hostApproval && (
+                      <HostApprovalCard
+                        key={hostApproval.id}
+                        request={hostApproval}
+                        editingDraft={!!state.draft}
+                      />
+                    )
+                  )}
+                  {last && question && (
+                    <div className="plan-questions-slot" hidden={!showingQuestion}>
+                      <PlanQuestionCard
+                        key={JSON.stringify([last.requestId, question.questionKey])}
+                        request={question}
+                        disabled={
+                          !showingQuestion || composerDisabled || stopping || Boolean(currentPeek)
+                        }
+                        onAnswer={async (answers) => {
+                          const { threadId, turnId, itemId, questionKey } = question;
+                          await answerPlanQuestion({
+                            workspacePath,
+                            requestId: last.requestId,
+                            threadId,
+                            turnId,
+                            itemId,
+                            questionKey,
+                            answers,
+                          });
+                        }}
+                      />
+                    </div>
+                  )}
+                </>
+              ) : undefined
+            }
+            inheritedModel={state.modelDisplay}
+            resourceReferences={state.resourceReferences}
+            onResourceReferencesChange={
+              (registeredProject || projectless) &&
+              foreground &&
+              expectedThreadId !== undefined &&
+              !navigationPending &&
+              !planSelected
+                ? (references) => dispatch({ type: "editReferences", references })
+                : undefined
+            }
+            themeToolEnabled={
+              isDesktop &&
+              registeredProject &&
+              foreground &&
+              !navigationPending &&
+              !!nextPermissionMode &&
+              nextPermissionMode !== "read-only"
+            }
+            catalogEnabled={
+              (registeredProject || projectless) && foreground && isDesktop && !navigationPending
+            }
+            placeholder="问问 CodexBun"
+            workspacePath={workspacePath}
+            newChat={expectedThreadId === undefined ? projectHome : expectedThreadId === null}
+            draft={state.draft}
+            disabled={composerDisabled}
+            onNewChat={composerDisabled || lockReason ? undefined : onNewChat}
+            onPrepareReview={
+              !childRoute && registeredProject && foreground
+                ? (target, text) => {
+                    prepareReview(target);
+                    editDraft(text);
+                  }
+                : undefined
+            }
+            onStartDetachedReview={
+              !childRoute &&
+              isDesktop &&
+              registeredProject &&
+              foreground &&
+              expectedThreadId !== undefined
+                ? (target) => void launchDetachedReview(target)
+                : undefined
+            }
+            reviewBlocked={Boolean(
+              !reviewEnabled ||
+              queueWaiting ||
+              busyInputId ||
+              currentPeek ||
+              reviewTarget ||
+              sending.current ||
+              reviewLaunch?.kind === "starting",
+            )}
+            reviewScope={reviewScope}
+            desktopPetEnabled={isDesktop && foreground}
+            onMcp={
+              isDesktop
+                ? () => {
+                    resumeFollowing.current?.();
+                    void mcp.query(last?.requestId);
+                  }
+                : undefined
+            }
+            mcpBlocked={
+              !registeredProject ||
+              composerDisabled ||
+              queueWaiting ||
+              !!busyInputId ||
+              !!currentPeek ||
+              sending.current
+            }
+            slashActions={!childRoute && !composerDisabled ? slashActions : undefined}
+            permissions={{
+              mode: nextPermissionMode,
+              allowReadOnly: allowReadOnly || Boolean(childRoute),
+              availability,
+              scope: permission.scope,
+              saveError: permission.saveError,
+              disabled: Boolean(childRoute) || permissionLocked || permissionIdentityMismatch,
+              onChange: (mode) => {
+                if (
+                  !childRoute &&
+                  !permissionLocked &&
+                  !permissionIdentityMismatch &&
+                  (!sending.current || pending)
+                ) {
+                  permission.select(mode);
                 }
-              : undefined
-          }
-          onStartDetachedReview={
-            isDesktop && registeredProject && foreground && expectedThreadId !== undefined
-              ? (target) => void launchDetachedReview(target)
-              : undefined
-          }
-          reviewBlocked={Boolean(
-            !reviewEnabled ||
-            queueWaiting ||
-            busyInputId ||
-            currentPeek ||
-            reviewTarget ||
-            sending.current ||
-            reviewLaunch?.kind === "starting",
-          )}
-          reviewScope={reviewScope}
-          desktopPetEnabled={isDesktop && foreground}
-          onMcp={
-            isDesktop
-              ? () => {
-                  resumeFollowing.current?.();
-                  void mcp.query(last?.requestId);
-                }
-              : undefined
-          }
-          mcpBlocked={
-            !registeredProject ||
-            composerDisabled ||
-            queueWaiting ||
-            !!busyInputId ||
-            !!currentPeek ||
-            sending.current
-          }
-          slashActions={!composerDisabled ? slashActions : undefined}
-          permissions={{
-            mode: nextPermissionMode,
-            allowReadOnly,
-            availability,
-            scope: permission.scope,
-            saveError: permission.saveError,
-            disabled: permissionLocked || permissionIdentityMismatch,
-            onChange: (mode) => {
-              if (
-                !permissionLocked &&
-                !permissionIdentityMismatch &&
-                (!sending.current || pending)
-              ) {
-                permission.select(mode);
-              }
-            },
-          }}
-          plan={
-            canSelectPlan
-              ? {
-                  selected: planSelected,
-                  onToggle: () => setPlanSelection(planSelected ? undefined : planScope),
-                }
-              : undefined
-          }
-          pending={pending}
-          onStop={target ? stop : undefined}
-          stopping={stopping}
-          interrupted={last?.status === "interrupted"}
-          onContinue={
-            continuationTarget && !planSelected
-              ? (options) => void continueTurn(options)
-              : undefined
-          }
-          moreTriggerRef={peekButton}
-          onPeek={
-            isDesktop &&
-            pending &&
-            target &&
-            !composerDisabled &&
-            !projectPicker?.projectless &&
-            !webLink
-              ? () => {
-                  restorePeekFocus.current = true;
-                  setPeekOwner(target);
-                }
-              : undefined
-          }
-          onEdit={(text) => {
-            onEditPendingDraft?.(text);
-            editDraft(text);
-          }}
-          onAttachmentBusyChange={setAttachmentBusy}
-          sendOptionsRef={sendOptions}
-          onSend={send}
-          onQueueComputer={
-            canUseComputer && target
-              ? (images, options, files) => followUp("queue", images, options, files, true)
-              : undefined
-          }
-          onSendComputer={
-            canUseComputer
-              ? (images, options, files) => send(images, options, files, { computerUse: true })
-              : undefined
-          }
-          onQueue={
-            target
-              ? (images, options, attachments) => followUp("queue", images, options, attachments)
-              : undefined
-          }
-          onSteer={
-            target && !last?.approvals.length && !last?.planQuestions?.length
-              ? (images, options, attachments) => followUp("steer", images, options, attachments)
-              : undefined
-          }
-          submissionPending={busyInputId !== null || (!pending && queueWaiting)}
-        />
+              },
+            }}
+            plan={
+              canSelectPlan
+                ? {
+                    selected: planSelected,
+                    onToggle: () => setPlanSelection(planSelected ? undefined : planScope),
+                  }
+                : undefined
+            }
+            pending={pending}
+            onStop={target ? stop : undefined}
+            stopping={stopping}
+            interrupted={last?.status === "interrupted"}
+            onContinue={
+              continuationTarget && !planSelected
+                ? (options) => void continueTurn(options)
+                : undefined
+            }
+            moreTriggerRef={peekButton}
+            onPeek={
+              isDesktop &&
+              pending &&
+              target &&
+              !composerDisabled &&
+              !projectPicker?.projectless &&
+              !webLink
+                ? () => {
+                    restorePeekFocus.current = true;
+                    setPeekOwner(target);
+                  }
+                : undefined
+            }
+            onEdit={(text) => {
+              onEditPendingDraft?.(text);
+              editDraft(text);
+            }}
+            onAttachmentBusyChange={setAttachmentBusy}
+            sendOptionsRef={sendOptions}
+            onSend={send}
+            onQueueComputer={
+              canUseComputer && target
+                ? (images, options, files) => followUp("queue", images, options, files, true)
+                : undefined
+            }
+            onSendComputer={
+              canUseComputer
+                ? (images, options, files) => send(images, options, files, { computerUse: true })
+                : undefined
+            }
+            onQueue={
+              !childRoute && target
+                ? (images, options, attachments) => followUp("queue", images, options, attachments)
+                : undefined
+            }
+            onSteer={
+              !childRoute && target && !last?.approvals.length && !last?.planQuestions?.length
+                ? (images, options, attachments) => followUp("steer", images, options, attachments)
+                : undefined
+            }
+            submissionPending={busyInputId !== null || (!pending && queueWaiting)}
+          />
+        )}
         {currentPeek && (
           <ThreadPeekDialog
             owner={currentPeek}

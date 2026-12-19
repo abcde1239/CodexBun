@@ -2,10 +2,15 @@ import {
   preferredComputerApprovalVersion,
   type ComputerApprovalWireVersion,
 } from "@codexbun/mobile-protocol/computerApproval";
+import {
+  registerMobileExecutionTrace,
+  type ExecutionObserver,
+} from "../../orchestration/execution/observation.ts";
 import { createProgressStreams } from "./progressStreams.ts";
 import { fingerprint, operationReceipts } from "./operationReceipts.ts";
 import { messageFileDestinations } from "@codexbun/presentation/markdown";
 import { projectMarkdownTarget } from "@codexbun/presentation/projectFileLink";
+import { serializableResourceReference } from "@codexbun/presentation/resources";
 import { readStagedDocument } from "../../codex/turns/stagedDocument.ts";
 import { isProjectFileLabel, readProjectFilePreview } from "../../platform/files/projectFiles.ts";
 import {
@@ -57,7 +62,13 @@ import {
   type ComposerResourceInput,
 } from "../../codex/resources/composerResources.ts";
 
-import { findTimelineAttachment, recentText, timelinePage } from "./historyTimeline.ts";
+import {
+  findTimelineAttachment,
+  loadedTimelineDuration,
+  recentText,
+  timelinePage,
+} from "./historyTimeline.ts";
+import type { ReadLoadedExecution } from "../../orchestration/execution/executionRecord.ts";
 import { mobileAttachmentPreviews } from "./attachmentPreviews.ts";
 
 import { mobileChatDirectory, type MobileChatRoute as Route } from "./chatDirectory.ts";
@@ -66,12 +77,7 @@ const projectImageExtension = /\.(?:png|jpe?g|webp|gif|bmp)$/i;
 
 function mobileCatalog(catalog: ComposerResourceList): ResourceCatalog {
   return {
-    references: (catalog.references ?? []).map(({ kind, name, handle, presentation }) => ({
-      kind,
-      name,
-      handle,
-      ...(presentation && { presentation }),
-    })),
+    references: (catalog.references ?? []).map(serializableResourceReference),
     inlineReferences: true,
     partial: catalog.partial,
   };
@@ -81,6 +87,7 @@ type Host = ApprovalHost &
   QuestionHost & {
     attachmentDirectory?: string;
     fullAccessAvailable?: () => boolean;
+    readLoadedExecution?: ReadLoadedExecution;
     interruptTurn?(target: InterruptTurn): Promise<unknown>;
     steerTurn?(target: SteerTurn, mobileControlId?: string): Promise<unknown>;
     getMobileThreads?(
@@ -232,6 +239,7 @@ export function chatBridge(
     transcript?: MobileTranscript;
     value: Progress;
     turn?: string;
+    executionTrace?: { traceKey: number; observe: ExecutionObserver };
     mode: NonNullable<ChatOptions["permissionMode"]>;
     controls?: Map<string, { signature: string; result: Promise<{ accepted: true }> }>;
   };
@@ -242,6 +250,7 @@ export function chatBridge(
     delete item.value.controlMode;
     delete item.controls;
     delete item.transcript;
+    if (!item.turn || item.value.status !== "unknown") delete item.executionTrace;
     operations.delete(requestId);
     if (owner.signal.aborted) return;
     terminal.set(requestId, item);
@@ -278,6 +287,7 @@ export function chatBridge(
   function recoverProgress(op: string, route: string, r: Route, turnId: string) {
     const pending = recovering.get(op);
     if (pending) return pending;
+    const originalTrace = terminal.get(op)?.executionTrace;
     const result = withRecoveryReader(r, async (): Promise<Progress> => {
       const cat = store.projectThreads(r.path);
       const parents = cat.threads.map((t) => t.id);
@@ -294,11 +304,36 @@ export function chatBridge(
       assertRoute(route, r);
       const cached = terminal.get(op);
       if (outcome === "completed" || outcome === "interrupted" || outcome === "failed") {
-        if (cached) cached.value.status = outcome;
+        // No correlation from a restored receipt or a replaced/evicted live operation.
+        const trace =
+          originalTrace &&
+          cached?.executionTrace === originalTrace &&
+          cached.value.status === "unknown" &&
+          cached.route === route &&
+          cached.path === r.path &&
+          cached.thread === r.id &&
+          cached.turn === turnId
+            ? originalTrace
+            : undefined;
+        if (cached) {
+          cached.value.status = outcome;
+          delete cached.executionTrace;
+        }
         try {
           receipts.recover(op, outcome);
         } catch {
           console.warn("Could not persist recovered mobile operation status.");
+        }
+        try {
+          // This observer belongs to the original consent generation, never to this poll.
+          trace?.observe({
+            kind: "reconciled",
+            origin: "mobile",
+            traceKey: trace.traceKey,
+            outcome,
+          });
+        } catch {
+          // Diagnostics must not change the recovered response.
         }
       }
       return outgoingProgress(
@@ -445,6 +480,7 @@ export function chatBridge(
     },
     commit?: () => Promise<void>,
     onReplay?: () => void,
+    diagnostics?: { observe: ExecutionObserver; onTrace: (traceKey: number) => void },
   ) {
     if (input.action === "createProject" || input.action === "createThread") {
       if (!creation || typeof input.text !== "string" || !isOp(input.op)) throw Error();
@@ -778,6 +814,7 @@ export function chatBridge(
             }
             return attachment;
           },
+          host.readLoadedExecution && loadedTimelineDuration(r.path, host.readLoadedExecution),
         );
         const before = page.before ? cursor?.before : own[0]?.historyBefore;
         let receipt: string | undefined;
@@ -935,31 +972,38 @@ export function chatBridge(
             throw new Error("移动设备授权已变化，消息未发送。");
           }
         });
-      host.submitMessage(
-        {
-          workspacePath: r.path,
-          expectedThreadId: r.id,
-          ...(editFrom && { editFrom }),
-          requestId: op,
-          text: input.text,
-          ...(options.computerUse && { computerUse: true as const }),
-          ...(images.length && { images }),
-          ...(files.length && { attachments: files }),
-          permissionMode: options.permissionMode ?? "read-only",
-          ...(options.resourceHandles?.length ? { resourceHandles: options.resourceHandles } : {}),
-          ...(options.resourceOffsets && { resourceOffsets: options.resourceOffsets }),
-          ...(options.model
-            ? {
-                options: {
-                  model: options.model,
-                  ...(options.effort ? { effort: options.effort } : {}),
-                },
-              }
-            : {}),
-        },
-        "mobile",
-        ...(commitSend ? ([commitSend] as const) : []),
-      );
+      const submission: SubmitMessage = {
+        workspacePath: r.path,
+        expectedThreadId: r.id,
+        ...(editFrom && { editFrom }),
+        requestId: op,
+        text: input.text,
+        ...(options.computerUse && { computerUse: true as const }),
+        ...(images.length && { images }),
+        ...(files.length && { attachments: files }),
+        permissionMode: options.permissionMode ?? "read-only",
+        ...(options.resourceHandles?.length ? { resourceHandles: options.resourceHandles } : {}),
+        ...(options.resourceOffsets && { resourceOffsets: options.resourceOffsets }),
+        ...(options.model
+          ? {
+              options: {
+                model: options.model,
+                ...(options.effort ? { effort: options.effort } : {}),
+              },
+            }
+          : {}),
+      };
+      if (diagnostics) {
+        try {
+          registerMobileExecutionTrace(submission, (traceKey) => {
+            entry.executionTrace = { traceKey, observe: diagnostics.observe };
+            diagnostics.onTrace(traceKey);
+          });
+        } catch {
+          // A missing diagnostic link must never reject the send.
+        }
+      }
+      host.submitMessage(submission, "mobile", ...(commitSend ? ([commitSend] as const) : []));
     } catch {
       entry.value.status = "failed";
       if (!entry.turn) entry.value.submissionRejected = true;
@@ -1044,6 +1088,7 @@ export function chatBridge(
         "stream",
         item.value.status === "pending",
         e.type === "completed" ? e.durationMs : undefined,
+        item.value.status === "interrupted",
       );
       if (lines.length) item.value.timeline = lines;
       else delete item.value.timeline;

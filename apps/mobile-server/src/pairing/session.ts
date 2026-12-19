@@ -113,6 +113,7 @@ export function pairing(host: string, origin: string | null, grants: Grants, now
       offer = claim = undefined;
     },
     revoke() {
+      revision++;
       offer = claim = undefined;
       grants.clear();
       for (const close of watchers) close();

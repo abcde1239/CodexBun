@@ -1,6 +1,7 @@
 import * as Store from "expo-secure-store";
 import { isOp } from "@codexbun/mobile-protocol/chats";
 import type { Binding } from "@codexbun/mobile-protocol/pairing";
+import { sameBinding } from "./relayBinding";
 
 let writing = Promise.resolve();
 function serial<T>(action: () => Promise<T>) {
@@ -12,20 +13,39 @@ function serial<T>(action: () => Promise<T>) {
   return next;
 }
 
-// Keep the legacy per-share slot. A delayed completion can only clear its own operation.
-export function messageReceipt(thread: string) {
-  const slot = "codexbun.op." + thread;
+function storageHash(signature: string) {
+  // SecureStore keys are restricted to ASCII. Validate the full identity inside storage.
+  let hash = 2166136261;
+  for (let i = 0; i < signature.length; i++)
+    hash = Math.imul(hash ^ signature.charCodeAt(i), 16777619);
+  return (hash >>> 0).toString(16);
+}
+
+// Keep the legacy slot for unpinned bindings. A LAN receipt belongs to the exact
+// binding, even when a new certificate uses the same address and thread share ID.
+export function messageReceipt(thread: string, binding?: Binding) {
+  const owner = binding?.lanPin !== undefined ? binding : undefined;
+  const slot = owner
+    ? `codexbun.op.lan.${thread}.${storageHash(JSON.stringify([owner.origin, owner.token, owner.lanPin]))}`
+    : "codexbun.op." + thread;
+  async function read() {
+    const raw = await Store.getItemAsync(slot);
+    if (!owner || !raw) return raw;
+    const value = JSON.parse(raw);
+    if (!sameBinding(value?.owner, owner) || !isOp(value?.op)) throw Error("Invalid send receipt");
+    return value.op as string;
+  }
   return {
-    read: () => serial(() => Store.getItemAsync(slot)),
+    read: () => serial(read),
     save: (op: string) =>
       serial(async () => {
-        const current = await Store.getItemAsync(slot);
+        const current = await read();
         if (current && current !== op) throw Error("A previous send is still pending");
-        await Store.setItemAsync(slot, op);
+        await Store.setItemAsync(slot, owner ? JSON.stringify({ owner, op }) : op);
       }),
     confirm: (op: string) =>
       serial(async () => {
-        const current = await Store.getItemAsync(slot);
+        const current = await read();
         if (current !== op) return current ?? "";
         await Store.deleteItemAsync(slot);
         return "";
@@ -40,17 +60,14 @@ export function creationIntent(
   firstMessage?: string,
 ) {
   const signature = JSON.stringify([
+    ...(binding.lanPin === undefined ? [] : ["lan", binding.lanPin]),
     binding.origin,
     binding.token,
     project,
     name,
     ...(firstMessage === undefined ? [] : [firstMessage]),
   ]);
-  // SecureStore keys are restricted to ASCII. Validate the full identity inside encrypted storage.
-  let hash = 2166136261;
-  for (let i = 0; i < signature.length; i++)
-    hash = Math.imul(hash ^ signature.charCodeAt(i), 16777619);
-  const slot = "codexbun.create.v1." + (hash >>> 0).toString(16);
+  const slot = "codexbun.create.v1." + storageHash(signature);
   async function read() {
     const raw = await Store.getItemAsync(slot);
     if (!raw) return;

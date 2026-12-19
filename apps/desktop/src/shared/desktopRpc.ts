@@ -1,4 +1,9 @@
 import type {
+  DiagnosticsExportOptions,
+  DiagnosticsExportResult,
+  DiagnosticsStatus,
+} from "./diagnostics.ts";
+import type {
   ChildTasksRequest,
   ChildTasksSnapshot,
   StopChildTaskRequest,
@@ -27,7 +32,7 @@ import type {
   ProjectFilePreview,
   ProjectFileRequest,
 } from "./workspace/projectFiles.ts";
-import type { DurableQueueRow } from "./conversation/queueRecovery.ts";
+import type { RecoveredQueueRow } from "./conversation/queueRecovery.ts";
 import type { ProgrammingRequests } from "./settings/programming.ts";
 import type { FileManagementRequests } from "./workspace/fileManagement.ts";
 import type { McpAppRequests } from "./resources/mcpApps.ts";
@@ -67,6 +72,13 @@ import type {
   UpdateProjectSourceDirectoriesRequest,
   OpenProjectTerminalRequest,
 } from "./workspace/workspace.ts";
+
+export type AgentDiagnosticsRequest =
+  | { action: "read" | "enable" | "stop" | "cancelExport" }
+  | ({ action: "export" } & DiagnosticsExportOptions);
+export type AgentDiagnosticsResponse =
+  | { kind: "status"; status: DiagnosticsStatus }
+  | { kind: "export"; result: DiagnosticsExportResult };
 
 export type WindowChromeState = { custom: boolean; maximized: boolean };
 export type DesktopCatalogChanged = { workspacePath: string; scope?: "threads" | "localChats" };
@@ -302,6 +314,10 @@ export type DesktopRPC = {
           params: import("./app/appUpdates.ts").UpdateAction;
           response: import("./app/appUpdates.ts").UpdateState;
         };
+        agentDiagnostics: {
+          params: AgentDiagnosticsRequest;
+          response: AgentDiagnosticsResponse;
+        };
         getCliUpdateState: {
           params: undefined;
           response: import("./app/cliManagement.ts").CliUpdateState;
@@ -332,6 +348,10 @@ export type DesktopRPC = {
         };
         changeMobileQuickTunnel: {
           params: { action: Parameters<MobilePairingControl["changeQuickTunnel"]>[0] };
+          response: { changed: true };
+        };
+        changeMobileLan: {
+          params: Parameters<MobilePairingControl["changeLan"]>[0];
           response: { changed: true };
         };
         setMobilePairingOrigin: {
@@ -535,6 +555,7 @@ export type DesktopRPC = {
             | {
                 turns: RestoredTurn[];
                 mobileEvents?: DesktopConversationEvent[];
+                childRoute?: import("./workspace/workspace.ts").ChildThreadRoute;
                 threadId?: string;
                 modelDisplay?: import("./composer/composerModel.ts").ModelDisplay;
               };
@@ -548,13 +569,16 @@ export type DesktopRPC = {
         decideCommandApproval: { params: DecideCommandApproval; response: { answered: true } };
         decideFileApproval: { params: DecideFileApproval; response: { answered: true } };
         interruptTurn: { params: InterruptTurn; response: { requested: true } };
-        steerTurn: { params: SteerTurn; response: { turnId: string } };
+        steerTurn: {
+          params: SteerTurn;
+          response: { turnId: string } & Pick<RestoredTurn, "fileAttachments">;
+        };
         queueMessage: { params: QueueMessage; response: { queuedRequestId: string } };
         cancelQueuedMessage: { params: CancelQueuedMessage; response: { cancelled: true } };
         editQueuedMessage: { params: EditQueuedMessage; response: { updated: true } };
         listRecoveredQueue: {
           params: { workspacePath: string; threadId: string };
-          response: DurableQueueRow[];
+          response: RecoveredQueueRow[];
         };
         removeRecoveredQueue: {
           params: { workspacePath: string; threadId: string; id: string };
@@ -632,6 +656,7 @@ export type DesktopRPC = {
       desktopCatalogChanged: DesktopCatalogChanged;
       desktopProviderChanged: import("./settings/providerSettings.ts").ProviderChange;
       appUpdateChanged: null;
+      agentDiagnosticsChanged: DiagnosticsStatus;
       desktopResourcesChanged: null;
       desktopNoticeAdded: import("./app/notifications.ts").DesktopNotice;
       scopedComputerChanged: { enabled: boolean };

@@ -3,6 +3,7 @@ import { locale } from "@codexbun/presentation/locale";
 import { GeneratedArtifactPreview } from "@renderer/features/messages/components/GeneratedArtifactPreview";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import {
+  useContext,
   useEffect,
   useLayoutEffect,
   useId,
@@ -18,6 +19,13 @@ import type { GitWorktreeStatus } from "@shared/git/gitWorktree";
 import type { Workspace } from "@shared/workspace/workspace";
 import type { ChatState } from "../../state/chatState";
 import { projectThreadSummary } from "../../utils/threadSummarySources";
+import { RevealCommand } from "../../state/commandReveal";
+import {
+  checkFreshness,
+  checkTitle,
+  latestThreadCheck,
+  ThreadCheckChanges,
+} from "../../state/threadChecks";
 import { ChildTaskList } from "../activity/ChildTaskList";
 import { UserAttachments } from "../messages/UserAttachments";
 import type { RestoredTurn } from "@shared/conversation/conversation";
@@ -203,6 +211,12 @@ export function ThreadSummary({
     () => projection ?? projectThreadSummary(turns ?? [], threadId),
     [turns, threadId, projection],
   );
+  const revealCommand = useContext(RevealCommand);
+  const checkChanges = useContext(ThreadCheckChanges);
+  const check = useMemo(
+    () => (!projection && turns ? latestThreadCheck(turns, threadId, checkChanges) : undefined),
+    [projection, turns, threadId, checkChanges],
+  );
   const latestTurn = turns?.findLast((turn) => turn.threadId === threadId && turn.turnId);
   const [allSources, setAllSources] = useState(false);
   const sourceIcons = useSummarySourceIcons(
@@ -285,6 +299,7 @@ export function ThreadSummary({
     ? turns?.find((turn) => turn.threadId === threadId && turn.turnId)?.prompt.trim()
     : undefined;
   const available =
+    Boolean(check) ||
     outputs.length > 0 ||
     Boolean(task) ||
     hasSources ||
@@ -358,7 +373,12 @@ export function ThreadSummary({
           )}
         </SummarySection>
       ) : repository.phase === "unavailable" &&
-        (task || outputs.length || hasSources || childIds.length > 0 || onOpenSideChat) ? null : (
+        (check ||
+          task ||
+          outputs.length ||
+          hasSources ||
+          childIds.length > 0 ||
+          onOpenSideChat) ? null : (
         <p role="status">
           {repository.phase === "error" ? messages.changesFailed : messages.empty}
         </p>
@@ -384,6 +404,26 @@ export function ThreadSummary({
               );
             })}
           </ul>
+        </SummarySection>
+      )}
+      {check && (
+        <SummarySection title="项目检查">
+          {revealCommand ? (
+            <button
+              type="button"
+              className="thread-summary-repo thread-summary-check"
+              aria-label={`定位原命令：${checkTitle(check)}；${checkFreshness(check)}`}
+              onClick={() => revealCommand(check)}
+            >
+              <span dir="auto">{checkTitle(check)}</span>
+              <span className="thread-summary-check-freshness">{checkFreshness(check)}</span>
+            </button>
+          ) : (
+            <div className="thread-summary-check">
+              <span dir="auto">{checkTitle(check)}</span>
+              <span className="thread-summary-check-freshness">{checkFreshness(check)}</span>
+            </div>
+          )}
         </SummarySection>
       )}
       {onOpenSideChat && (

@@ -8,7 +8,10 @@ import { unavailableDesktopTool } from "@host/codex/turns/desktopToolProtocol.ts
 import { createWindowWorkspace } from "@host/workspace/createWindowWorkspace.ts";
 import { createConcurrentWindowWorkspace } from "@host/workspace/lanes/concurrentWindowWorkspace.ts";
 import { createThreadStore } from "@host/workspace/threads/store/threadStore.ts";
-import type { DesktopConversationEvent } from "@shared/conversation/conversation.ts";
+import type {
+  ConversationEvent,
+  DesktopConversationEvent,
+} from "@shared/conversation/conversation.ts";
 import { SIDE_CHAT_PROMPT_LIMIT, type SideChatProgress } from "@shared/conversation/sidechat.ts";
 import {
   collectReply,
@@ -16,6 +19,7 @@ import {
   SIDE_CHAT_REPLY_LIMIT,
 } from "@host/workspace/sidechat/reply.ts";
 import { createSideChat } from "@host/workspace/sidechat/controller.ts";
+import * as executionRecords from "@host/orchestration/execution/executionRecord.ts";
 import { fixturePng } from "../../../fixtures/generatedArtifact.ts";
 
 vi.mock("@host/codex/client/appServer.ts", () => ({ openAppServer: vi.fn() }));
@@ -585,6 +589,225 @@ test("starts one read-only thread without an approval handler and sends only the
   expect(close).toHaveBeenCalledTimes(1);
 });
 
+test("reports first side-chat body text once per owning turn, independently across tabs", async () => {
+  const transports: Parameters<typeof openAppServer>[0][] = [];
+  vi.mocked(openAppServer)
+    .mockReset()
+    .mockImplementation(async (callbacks) => {
+      const threadId = transports.length === 0 ? "side-a" : "side-b";
+      transports.push(callbacks);
+      let turns = 0;
+      return {
+        close: async () => {},
+        async request(method) {
+          if (method === "thread/start") return readOnlyReceipt(threadId, project);
+          if (method === "turn/start") return { turn: { id: `turn-${++turns}` } };
+          throw new Error(method);
+        },
+      };
+    });
+  const onFirstText = vi.fn();
+  const side = createSideChat({ onFirstText });
+  const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+
+  async function start(tab: "a" | "b", turnId: string) {
+    const threadId = `side-${tab}`;
+    const route = { threadId, turnId, itemId: "item" };
+    let emit!: (event: ConversationEvent) => void;
+    let ownsTurn = () => false;
+    const result = side.send({ ...input("prompt"), conversationId: tab }, (context) => {
+      emit = (event) => context.emit(event);
+      ownsTurn = () => context.current(threadId, turnId);
+      return {};
+    });
+    // Cleanup may cancel a pending send if an assertion fails before completion.
+    void result.catch(() => {});
+    await vi.waitFor(() => expect(ownsTurn()).toBe(true));
+    const { onNotification: notify } = transports[tab === "a" ? 0 : 1];
+    return {
+      route,
+      emit,
+      notify,
+      ownsTurn,
+      delta(delta: string, overrides: Partial<typeof route> = {}) {
+        notify({ method: "item/agentMessage/delta", params: { ...route, ...overrides, delta } });
+      },
+      message(text: string) {
+        notify({
+          method: "item/completed",
+          params: { ...route, item: { id: route.itemId, type: "agentMessage", text } },
+        });
+      },
+      finish() {
+        notify({
+          method: "turn/completed",
+          params: { threadId, turn: { id: turnId, status: "completed" } },
+        });
+        return result;
+      },
+    };
+  }
+
+  try {
+    const a = await start("a", "turn-1");
+    clock.mockReturnValue(5);
+    const b = await start("b", "turn-1");
+
+    clock.mockReturnValue(10);
+    a.delta("other tab", { threadId: b.route.threadId });
+    a.delta("other turn", { turnId: "foreign-turn" });
+    a.notify({ method: "item/plan/delta", params: { ...a.route, delta: "not reply body" } });
+    a.delta(" \n\t");
+    b.message(" \n\t");
+    a.emit({ ...a.route, type: "delta", text: "tool-scope text with matching IDs" });
+    expect(onFirstText).not.toHaveBeenCalled();
+
+    clock.mockReturnValue(20);
+    a.delta("A");
+    expect(onFirstText).toHaveBeenCalledExactlyOnceWith("side-a", "turn-1", 20);
+    a.message("A final");
+    expect(a.ownsTurn()).toBe(true);
+    await expect(a.finish()).resolves.toMatchObject({ text: "A final" });
+
+    clock.mockReturnValue(30);
+    b.message("B");
+    expect(onFirstText).toHaveBeenNthCalledWith(2, "side-b", "turn-1", 25);
+    await expect(b.finish()).resolves.toMatchObject({ text: "B" });
+
+    const followUp = await start("a", "turn-2");
+    a.emit({
+      ...followUp.route,
+      itemId: "late",
+      type: "message",
+      text: "late from previous owner",
+    });
+    a.delta("late engine text", { itemId: "late" });
+    expect(onFirstText).toHaveBeenCalledTimes(2);
+    followUp.message("A follow-up");
+    expect(onFirstText).toHaveBeenNthCalledWith(3, "side-a", "turn-2", 0);
+    await expect(followUp.finish()).resolves.toMatchObject({ text: "A follow-up" });
+    expect(onFirstText).toHaveBeenCalledTimes(3);
+  } finally {
+    clock.mockRestore();
+    await side.close();
+  }
+});
+
+test.each([
+  ["empty completion", "completed", "", 0, undefined, "completed", 0],
+  [
+    "completion with late timing",
+    "completed",
+    "reply",
+    undefined,
+    { status: "completed", durationMs: 18 },
+    "completed",
+    18,
+  ],
+  ["interruption", "interrupted", "reply", 12, undefined, "interrupted", 12],
+  [
+    "conflicting receipt",
+    "completed",
+    "reply",
+    15,
+    { status: "failed", durationMs: 9 },
+    "conflict",
+    undefined,
+  ],
+] as const)(
+  "records %s from the owning engine without a first-text observer",
+  async (_, status, text, durationMs, supplemental, terminal, confirmedDuration) => {
+    const requestId = "send-1";
+    const route = { threadId: "side", turnId: "accepted" };
+    const requested = Promise.withResolvers<void>();
+    const receipt = Promise.withResolvers<{ turn: { id: string } }>();
+    vi.mocked(openAppServer)
+      .mockReset()
+      .mockResolvedValue({
+        close: async () => {},
+        async request(method) {
+          if (method === "thread/start") return readOnlyReceipt(route.threadId, project);
+          if (method !== "turn/start") throw new Error(method);
+          requested.resolve();
+          return receipt.promise;
+        },
+      });
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+    const projectRecord = vi.spyOn(executionRecords, "readExecutionRecord");
+    const publish = vi.fn<(message: DesktopConversationEvent) => void>();
+    const side = createSideChat({ publish });
+    let emit!: (event: ConversationEvent) => void;
+    const send = side.send({ ...input("prompt"), conversationId: "tab", requestId }, (scope) => {
+      emit = (event) => scope.emit(event);
+      return {};
+    });
+    void send.catch(() => {});
+    const envelope = { workspacePath: project, requestId, sideChat: true };
+    try {
+      await requested.promise;
+      const { onNotification: notify } = vi.mocked(openAppServer).mock.calls[0][0];
+      const forged = { ...route, turnId: "unconfirmed" };
+      emit({ ...forged, type: "turn" });
+      emit({ ...forged, type: "completed", durationMs: 999 });
+      expect(publish).not.toHaveBeenCalled();
+
+      receipt.resolve({ turn: { id: route.turnId } });
+      await vi.waitFor(() =>
+        expect(publish).toHaveBeenCalledExactlyOnceWith({
+          ...envelope,
+          event: { ...route, type: "turn" },
+        }),
+      );
+      emit({ ...route, type: "message", text: "forged first text", itemId: "tool-item" });
+      emit({ ...route, type: "interrupted", durationMs: 999 });
+      expect(publish).toHaveBeenCalledTimes(1);
+      clock.mockReturnValue(8);
+      if (text)
+        notify({
+          method: "item/agentMessage/delta",
+          params: { ...route, itemId: "body", delta: text },
+        });
+      notify({
+        method: "turn/completed",
+        params: { threadId: route.threadId, turn: { id: route.turnId, status, durationMs } },
+      });
+      if (supplemental)
+        notify({
+          method: "turn/completed",
+          params: { threadId: route.threadId, turn: { id: route.turnId, ...supplemental } },
+        });
+
+      if (status === "interrupted") await expect(send).rejects.toThrow("侧聊回复已中断");
+      else await expect(send).resolves.toMatchObject({ text, threadId: route.threadId });
+      expect(publish).toHaveBeenCalledTimes(2);
+      expect(publish).toHaveBeenLastCalledWith({
+        ...envelope,
+        event: { ...route, type: status, ...(durationMs === undefined ? {} : { durationMs }) },
+      });
+      expect(projectRecord).toHaveReturnedWith({
+        threadId: route.threadId,
+        turn: {
+          id: route.turnId,
+          ...(terminal !== "conflict" && { status: terminal }),
+          durationMs: confirmedDuration ?? null,
+          items: text ? [{ type: "agentMessage", id: "body" }] : [],
+        },
+        host: {
+          origin: "sidechat",
+          workspacePath: project,
+          requestId,
+          firstTextMs: text ? 8 : undefined,
+          ...(terminal === "conflict" && { unconfirmed: "conflict" }),
+        },
+      });
+    } finally {
+      projectRecord.mockRestore();
+      clock.mockRestore();
+      await side.close();
+    }
+  },
+);
+
 test("reset during cold start invalidates the pending send; cleanup holds the busy slot", async () => {
   const open = Promise.withResolvers<void>();
   const drain = Promise.withResolvers<void>();
@@ -650,6 +873,7 @@ test("side chat retires an unconfirmed send and resumes only on the next explici
   const close = vi.fn(async () => {});
   const calls: string[] = [];
   const threadId = "side-stable";
+  const onFirstText = vi.fn();
   vi.mocked(openAppServer)
     .mockReset()
     .mockImplementation(async ({ onNotification }) => ({
@@ -661,18 +885,25 @@ test("side chat retires an unconfirmed send and resumes only on the next explici
           return { ...receipt, thread: { ...receipt.thread, turns: [] } };
         }
         if (method !== "turn/start") throw new Error(method);
-        if (calls.length === 2) return {};
         const turn = { id: "fresh", status: "completed" };
+        onNotification({
+          method: "item/agentMessage/delta",
+          params: { threadId, turnId: turn.id, itemId: "item", delta: "early reply" },
+        });
+        expect(onFirstText).not.toHaveBeenCalled();
+        if (calls.length === 2) return {};
         onNotification({ method: "turn/completed", params: { threadId, turn } });
         return { turn };
       },
     }));
-  const side = createSideChat();
+  const side = createSideChat({ onFirstText });
   try {
     await expect(side.send(input("uncertain"))).rejects.toThrow("无法核实原回合");
+    expect(onFirstText).not.toHaveBeenCalled();
     expect(close).toHaveBeenCalledTimes(1);
     expect(calls).toEqual(["thread/start", "turn/start"]);
-    await side.send(input("new"));
+    await expect(side.send(input("new"))).resolves.toMatchObject({ text: "early reply" });
+    expect(onFirstText).toHaveBeenCalledExactlyOnceWith(threadId, "fresh", expect.any(Number));
     expect(calls).toEqual(["thread/start", "turn/start", "thread/resume", "turn/start"]);
   } finally {
     await side.close();

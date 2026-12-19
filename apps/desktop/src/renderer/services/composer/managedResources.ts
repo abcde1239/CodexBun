@@ -18,6 +18,20 @@ observeResourceChanges(() => {
   details.clear();
 });
 
+const location =
+  /[\\/@]|\b\d{1,3}(?:\.\d{1,3}){3}\b|\[[\da-f:]+\]|\b[\w.-]+:\d+\b|\blocalhost\b|(?:^|\s)(?:[\da-f]{0,4}:){2,}[\da-f:]+/i;
+const dottedName = /\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/gi;
+const commonDottedNames = /^(?:node|next|react|vue|nuxt|express|angular|d3)\.js$/i;
+
+// Locations are data, not display names: even the first character can be significant.
+export function isResourceLocation(value: string) {
+  if (location.test(value)) return true;
+  for (const [part] of value.matchAll(dottedName)) {
+    if (!commonDottedNames.test(part)) return true;
+  }
+  return false;
+}
+
 export function managedCatalogKey(group: ResourceGroup, workspacePath?: string) {
   return group === "skills" ? JSON.stringify([group, workspacePath]) : group;
 }
@@ -89,7 +103,9 @@ export function listManagedResources(
                 unsupportedGuiResource(row.source)
               ),
           )
-          .map((row) => ({ ...row, title: resourceDisplayName(row.title) })),
+          .map((row) =>
+            isResourceLocation(row.title) ? row : { ...row, title: resourceDisplayName(row.title) },
+          ),
       };
     },
     refresh,

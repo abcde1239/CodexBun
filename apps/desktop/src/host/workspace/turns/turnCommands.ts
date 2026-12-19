@@ -1,3 +1,7 @@
+import {
+  beginApprovalChoice,
+  takeMobileExecutionTrace,
+} from "../../orchestration/execution/observation.ts";
 import type { WorkspaceRuntime } from "../lanes/runtime.ts";
 import type { createMainChatExecution } from "./mainChatExecution.ts";
 import { computerInstruction } from "../../tools/computer/windowRequest.ts";
@@ -28,11 +32,13 @@ import { rejectArchivedRoute } from "../threads/threadCatalog.ts";
 export function createTurnCommands(
   {
     state,
+    options: runtimeOptions,
     computerTasks,
     activeSession,
     publish,
     ownedThreadId,
     boundTurn,
+    boundInputTurn,
     verifySendScope,
     requestIds,
     queue,
@@ -65,10 +71,22 @@ export function createTurnCommands(
       throw new Error(
         kind === "command" ? "这项命令审批已失效。" : "This file approval is no longer active",
       );
-    if (kind === "command") owner.decideCommandApproval(answer);
-    else if (answer.decision === "accept" || answer.decision === "decline")
-      owner.decideFileApproval({ ...answer, decision: answer.decision });
-    else throw new Error("文件审批仅允许单次授权。");
+    const finish = beginApprovalChoice(
+      runtimeOptions.readExecutionObserver,
+      submission,
+      answer,
+      kind,
+    );
+    let answered = false;
+    try {
+      if (kind === "command") owner.decideCommandApproval(answer);
+      else if (answer.decision === "accept" || answer.decision === "decline")
+        owner.decideFileApproval({ ...answer, decision: answer.decision });
+      else throw new Error("文件审批仅允许单次授权。");
+      answered = true;
+    } finally {
+      finish?.(answered);
+    }
     return { answered: true } as const;
   }
   return {
@@ -91,7 +109,7 @@ export function createTurnCommands(
 
     async steerTurn(this: void, target: SteerTurn, mobileControlId?: string) {
       rejectComposerResourceHandles(target);
-      const { owner } = boundTurn(target);
+      const { owner } = boundInputTurn(target);
       const attachments = validateFileAttachments(target.attachments);
       const images = target.images === undefined ? undefined : validateImageInputs(target.images);
       const result = await owner.steerTurn({
@@ -112,6 +130,7 @@ export function createTurnCommands(
             id: mobileControlId,
             text: target.text,
             ...submissionAttachmentDisplay(images ?? [], attachments),
+            ...(result.fileAttachments && { fileAttachments: result.fileAttachments }),
           },
         });
       return result;
@@ -119,13 +138,16 @@ export function createTurnCommands(
 
     queueMessage(this: void, input: QueueMessage) {
       rejectComposerResourceHandles(input);
-      const { submission } = boundTurn(input);
+      const { submission } = boundInputTurn(input);
       if (input.options?.collaborationMode !== undefined)
         throw new Error("排队消息不能选择计划模式。");
       const { queuedRequestId: id, requestId } = input;
       if (!publish || !validQueueId(id) || id === requestId) throw new Error("排队消息标识无效。");
       const permissionMode = resolveSendPolicy(input.permissionMode);
-      verifySendScope(submission.workspace, permissionMode, input.threadId);
+      // boundInputTurn just checked ownership. Keep a separate guard when a
+      // non-read-only policy must perform additional permission or root checks.
+      if (permissionMode !== "read-only")
+        verifySendScope(submission.workspace, permissionMode, input.threadId);
       if (input.computerUse !== undefined) {
         if (input.computerUse !== true || !store || submission.origin || !computerWindowAvailable())
           throw new Error("当前不能排队发送电脑任务。");
@@ -177,7 +199,11 @@ export function createTurnCommands(
 
     submitMessage(
       this: void,
-      {
+      input: SubmitMessage,
+      origin?: "mobile",
+      commit?: () => Promise<void>,
+    ) {
+      const {
         requestId,
         workspacePath,
         text,
@@ -193,10 +219,8 @@ export function createTurnCommands(
         resourceOffsets,
         editFrom,
         computerUse,
-      }: SubmitMessage,
-      origin?: "mobile",
-      commit?: () => Promise<void>,
-    ) {
+      } = input;
+      const onExecutionTrace = origin === "mobile" ? takeMobileExecutionTrace(input) : undefined;
       if (typeof requestId !== "string" || !requestId.trim()) throw new Error("Missing request ID");
       const owner = selectedTarget(workspacePath);
       const attachments = validateFileAttachments(untrustedAttachments);
@@ -331,6 +355,7 @@ export function createTurnCommands(
             attachments,
             options,
             mode: policy,
+            submittedScope: { expectedThreadId, permissionMode },
             continueFromTurnId,
             recoveredQueueId,
             agentsConcurrencyLimit,
@@ -340,6 +365,7 @@ export function createTurnCommands(
             commit,
             resourceOffsets: resourceOffsets?.slice(),
             selectedComputerInstruction,
+            onExecutionTrace,
           }),
         continueFromTurnId !== undefined ? "继续请求需要新的请求标识。" : undefined,
       );

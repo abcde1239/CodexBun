@@ -24,6 +24,7 @@ import "../activity/turn-activity.css";
 import { formatTurnDuration } from "../../utils/formatTurnDuration";
 import { isTurnActivityBlocked } from "../../utils/turnStatus";
 import { isEditablePrompt, type ChatState } from "../../state/chatState";
+import { readTurnCheck } from "../../state/threadChecks";
 import type { MessageLinkActions } from "@renderer/features/messages/components/MessageMarkdown";
 
 type ActivityRow = ReturnType<typeof turnActivityRows>[number]["item"];
@@ -36,6 +37,8 @@ function rowKey(item: ActivityRow, index: number) {
 
 export const TurnMessages = memo(function TurnMessages({
   turn,
+  checkChanges,
+  revealCommandId,
   workspacePath,
   onOpenProjectFile,
   onConfirmWebLink,
@@ -45,6 +48,8 @@ export const TurnMessages = memo(function TurnMessages({
   onImplementPlan,
 }: {
   turn: ChatState["turns"][number];
+  checkChanges?: ReadonlySet<string>;
+  revealCommandId?: string;
   editMessage?: (
     turnId: string,
     text: string,
@@ -97,10 +102,21 @@ export const TurnMessages = memo(function TurnMessages({
   const focusNeedsReveal = rows.some(
     ({ item, fold, index }) => fold && rowKey(item, index) === focusedRow,
   );
-  const revealed = !!expanded || focusNeedsReveal;
+  const commandNeedsReveal =
+    revealCommandId !== undefined &&
+    rows.some(
+      ({ item, fold }) =>
+        fold &&
+        item.kind === "commandGroup" &&
+        item.items.some(
+          (command) => command.kind === "command" && command.itemId === revealCommandId,
+        ),
+    );
+  const keepRevealed = focusNeedsReveal || commandNeedsReveal;
+  const revealed = !!expanded || keepRevealed;
   useLayoutEffect(() => {
-    if (focusNeedsReveal) setExpanded(true);
-  }, [focusNeedsReveal]);
+    if (keepRevealed) setExpanded(true);
+  }, [keepRevealed]);
   const disclosureId = useId();
   const firstFold = rows.findIndex(({ fold }) => fold);
   const duration = turnDuration(turn);
@@ -199,6 +215,7 @@ export const TurnMessages = memo(function TurnMessages({
                   items={item.items}
                   turnPending={turn.status === "pending"}
                   motionBlocked={motionBlocked}
+                  readCheck={(command) => readTurnCheck(turn, command, checkChanges)}
                 />
               )
             ) : (
