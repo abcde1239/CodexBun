@@ -28,33 +28,36 @@ const child = Bun.spawn([process.execPath, "--no-env-file", entry, "--desktop-ma
     MOBILE_PAIR_ADMIN_PORT: adminPort,
   },
 });
+function request(url: string, init?: RequestInit) {
+  return fetch(url, { ...init, signal: AbortSignal.timeout(300) });
+}
 try {
   const url = adminOrigin + "/v1/admin/state";
   const deadline = performance.now() + 4000;
   let state: MobilePairingState | undefined;
   while (!state) {
-    assert(performance.now() < deadline && child.exitCode === null, "source admin did not start");
-    const response = await fetch(url, {
+    assert.equal(child.exitCode, null, "pairing process exited before admin was ready");
+    assert(performance.now() < deadline, "source admin did not respond within 4 seconds of spawn");
+    const response = await request(url, {
       headers: { authorization: `Bearer ${key}` },
-      signal: AbortSignal.timeout(300),
     }).catch(() => undefined);
     if (response?.ok) state = (await response.json()) as MobilePairingState;
     else await Bun.sleep(30);
   }
   assert.match(state.localOrigin ?? "", /^http:\/\/127\.0\.0\.1:[1-9]\d*$/);
   assert.notEqual(state.localOrigin, adminOrigin);
-  const health = await fetch(state.localOrigin + "/v1/health", { method: "HEAD" });
+  const health = await request(state.localOrigin + "/v1/health", { method: "HEAD" });
   assert.equal(health.status, 204);
   assert.equal(health.headers.get("x-codexbun-instance"), state.instanceId);
   assert.equal(
     (
-      await fetch(state.localOrigin + "/v1/admin/state", {
+      await request(state.localOrigin + "/v1/admin/state", {
         headers: { authorization: `Bearer ${key}` },
       })
     ).status,
     404,
   );
-  const unauthorized = await fetch(url);
+  const unauthorized = await request(url);
   assert.equal(unauthorized.status, 403);
   assert.deepEqual(await unauthorized.json(), {});
 } finally {

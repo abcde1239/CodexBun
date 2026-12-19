@@ -62,8 +62,9 @@ describe("Android invitation", () => {
         fileURLToPath(new URL("../support/localPairingOrigin.ts", import.meta.url)),
       ],
       {
-        timeout: 6500,
+        // Includes two Bun process launches on Windows, before the fixture's readiness budget.
+        timeout: 15_000,
       },
     );
-  }, 8000);
+  }, 17_000);
 });
