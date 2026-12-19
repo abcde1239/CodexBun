@@ -13,10 +13,12 @@
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/Codex-18181B?style=flat" alt="Codex" />
   <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/React-61DAFB?style=flat&logo=react&logoColor=black" alt="React" />
+  <img src="https://img.shields.io/badge/React%20Native-61DAFB?style=flat&logo=react&logoColor=black" alt="React Native" />
   <img src="https://img.shields.io/badge/Bun-18181B?style=flat&logo=bun&logoColor=white" alt="Bun" />
   <img src="https://img.shields.io/badge/Electrobun-5145A5?style=flat" alt="Electrobun" />
-  <img src="https://img.shields.io/badge/Expo-000020?style=flat&logo=expo&logoColor=white" alt="Expo" />
 </p>
 
 <table align="center">
@@ -39,6 +41,7 @@
   <a href="#getting-started">快速开始</a> ·
   <a href="#codex-integration">Codex/ChatGPT 兼容</a> ·
   <a href="#mobile">跨端会话</a> ·
+  <a href="#tech-stack">技术栈</a> ·
   <a href="#roadmap">后续计划</a>
 </p>
 
@@ -233,7 +236,7 @@ location / {
 <details>
 <summary>交给 Agent 协助配置</summary>
 
-复制以下内容，替换方括号中的信息。登录、令牌输入。
+复制以下内容，替换方括号中的信息。请自行完成登录、令牌输入和配对。
 
 ```text
 请按 CodexBun README 的跨端会话说明配置 [Tailscale Serve / Cloudflare Tunnel / VPS + Nginx，选一项]。
@@ -244,6 +247,17 @@ location / {
 ```
 
 </details>
+
+<a id="tech-stack"></a>
+
+## Tech Stack · 技术栈
+
+| 模块       | 技术                               | 用途                                                                                                  |
+| ---------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| 智能体引擎 | Codex App Server                   | 管理会话、调用模型并执行任务。                                                                        |
+| 桌面端     | TypeScript、React、Bun、Electrobun | React 渲染界面，Bun 运行主进程，Electrobun 提供桌面窗口。                                             |
+| 移动端     | TypeScript、React Native、Expo     | React Native 渲染界面。Expo 提供相机、通知等原生能力，并生成 Android 工程。Expo Go 用于真机开发预览。 |
+| 跨端服务   | TypeScript、Bun                    | 负责设备配对，并通过 HTTP 和 WebSocket 同步会话。                                                     |
 
 <a id="roadmap"></a>
 
