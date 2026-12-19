@@ -10,6 +10,8 @@ import {
 } from "@host/codex/threads/childThreadStatus.ts";
 import { createThreadStore } from "@host/workspace/threads/store/threadStore.ts";
 import { createWindowWorkspace } from "@host/workspace/createWindowWorkspace.ts";
+import { createWorkspaceRuntime } from "@host/workspace/lanes/runtime.ts";
+import { createResourceCommands } from "@host/workspace/resources/resourceCommands.ts";
 
 vi.mock("@host/codex/client/appServer.ts", () => ({ openAppServer: vi.fn() }));
 afterEach(() => vi.resetAllMocks());
@@ -283,6 +285,109 @@ test("workspace gateway asserts current project and current parent before any Ap
   }
 });
 
+test.each(["saved gains live", "live retires"] as const)(
+  "rejects a late child snapshot on the same parent when %s",
+  async (transition) => {
+    const tmp = mkdtempSync(join(tmpdir(), "codexbun-child-lease-"));
+    const index = createThreadStore(join(tmp, "store"));
+    index.select(workspace);
+    index.bind(workspace, parentThreadId);
+    const runtime = createWorkspaceRuntime(async () => [], { onEvent() {} }, undefined, index);
+    const resources = createResourceCommands(runtime);
+    const server = probe({
+      childRead: {
+        ...child,
+        status: { type: "active", activeFlags: [] },
+        turns: [{ id: "child-turn", status: "inProgress" }],
+      },
+    });
+    const started = Promise.withResolvers<void>();
+    const receipt = Promise.withResolvers<Packet["result"]>();
+    server.request.mockImplementationOnce(() => {
+      started.resolve();
+      return receipt.promise;
+    });
+    const live = {
+      threadId: parentThreadId,
+      isDisconnected: () => false,
+      inspectChildTasks: (ids: string[], signal: AbortSignal) =>
+        inspectChildTasks(server.request, workspace, parentThreadId, ids, signal, true),
+    } as NonNullable<typeof runtime.state.session>;
+    const request = { workspacePath: workspace, parentThreadId, childIds: [childThreadId] };
+    try {
+      if (transition === "saved gains live") vi.mocked(openAppServer).mockResolvedValueOnce(server);
+      else runtime.state.session = live;
+      const reading = resources.getChildTasks(request);
+      await started.promise;
+      if (transition === "saved gains live") runtime.state.session = live;
+      else runtime.retired.add(live);
+      receipt.resolve({ thread: parent });
+      await expect(reading).rejects.toThrow(/会话连接已切换/u);
+      expect(methods(server)).toEqual(["thread/read", "thread/list", "thread/read"]);
+    } finally {
+      await runtime.close();
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  },
+);
+
+test("snapshot generations span review, ordinary and archived-only batches without crossing leases", async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "codexbun-child-generation-"));
+  const index = createThreadStore(join(tmp, "store"));
+  index.select(workspace);
+  index.bind(workspace, parentThreadId);
+  index.archiveThreads(workspace, [{ id: stranger, title: "Archived child" }]);
+  const runtime = createWorkspaceRuntime(async () => [], { onEvent() {} }, undefined, index);
+  const resources = createResourceCommands(runtime);
+  const request = { workspacePath: workspace, parentThreadId, childIds: [childThreadId] };
+  const archived = { ...request, childIds: [stranger] };
+  const review = { id: "012345ab-1111-4111-8111-112222222225", count: 2 };
+  type Session = NonNullable<typeof runtime.state.session>;
+  const inspect = vi.fn<NonNullable<Session["inspectChildTasks"]>>(async () => []);
+  const live = {
+    threadId: parentThreadId,
+    inspectChildTasks: (ids: string[], signal: AbortSignal) => inspect(ids, signal),
+  } as Session;
+  try {
+    vi.mocked(openAppServer).mockResolvedValueOnce(probe());
+    const saved = await resources.getChildTasks(request);
+    expect(saved).toMatchObject({ generation: expect.any(String), live: false });
+    await expect(resources.getChildTasks(archived)).resolves.toMatchObject({
+      generation: saved.generation,
+      tasks: [],
+    });
+    runtime.state.session = live;
+    const first = await resources.getChildTasks({ ...request, review: { ...review, index: 0 } });
+    expect(first).toMatchObject({ generation: expect.any(String), live: true });
+    expect(first.generation).not.toBe(saved.generation);
+    await expect(
+      resources.getChildTasks({ ...archived, review: { ...review, index: 1 } }),
+    ).resolves.toMatchObject({ generation: first.generation, overlaps: [], tasks: [] });
+    await expect(resources.getChildTasks(request)).resolves.toMatchObject({
+      generation: first.generation,
+    });
+    expect(inspect).toHaveBeenCalledTimes(2);
+    expect(openAppServer).toHaveBeenCalledOnce();
+
+    const replacement = { ...live };
+    runtime.state.session = replacement;
+    const replaced = await resources.getChildTasks(archived);
+    runtime.retired.add(replacement);
+    const retired = await resources.getChildTasks(archived);
+    runtime.state.current = { ...runtime.selectedProject(workspace) };
+    const newOwner = await resources.getChildTasks(archived);
+    const generations = [saved, first, replaced, retired, newOwner].map(
+      ({ generation }) => generation,
+    );
+    for (const generation of generations) expect(generation).toEqual(expect.any(String));
+    expect(new Set(generations).size).toBe(generations.length);
+    expect(openAppServer).toHaveBeenCalledOnce();
+  } finally {
+    await runtime.close();
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 const v2Spawn = {
   type: "subAgentActivity",
   id: "v2-spawn",
@@ -459,12 +564,36 @@ test("projects a verified spawn task and interrupts only its still-current child
   expect(selected).toHaveBeenCalledOnce();
 });
 
+test.each(["read", "list"] as const)(
+  "a V1 child explicitly attached only in the %s receipt can be displayed but not interrupted",
+  async (receipt) => {
+    const attachment = { attachedToThreadId: parentThreadId };
+    const server = probe({
+      rows: [receipt === "list" ? { ...child, ...attachment } : child],
+      childRead: {
+        ...child,
+        ...(receipt === "read" && attachment),
+        status: { type: "active", activeFlags: [] },
+        turns: [{ id: "child-turn", status: "inProgress" }],
+      },
+    });
+    const tasks = await liveTasks(server);
+    expect(tasks).toMatchObject([{ id: childThreadId, state: "running" }]);
+    await expect(
+      interruptChildTask(server.request, pair, "child-turn", activeSignal(), vi.fn()),
+    ).resolves.toBe(false);
+    expect(methods(server)).not.toContain("turn/interrupt");
+    expect(tasks[0].activeTurnId).toBeUndefined();
+  },
+);
+
 test("getChildTasks reports results and same-path writes across separate verified batches", async () => {
   const tmp = mkdtempSync(join(tmpdir(), "codexbun-child-review-"));
   const index = createThreadStore(join(tmp, "store"));
   index.select(workspace);
   index.bind(workspace, parentThreadId);
-  const window = createWindowWorkspace(async () => [], { onEvent() {} }, undefined, index);
+  const runtime = createWorkspaceRuntime(async () => [], { onEvent() {} }, undefined, index);
+  const window = createResourceCommands(runtime);
   const first = v2Child;
   const second = { ...v2Child, id: stranger };
   const write = (id: string, path: string, move_path: string | null = null) => ({
@@ -593,14 +722,6 @@ test("getChildTasks reports results and same-path writes across separate verifie
       "thread/read",
     ]);
 
-    vi.mocked(openAppServer).mockResolvedValueOnce(secondServer);
-    const stale = await window.getChildTasks({
-      ...request,
-      childIds: [second.id],
-      review: { ...review, index: 1 },
-    });
-    expect(stale.overlaps).toBeUndefined();
-
     vi.mocked(openAppServer).mockResolvedValueOnce(firstServer);
     const single = await window.getChildTasks({ ...request, childIds: [first.id] });
     expect(single.overlaps).toEqual([{ childId: first.id, paths: 1 }]);
@@ -631,8 +752,41 @@ test("getChildTasks reports results and same-path writes across separate verifie
     });
     expect(merged.tasks[0].effects).toEqual({ coverage: "complete", files: 0, tools: 0 });
     expect(merged.overlaps).toEqual([{ childId: first.id, paths: 2 }]);
+
+    // Replay immediately, on the same lease, so generation mismatch cannot
+    // hide a review that was not consumed by its successful final batch.
+    vi.mocked(openAppServer).mockResolvedValueOnce(secondServer);
+    await expect(
+      window.getChildTasks({
+        ...request,
+        childIds: [second.id],
+        review: { ...mergedReview, index: 1 },
+      }),
+    ).rejects.toThrow(/子会话查阅已失效/u);
+
+    // A connection change *between* batches must also invalidate the refresh:
+    // the renderer holds the first snapshot until the final request succeeds.
+    vi.mocked(openAppServer).mockResolvedValueOnce(firstServer);
+    const mixedReview = { ...review, id: "012345ab-1111-4111-8111-112222222224" };
+    await window.getChildTasks({
+      ...request,
+      childIds: [first.id],
+      review: { ...mixedReview, index: 0 },
+    });
+    runtime.state.session = {
+      threadId: parentThreadId,
+      inspectChildTasks: (ids: string[], signal: AbortSignal) =>
+        inspectChildTasks(secondServer.request, workspace, parentThreadId, ids, signal, true),
+    } as NonNullable<typeof runtime.state.session>;
+    await expect(
+      window.getChildTasks({
+        ...request,
+        childIds: [second.id],
+        review: { ...mixedReview, index: 1 },
+      }),
+    ).rejects.toThrow(/子会话查阅已失效/u);
   } finally {
-    await window.close();
+    await runtime.close();
     rmSync(tmp, { recursive: true, force: true });
   }
 });

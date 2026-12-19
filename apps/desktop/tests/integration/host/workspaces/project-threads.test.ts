@@ -333,7 +333,10 @@ test("validates a spawned child before activating it through the window route", 
     senderThreadId: parentId,
     receiverThreadIds: [childId],
   };
-  let childRow: Omit<typeof child, "parentThreadId"> & { parentThreadId: string | null } = child;
+  let childRow: Omit<typeof child, "parentThreadId"> & {
+    parentThreadId: string | null;
+    attachedToThreadId?: string;
+  } = child;
   let childRead: typeof child & { attachedToThreadId?: string | null } = child;
   let resumeReceipt: object = child;
   let directRow: typeof childRead | undefined;
@@ -571,6 +574,35 @@ test("validates a spawned child before activating it through the window route", 
         ),
       );
     };
+    // Only list reports attachment; the history and potential resume receipts omit it.
+    await select(parentId);
+    childRow = { ...child, attachedToThreadId: parentId };
+    await select(childId);
+    const attachedHistory = await window.getStagedRouteSnapshot(workspacePath);
+    const directAuthorization = verifySpawnedProjectThread(
+      workspacePath,
+      undefined,
+      new AbortController().signal,
+      childId,
+      [parentId],
+    );
+    await expect(directAuthorization).rejects.toThrow("Unavailable saved child thread");
+    send(childId, "attached-v1-child");
+    await expectError("attached-v1-child", "Unavailable saved child thread");
+    expect(calls("thread/resume")).toHaveLength(0);
+    expect(calls("turn/start")).toHaveLength(0);
+    expect(attachedHistory).toMatchObject({
+      threadId: childId,
+      childRoute: { parentThreadId: parentId, continuation: "history-only" },
+      turns: [{ turnId: "child-turn", events: [{ text: "Persisted child reply" }] }],
+    });
+    childRow = child;
+    await select(parentId);
+    await select(childId);
+    await expect(window.getStagedRouteSnapshot(workspacePath)).resolves.toMatchObject({
+      childRoute: { parentThreadId: parentId, continuation: "read-only" },
+    });
+
     expect(() => send(parentId, "wrong-thread")).toThrow();
 
     for (const [requestId, scope] of [

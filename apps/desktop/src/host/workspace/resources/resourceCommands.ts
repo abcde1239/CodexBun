@@ -1,5 +1,6 @@
 import type { WorkspaceRuntime } from "../lanes/runtime.ts";
 import { homedir } from "node:os";
+import { randomUUID } from "node:crypto";
 import { readHookCatalog } from "../../codex/resources/hookCatalog.ts";
 import { readEffectivePolicy } from "../../codex/turns/effectivePolicy.ts";
 import type { ComposerResourceRequest } from "@shared/composer/composerResources.ts";
@@ -12,7 +13,11 @@ import {
   type StopChildTaskRequest,
 } from "@shared/conversation/childThreadStatus.ts";
 import { createChildTaskReview } from "../../orchestration/delegation/childTaskReview.ts";
-import { inspectSavedChildTasks } from "../../codex/threads/childThreadStatus.ts";
+import {
+  inspectSavedChildTasks,
+  readChildEffectEvidence,
+  readParentEffectEvidence,
+} from "../../codex/threads/childThreadStatus.ts";
 import { rejectComposerResourceHandles } from "../../codex/resources/composerResources.ts";
 import type { MainChatPermissionMode } from "@shared/settings/permissions.ts";
 import type { SideChatRequest } from "@shared/conversation/sidechat.ts";
@@ -36,7 +41,27 @@ export function createResourceCommands({
   requestIds,
   mcp,
 }: WorkspaceRuntime) {
-  const beginReview = createChildTaskReview();
+  const beginReview = createChildTaskReview({ readChildEffectEvidence, readParentEffectEvidence });
+  // A single lease marker per gateway; neither the marker nor pending reviews
+  // keep a retired or disconnected App Server connection alive.
+  let lastChildRoute:
+    | { owner: WeakRef<object>; connection?: WeakRef<object>; generation: string }
+    | undefined;
+  function childGeneration(owner: object, connection: object | undefined) {
+    if (
+      lastChildRoute?.owner.deref() !== owner ||
+      (connection
+        ? lastChildRoute.connection?.deref() !== connection
+        : lastChildRoute.connection !== undefined)
+    ) {
+      lastChildRoute = {
+        owner: new WeakRef(owner),
+        connection: connection && new WeakRef(connection),
+        generation: randomUUID(),
+      };
+    }
+    return lastChildRoute.generation;
+  }
   function childRoute(workspacePath: string, parent: string, ids: string[]) {
     if (
       !isCodexThreadId(parent) ||
@@ -59,33 +84,43 @@ export function createResourceCommands({
       }
       return catalog;
     };
-    const session = state.session;
-    return {
-      owner,
-      assertCurrent,
-      live:
-        session?.threadId === parent && !retired.has(session) && !session.isDisconnected?.()
-          ? session
-          : undefined,
+    const currentConnection = () => {
+      const session = state.session;
+      if (session?.threadId === parent && !retired.has(session) && !session.isDisconnected?.())
+        return session;
     };
+    const live = currentConnection();
+    const assertConnectionCurrent = () => {
+      // A saved probe is bound to the absence of a live connection, too.
+      if (currentConnection() !== live) throw new Error("会话连接已切换。");
+    };
+    return { owner, live, assertCurrent, assertConnectionCurrent };
   }
   return {
     async getChildTasks(
       this: void,
       { workspacePath, parentThreadId, childIds, review }: ChildTasksRequest,
     ): Promise<ChildTasksSnapshot> {
-      const finishReview = beginReview(workspacePath, parentThreadId, review);
-      const { owner, live, assertCurrent } = childRoute(workspacePath, parentThreadId, childIds);
+      const { owner, live, assertCurrent, assertConnectionCurrent } = childRoute(
+        workspacePath,
+        parentThreadId,
+        childIds,
+      );
       const before = assertCurrent();
+      const generation = childGeneration(owner, live);
+      const finishReview = beginReview(workspacePath, parentThreadId, review);
+      const completeReview = (
+        tasks: ChildTasksSnapshot["tasks"],
+        visible: (id: string) => boolean,
+      ) => {
+        const overlaps = finishReview(generation, tasks, visible);
+        if (overlaps === null) throw new Error("子会话查阅已失效，请刷新后重试。");
+        return overlaps;
+      };
       const visibleIds = before ? childIds.filter((id) => !isArchivedRoute(before, id)) : childIds;
       if (!visibleIds.length) {
-        const overlaps = finishReview(
-          owner,
-          live,
-          [],
-          (id) => !before || !isArchivedRoute(before, id),
-        );
-        return { live: false, tasks: [], ...(overlaps && { overlaps }) };
+        const overlaps = completeReview([], (id) => !before || !isArchivedRoute(before, id));
+        return { generation, live: false, tasks: [], ...(overlaps && { overlaps }) };
       }
       const controller = new AbortController();
       state.childStatusRead?.abort();
@@ -103,11 +138,11 @@ export function createResourceCommands({
             );
         signal.throwIfAborted();
         const after = assertCurrent();
-        if (live && (state.session !== live || live.isDisconnected?.()))
-          throw new Error("会话连接已切换。");
+        assertConnectionCurrent();
         const visible = (id: string) => !after || !isArchivedRoute(after, id);
-        const overlaps = finishReview(owner, live, tasks, visible);
+        const overlaps = completeReview(tasks, visible);
         return {
+          generation,
           live: Boolean(live?.inspectChildTasks),
           tasks: tasks.filter(({ id }) => visible(id)),
           ...(overlaps && { overlaps }),
@@ -120,7 +155,11 @@ export function createResourceCommands({
       this: void,
       { workspacePath, parentThreadId, childThreadId, expectedTurnId }: StopChildTaskRequest,
     ) {
-      const { live, assertCurrent } = childRoute(workspacePath, parentThreadId, [childThreadId]);
+      const { live, assertCurrent, assertConnectionCurrent } = childRoute(
+        workspacePath,
+        parentThreadId,
+        [childThreadId],
+      );
       assertCurrent(childThreadId);
       if (!live?.interruptChildTask || typeof expectedTurnId !== "string") return false;
       return live.interruptChildTask(
@@ -129,8 +168,7 @@ export function createResourceCommands({
         AbortSignal.timeout(10000),
         () => {
           assertCurrent(childThreadId);
-          if (state.session !== live || retired.has(live) || live.isDisconnected?.())
-            throw new Error("会话连接已切换。");
+          assertConnectionCurrent();
         },
       );
     },

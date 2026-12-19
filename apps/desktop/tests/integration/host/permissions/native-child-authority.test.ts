@@ -212,7 +212,7 @@ test.each([undefined, "appServer", "unknown", { custom: "fixture-provider" }])(
   },
 );
 
-test("a verified V1 explicit continuation stays read-only and receives no ambient host grants", async () => {
+function v1ContinuationPeer(attachedToThreadId?: string) {
   const parent = { ...base.thread, ephemeral: false, source: "cli", parentThreadId: null };
   const child = {
     id: childId,
@@ -239,17 +239,42 @@ test("a verified V1 explicit continuation stays read-only and receives no ambien
           },
         }
       : {};
-  const engine = peer({ ...base, thread: child }, (method, params) =>
+  return peer({ ...base, thread: child }, (method, params) =>
     method === "thread/list"
       ? {
           data: [
             params.includedThreadIds instanceof Array && params.includedThreadIds[0] === childId
-              ? child
+              ? { ...child, ...(attachedToThreadId && { attachedToThreadId }) }
               : parent,
           ],
         }
       : read(method),
   );
+}
+
+function childContinuation(isCurrent: () => boolean) {
+  return { threadId: childId, parentThreadId: threadId, isCurrent, boundParentIds: [threadId] };
+}
+
+test("a fresh V1 writer refuses a list attachment omitted by the resume receipt", async () => {
+  const engine = v1ContinuationPeer(threadId);
+  const onEvent = vi.fn();
+  const opening = openConversation({
+    workspace: cwd,
+    binary: resolve("fixture-codex.exe"),
+    resumeThreadId: childId,
+    onEvent,
+    nativeChildContinuation: childContinuation(() => true),
+  }).then((session) => session.close()); // Do not leak the peer if a regression admits the writer.
+  await expect(opening).rejects.toThrow("父线程归属");
+  expect(engine.methods).toContain("thread/resume");
+  expect(engine.methods).toContain("thread/list");
+  expect(engine.methods).not.toContain("turn/start");
+  expect(onEvent).not.toHaveBeenCalled();
+});
+
+test("a verified V1 explicit continuation stays read-only and receives no ambient host grants", async () => {
+  const engine = v1ContinuationPeer();
   const onEvent = vi.fn<(event: ConversationEvent) => void>();
   let current = true;
   const runTool = vi.fn(async () => "not authorized on a child");
@@ -258,12 +283,7 @@ test("a verified V1 explicit continuation stays read-only and receives no ambien
     binary: resolve("fixture-codex.exe"),
     resumeThreadId: childId,
     onEvent,
-    nativeChildContinuation: {
-      threadId: childId,
-      parentThreadId: threadId,
-      isCurrent: () => current,
-      boundParentIds: [threadId],
-    },
+    nativeChildContinuation: childContinuation(() => current),
     enableFileApprovals: true,
     enableDefaultQuestions: () => true,
     desktopTools: {

@@ -29,6 +29,8 @@ type Props = ComponentProps<typeof ChildThreadRows> & {
 };
 
 const reviewLimit = childTaskBatchSize * childTaskReviewBatches;
+const pollIntervalMs = 8_000;
+const failureRetryLimit = 3;
 
 export function ChildTaskList(props: Props) {
   const { workspacePath, parentThreadId } = props;
@@ -48,7 +50,8 @@ function ChildTaskRows({
   // Streaming parent output can reconstruct the ID array without changing its contents.
   const key = ids.join(",");
   const enabled = visible && Boolean(rows.onOpen);
-  const scope = JSON.stringify([workspacePath, parentThreadId, key, activityKey]);
+  const [revision, refresh] = useState(0);
+  const scope = JSON.stringify([key, activityKey, parentRunning, revision]);
   const [observed, setObserved] = useState<{ scope: string; snapshot: ChildTasksSnapshot }>();
   const snapshot = enabled && observed?.scope === scope ? observed.snapshot : undefined;
   const requested =
@@ -58,30 +61,43 @@ function ChildTaskRows({
     if (requested) setExpanded(true);
   }, [requested]);
   const listId = useId();
-  const [revision, refresh] = useState(0);
   const [stopping, setStopping] = useState(false);
   const [notice, setNotice] = useState("");
   const operation = useRef<object>(undefined);
-  useEffect(
-    () => () => {
+  useLayoutEffect(() => {
+    if (!enabled) {
+      setObserved(undefined);
+      setStopping(false);
+      setNotice("");
+    }
+    return () => {
       operation.current = undefined;
-    },
-    [workspacePath, parentThreadId],
-  );
+    };
+  }, [enabled]);
   useEffect(() => {
     if (!enabled) return;
-    const children = key.split(",");
+    const children = key.split(",").filter(Boolean);
+    if (!children.length) return;
     let current = true,
-      reading = false;
+      reading = false,
+      failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    function poll() {
+      if (!document.hidden) timer = setTimeout(read, pollIntervalMs);
+    }
+    function unavailable() {
+      setObserved({ scope, snapshot: { live: false, tasks: [] } });
+      if (failures++ < failureRetryLimit) poll();
+    }
     async function read() {
-      clearTimeout(timer);
       if (!current || reading || document.hidden) return;
+      clearTimeout(timer);
       reading = true;
       try {
         const result: ChildTask[] = [];
         const overlaps: NonNullable<ChildTasksSnapshot["overlaps"]> = [];
         let live = false;
+        let generation: string | undefined;
         const count = Math.min(
           Math.ceil(children.length / childTaskBatchSize),
           childTaskReviewBatches,
@@ -95,37 +111,58 @@ function ChildTaskRows({
             childIds: children.slice(offset, offset + childTaskBatchSize),
             ...(reviewId && index < count && { review: { id: reviewId, index, count } }),
           });
-          if (!current) return;
+          if (!current || document.hidden) return;
+          if (index === 0) generation = part.generation;
+          // Overflow is outside the overlap review and needs a generation to prove continuity.
+          // A closing review batch must still confirm the review; [] is valid, undefined is not.
+          if (
+            part.generation !== generation ||
+            (children.length > reviewLimit && !generation) ||
+            (reviewId && index === count - 1 && part.overlaps === undefined)
+          ) {
+            unavailable();
+            return;
+          }
           result.push(...part.tasks);
-          if (part.overlaps) overlaps.push(...part.overlaps);
+          if (part.overlaps && (!reviewId || index >= count - 1)) overlaps.push(...part.overlaps);
           live ||= part.live;
         }
+        failures = 0;
         setObserved({ scope, snapshot: { live, tasks: result, overlaps } });
-        if (live && (parentRunning || result.some((task) => task.state === "running")))
-          timer = setTimeout(read, 8000);
+        if (live && (parentRunning || result.some((task) => task.state === "running"))) poll();
       } catch {
-        if (current) {
-          setObserved({ scope, snapshot: { live: false, tasks: [] } });
-          if (parentRunning) timer = setTimeout(read, 8000);
-        }
+        if (current) unavailable();
       } finally {
         reading = false;
       }
     }
+    function onVisibilityChange() {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      failures = 0;
+      void read();
+    }
     void read();
-    document.addEventListener("visibilitychange", read);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       current = false;
       clearTimeout(timer);
-      document.removeEventListener("visibilitychange", read);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [enabled, key, revision, workspacePath, parentThreadId, parentRunning, scope]);
+  }, [enabled, key, workspacePath, parentThreadId, parentRunning, scope]);
 
   const tasks = new Map(snapshot?.tasks.map((task) => [task.id, task]));
   const overlaps = new Map(snapshot?.overlaps?.map(({ childId, paths }) => [childId, paths]));
-  const active = (snapshot?.tasks ?? []).filter(
-    (task) => ids.includes(task.id) && task.activeTurnId,
+  const active = new Map(
+    ids.flatMap((id) => {
+      const task = tasks.get(id);
+      return task?.state === "running" && task.activeTurnId ? [[id, task] as const] : [];
+    }),
   );
+  const currentActive = useRef(active);
+  useLayoutEffect(() => {
+    currentActive.current = active;
+  });
   const completed = ids.filter((id) => tasks.get(id)?.state === "completed").length;
   const running = ids.filter((id) => tasks.get(id)?.state === "running").length;
   const counts =
@@ -141,6 +178,7 @@ function ChildTaskRows({
     let accepted = 0;
     for (const task of targets) {
       if (operation.current !== token) return;
+      if (currentActive.current.get(task.id)?.activeTurnId !== task.activeTurnId) continue;
       try {
         if (
           task.activeTurnId &&
@@ -236,7 +274,7 @@ function ChildTaskRows({
                     </p>
                   )}
                   <div className="thread-summary-child-status">
-                    {task?.activeTurnId && (
+                    {task && active.has(id) && (
                       <button
                         type="button"
                         className="thread-summary-repo thread-summary-child-check-button"
@@ -255,14 +293,14 @@ function ChildTaskRows({
         {expanded && snapshot && ids.length > reviewLimit && (
           <p className="thread-summary-task">仅在前 {reviewLimit} 个子任务间合并核对同路径写入。</p>
         )}
-        {expanded && active.length > 1 && (
+        {expanded && active.size > 1 && (
           <button
             type="button"
             className="thread-summary-repo"
             disabled={stopping}
-            onClick={() => void stop(active)}
+            onClick={() => void stop([...active.values()])}
           >
-            停止全部活动子任务（{active.length}）
+            停止全部活动子任务（{active.size}）
           </button>
         )}
         {expanded && notice && <p role="status">{notice}</p>}

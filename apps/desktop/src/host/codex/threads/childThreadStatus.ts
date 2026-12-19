@@ -46,24 +46,33 @@ async function inspectChild(
   const { version, task } = spawn;
   // V2 must pass the direct-parent filter; never fall back to ordinary list
   // or the V1 null-list-parent allowance if that dedicated query fails.
+  let listedAttached = false;
   const listedParent = await listedSpawnParent(
     server,
     workspace,
     signal,
     childThreadId,
-    version === "v2" ? { directParentThreadId: parentThreadId } : { allowNullListParent: true },
+    version === "v2"
+      ? { directParentThreadId: parentThreadId }
+      : {
+          allowNullListParent: true,
+          onAttachment: () => {
+            listedAttached = true;
+          },
+        },
   );
   if (listedParent !== parentThreadId) return;
   const child = await readValidatedThread(server, workspace, signal, childThreadId);
   signal.throwIfAborted();
+  const fields = asRecord(child);
+  const attachment = fields?.attachedToThreadId;
   if (
     spawnParent(child) !== parentThreadId ||
-    (version === "v2" && asRecord(child)?.attachedToThreadId !== null) ||
+    (version === "v2" && attachment !== null) ||
     !Array.isArray(child.turns)
   )
     return;
 
-  const fields = asRecord(child);
   const text = (value: unknown, limit: number) =>
     typeof value === "string" ? value.trim().slice(0, limit) || undefined : undefined;
   const info: ChildTask = {
@@ -91,7 +100,11 @@ async function inspectChild(
   if (state === "active") {
     if (live && Array.isArray(runtime?.activeFlags)) {
       info.state = "running";
+      // An explicit attachment in either V1 receipt bars independent control;
+      // omitting it from the other receipt does not undo that evidence.
       if (
+        !listedAttached &&
+        attachment == null &&
         turn?.status === "inProgress" &&
         typeof turn.id === "string" &&
         turn.id.trim() &&

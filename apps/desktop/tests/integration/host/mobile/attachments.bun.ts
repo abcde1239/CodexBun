@@ -326,14 +326,19 @@ try {
   assert.ok(textPreview);
   assert.deepEqual(second.attachments, [
     { name: "not-shared.png", mimeType: "application/octet-stream" },
-    { name: "notes.md", mimeType: "application/octet-stream" },
+    {
+      name: "notes.md",
+      mimeType: "application/octet-stream",
+      preparation: { kind: "reference" },
+    },
     {
       name: "preview.txt",
       mimeType: "text/plain",
       bytes: Buffer.byteLength(textContents),
       preview: textPreview,
+      preparation: { kind: "body" },
     },
-    { name: "other.dat", mimeType: "application/octet-stream" },
+    { name: "other.dat", mimeType: "application/octet-stream", preparation: { kind: "body" } },
   ]);
   const preview = first.attachments?.[0].preview;
   const generated = reply.attachments?.[0].preview;

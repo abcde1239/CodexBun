@@ -86,17 +86,26 @@ export function confirmedChildSpawns(
 ) {
   const found = new Map<string, ChildSpawn>();
   if (!Array.isArray(turns)) return found;
+  const turnIds = new Set<string>();
   for (const rawTurn of turns as unknown[]) {
     const turn = asRecord(rawTurn);
-    const turnId = turn?.id;
-    if (typeof turnId !== "string" || !turnId.trim() || !Array.isArray(turn?.items)) continue;
+    // As in readHistory, omitted itemsView means full on legacy turns. An
+    // invalid snapshot cannot prove a spawn, even from an earlier turn.
+    if (
+      !turn ||
+      typeof turn.id !== "string" ||
+      !turn.id.trim() ||
+      turnIds.has(turn.id) ||
+      !Array.isArray(turn.items) ||
+      (turn.itemsView !== undefined && turn.itemsView !== "full")
+    )
+      return new Map<string, ChildSpawn>();
+    const turnId = turn.id;
+    turnIds.add(turnId);
     for (const rawItem of turn.items as unknown[]) {
       const item = asRecord(rawItem);
       if (!item) continue;
-      if (
-        item.type === "subAgentActivity" &&
-        (turn.itemsView === undefined || turn.itemsView === "full")
-      ) {
+      if (item.type === "subAgentActivity") {
         const id = readV2SpawnedChild(item, parentId);
         if (id && requested.has(id)) {
           const name =

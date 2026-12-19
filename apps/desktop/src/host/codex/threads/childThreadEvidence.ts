@@ -6,6 +6,7 @@ import { asRecord } from "../turns/planMode.ts";
 const maxTurns = 12;
 const maxIdentityTurns = 4096;
 const maxItems = 256;
+const maxIdentityItems = 4096;
 const maxRecords = 64;
 const maxChanges = 32;
 const maxScannedChanges = 128;
@@ -102,18 +103,29 @@ export function readChildEffects(
     if (items.length > budget) coverage = "partial";
     const recent = items.slice(Math.max(0, items.length - budget));
     budget -= recent.length;
-    const ids = new Set<string>();
-    const duplicates = new Set<string>();
+    if (!recent.length) continue;
+    if (items.length > maxIdentityItems) {
+      coverage = "partial";
+      continue;
+    }
+    // Check projected IDs against the full turn so an older duplicate cannot
+    // become trusted just because the effects scan excluded it.
+    const uniqueItems = new Set<string>();
     for (const rawItem of recent) {
       const id = asRecord(rawItem)?.id;
-      if (!stableId(id)) coverage = "partial";
-      else if (ids.has(id)) duplicates.add(id);
-      else ids.add(id);
+      if (stableId(id)) uniqueItems.add(id);
+    }
+    const seen = new Set<string>();
+    for (const rawItem of items) {
+      const id = asRecord(rawItem)?.id;
+      if (typeof id !== "string" || !uniqueItems.has(id)) continue;
+      if (seen.has(id)) uniqueItems.delete(id);
+      else seen.add(id);
     }
     for (const rawItem of recent.reverse()) {
       const item = asRecord(rawItem);
       const itemId = item?.id;
-      if (!stableId(itemId) || duplicates.has(itemId)) {
+      if (!stableId(itemId) || !uniqueItems.has(itemId)) {
         coverage = "partial";
         continue;
       }

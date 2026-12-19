@@ -5,13 +5,31 @@ import {
   type ChildTasksSnapshot,
 } from "@shared/conversation/childThreadStatus.ts";
 import { isCodexThreadId } from "@shared/conversation/codexThreadId.ts";
-import {
-  readChildEffectEvidence,
-  readParentEffectEvidence,
-} from "../../codex/threads/childThreadStatus.ts";
 
 type Candidate = { childId: string; paths: ReadonlySet<string> };
 type ParentPaths = ReadonlyMap<string, ReadonlySet<string>>;
+type EffectReaders = {
+  readChildEffectEvidence: (
+    task: ChildTask,
+  ) => { parentThreadId: string; paths: ReadonlySet<string> } | undefined;
+  readParentEffectEvidence: (
+    batch: readonly ChildTask[],
+  ) => { parentThreadId: string; pathsByTurn: ParentPaths } | undefined;
+};
+
+function validReview(review: ChildTaskReview | undefined): review is ChildTaskReview {
+  return (
+    !!review &&
+    (isCodexThreadId(review.id) ||
+      (typeof review.id === "string" && /^[a-f0-9]{32}$/u.test(review.id))) &&
+    Number.isInteger(review.count) &&
+    review.count >= 1 &&
+    review.count <= childTaskReviewBatches &&
+    Number.isInteger(review.index) &&
+    review.index >= 0 &&
+    review.index < review.count
+  );
+}
 
 function compare(
   children: readonly Candidate[],
@@ -37,31 +55,38 @@ type PendingReview = {
   next: number;
   count: number;
   scope: string;
-  owner: object;
-  connection: object | undefined;
+  generation: string;
   expires: number;
   candidates: Map<string, Candidate>;
   parentPathsByTurn: Map<string, Set<string>>;
 };
 
 /** One consume-once, bounded in-flight review per resource gateway; never a polling or authorization cache. */
-export function createChildTaskReview() {
+export function createChildTaskReview({
+  readChildEffectEvidence,
+  readParentEffectEvidence,
+}: EffectReaders) {
   let pending: PendingReview | undefined;
   let current: object | undefined;
   return function begin(workspacePath: string, parentThreadId: string, review?: ChildTaskReview) {
     const scope = JSON.stringify([workspacePath, parentThreadId]);
+    const batchReview = validReview(review) ? review : undefined;
+    // A final batch must not publish separately from the earlier snapshots. Null
+    // means invalidated; a completed review with no overlaps returns an empty array.
+    const final =
+      batchReview && batchReview.count > 1 && batchReview.index + 1 === batchReview.count;
     const token = {};
     current = token;
     const previous = pending;
     pending = undefined;
     return (
-      owner: object,
-      connection: object | undefined,
+      generation: string,
       batch: readonly ChildTask[],
       visible: (childId: string) => boolean,
-    ): ChildTasksSnapshot["overlaps"] => {
-      if (current !== token) return;
+    ): ChildTasksSnapshot["overlaps"] | null => {
+      if (current !== token) return final ? null : undefined;
       current = undefined;
+      if (review !== undefined && !batchReview) return;
       const candidates: Candidate[] = [];
       for (const task of batch) {
         if (!visible(task.id)) continue;
@@ -72,20 +97,8 @@ export function createChildTaskReview() {
       const parentRead = readParentEffectEvidence(batch);
       const parent =
         parentRead?.parentThreadId === parentThreadId ? parentRead.pathsByTurn : undefined;
-      if (review === undefined) return compare(candidates, parent);
-      if (
-        !review ||
-        (!isCodexThreadId(review.id) &&
-          !(typeof review.id === "string" && /^[a-f0-9]{32}$/u.test(review.id))) ||
-        !Number.isInteger(review.count) ||
-        review.count < 1 ||
-        review.count > childTaskReviewBatches ||
-        !Number.isInteger(review.index) ||
-        review.index < 0 ||
-        review.index >= review.count
-      )
-        return;
-      const { id, index, count } = review;
+      if (!batchReview) return compare(candidates, parent);
+      const { id, index, count } = batchReview;
       const now = performance.now();
       let entry: PendingReview;
       if (index === 0) {
@@ -94,8 +107,7 @@ export function createChildTaskReview() {
           next: 0,
           count,
           scope,
-          owner,
-          connection,
+          generation,
           expires: now + 45_000,
           candidates: new Map(),
           parentPathsByTurn: new Map(),
@@ -108,10 +120,9 @@ export function createChildTaskReview() {
           previous.next !== index ||
           previous.count !== count ||
           previous.scope !== scope ||
-          previous.owner !== owner ||
-          previous.connection !== connection
+          previous.generation !== generation
         )
-          return;
+          return final ? null : undefined;
         entry = previous;
       }
       for (const candidate of candidates) entry.candidates.set(candidate.childId, candidate);

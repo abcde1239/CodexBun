@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { beforeEach, expect, test, vi } from "vite-plus/test";
 import { openAppServer } from "@host/codex/client/appServer.ts";
 import { openConversation } from "@host/codex/client/conversation.ts";
+import { checkSavedBudgetLineage } from "@host/codex/runtime/engineBudget.ts";
 import { managedBudgetStore } from "@host/workspace/threads/store/managedBudgetStore.ts";
 import { readOnlyReceipt } from "../../../fixtures/readOnlyReceipt.ts";
 
@@ -88,7 +89,7 @@ test("resume rejects a mismatched saved ID before passing metadata to the owner"
 test.each(["marked parent edge", "marked root receipt", "unrelated root"])(
   "metadata-only two-hop traversal respects the durable root marker (%s)",
   async (scenario) => {
-    const { receipt, thread, options, request, close, onEvent } = await setup();
+    const { thread, options, request, close, onEvent } = await setup();
     const child = { ...thread, parentThreadId: parent, source: spawnSource(parent) };
     const middle = {
       ...thread,
@@ -98,12 +99,10 @@ test.each(["marked parent edge", "marked root receipt", "unrelated root"])(
       source: spawnSource(root),
     };
     const top = { ...thread, id: root, sessionId: root };
-    const loaded = { ...child, sessionId: root };
     request
       .mockResolvedValueOnce({ thread: child })
       .mockResolvedValueOnce({ thread: middle })
-      .mockResolvedValueOnce({ thread: top })
-      .mockResolvedValueOnce({ ...receipt, thread: loaded });
+      .mockResolvedValueOnce({ thread: top });
     const dir = await mkdtemp(join(tmpdir(), "codexbun-budget-lineage-"));
     try {
       // Check a freshly constructed registry, not live in-memory usage state.
@@ -121,16 +120,16 @@ test.each(["marked parent edge", "marked root receipt", "unrelated root"])(
       );
       const registry = managedBudgetStore(dir);
       expect(registry.exists()).toBe(true);
-      const opening = openConversation({
-        ...options,
-        resumeThreadId: id,
-        checkResumedBudgetOwner:
-          scenario === "marked root receipt"
-            ? (receipt) => registry.refuseMarked((receipt as { id: string }).id)
-            : registry.checkOwner,
-      });
       if (marked) {
         close.mockRejectedValueOnce(new Error("raw cleanup path"));
+        const opening = openConversation({
+          ...options,
+          resumeThreadId: id,
+          checkResumedBudgetOwner:
+            scenario === "marked root receipt"
+              ? (receipt) => registry.refuseMarked((receipt as { id: string }).id)
+              : registry.checkOwner,
+        });
         await expect(opening).rejects.toThrow(/^该会话树使用了共享预算。/u);
         // The fallback source proves the second edge; knowing that its parent
         // is marked is sufficient to deny without opening or reading that root.
@@ -140,18 +139,15 @@ test.each(["marked parent edge", "marked root receipt", "unrelated root"])(
           ...(scenario === "marked root receipt" ? [readCall(root)] : []),
         ]);
         expect(onEvent).not.toHaveBeenCalled();
+        expect(close).toHaveBeenCalledTimes(1);
       } else {
-        const session = await opening;
-        expect(request.mock.calls).toEqual([
-          readCall(id),
-          readCall(parent),
-          readCall(root),
-          ["thread/resume", expect.not.objectContaining({ config: expect.anything() })],
-        ]);
-        expect(onEvent).toHaveBeenCalledExactlyOnceWith({ type: "thread", threadId: id });
-        await session.close();
+        const recheck = await checkSavedBudgetLineage(request, id, registry.checkOwner);
+        await expect(recheck({ ...child, sessionId: root })).resolves.toBeUndefined();
+        await expect(
+          recheck({ ...child, parentThreadId: root, source: spawnSource(root), sessionId: root }),
+        ).rejects.toThrow(unverified);
+        expect(request.mock.calls).toEqual([readCall(id), readCall(parent), readCall(root)]);
       }
-      expect(close).toHaveBeenCalledTimes(1);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -250,30 +246,44 @@ test("a guarded resume rejection does not expose the engine diagnostics", async 
   expect(onEvent).not.toHaveBeenCalled();
 });
 
-test("resume rechecks loaded lineage before publishing a writable session", async () => {
-  const { receipt, thread, options, request, close, onEvent } = await setup();
-  const child = { ...thread, parentThreadId: parent, source: spawnSource(parent) };
-  const top = { ...thread, id: parent, sessionId: parent };
-  const changed = { ...child, parentThreadId: root, source: spawnSource(root), sessionId: root };
-  request
-    .mockResolvedValueOnce({ thread: child })
-    .mockResolvedValueOnce({ thread: top })
-    .mockResolvedValueOnce({ ...receipt, thread: changed });
-  const checkResumedBudgetOwner = vi.fn();
-  await expect(
-    openConversation({ ...options, resumeThreadId: id, checkResumedBudgetOwner }),
-  ).rejects.toThrow(unverified);
-  expect(checkResumedBudgetOwner.mock.calls).toEqual([
-    [{ id, sessionId: id, parentThreadId: parent }],
-    [{ id: parent, sessionId: parent, parentThreadId: null }],
-    [{ id, sessionId: root, parentThreadId: root }],
-  ]);
-  expect(request.mock.calls.map(([method]) => method)).toEqual([
-    "thread/read",
-    "thread/read",
-    "thread/resume",
-  ]);
-  expect(request.mock.calls[2]?.[1]).not.toHaveProperty("config");
-  expect(close).toHaveBeenCalledTimes(1);
-  expect(onEvent).not.toHaveBeenCalled();
-});
+test.each([
+  { receiptKind: "native child", loadedBudgetCheck: false },
+  { receiptKind: "ordinary root with changed lineage", loadedBudgetCheck: true },
+])(
+  "resume does not publish a writable session for a loaded $receiptKind",
+  async ({ loadedBudgetCheck }) => {
+    const { receipt, thread, options, request, close, onEvent } = await setup();
+    const child = { ...thread, parentThreadId: parent, source: spawnSource(parent) };
+    const top = { ...thread, id: parent, sessionId: parent };
+    // The ordinary root receipt passes the authority guard on its own but
+    // contradicts the saved child's parent. The native child fails at the guard.
+    const loaded = loadedBudgetCheck
+      ? thread
+      : { ...child, parentThreadId: root, source: spawnSource(root), sessionId: root };
+    request
+      .mockResolvedValueOnce({ thread: child })
+      .mockResolvedValueOnce({ thread: top })
+      .mockResolvedValueOnce({ ...receipt, thread: loaded });
+    const checkResumedBudgetOwner = vi.fn();
+    await expect(
+      openConversation({ ...options, resumeThreadId: id, checkResumedBudgetOwner }),
+    ).rejects.toThrow(
+      loadedBudgetCheck
+        ? unverified
+        : /无法确认独立主会话权限；子代理或附属会话不能作为主会话执行。/u,
+    );
+    expect(checkResumedBudgetOwner.mock.calls).toEqual([
+      [{ id, sessionId: id, parentThreadId: parent }],
+      [{ id: parent, sessionId: parent, parentThreadId: null }],
+      ...(loadedBudgetCheck ? [[{ id, sessionId: id, parentThreadId: null }]] : []),
+    ]);
+    expect(request.mock.calls.map(([method]) => method)).toEqual([
+      "thread/read",
+      "thread/read",
+      "thread/resume",
+    ]);
+    expect(request.mock.calls[2]?.[1]).not.toHaveProperty("config");
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(onEvent).not.toHaveBeenCalled();
+  },
+);

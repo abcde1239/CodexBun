@@ -63,6 +63,17 @@ test("effect records bind the originating item without raw paths, deduplicate an
   });
 });
 
+test("an effect item duplicated before the scan window does not establish a write", () => {
+  const items = [
+    write("same", "older.txt"),
+    ...Array.from({ length: 255 }, (_, i) => ({ id: `message-${i}`, type: "agentMessage" })),
+    write("same", "newer.txt"),
+  ];
+  const effects = readChildEffects("child-id", [{ id: "turn", items }], workspace);
+  expect(effects.summary).toEqual({ coverage: "partial", files: 0, tools: 0 });
+  expect(effects.records).toEqual([]);
+});
+
 test("only an explicit visible final answer becomes a bounded child result", () => {
   const final = {
     id: "reply",

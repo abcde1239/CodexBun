@@ -19,6 +19,8 @@ export type ChildTasksRequest = {
   review?: ChildTaskReview;
 };
 export type ChildTasksSnapshot = {
+  /** Opaque owner/connection epoch; compare all batches in a refresh, never use for control. */
+  generation?: string;
   live: boolean;
   tasks: ChildTask[];
   /** Same-path writes across bounded thread histories; no claim of simultaneous writes. */

@@ -91,18 +91,23 @@ export function spawnParent(thread: unknown): string | undefined {
   if (parent && value?.parentThreadId === parent) return parent;
 }
 
+type V1DisplayListOptions = {
+  allowNullListParent: true;
+  onNullListParent?: () => void;
+  onAttachment?: () => void;
+};
+
 export async function listedSpawnParent(
   server: Pick<Awaited<ReturnType<typeof openAppServer>>, "request">,
   workspace: string,
   signal: AbortSignal,
   childId: string,
-  options?:
-    | { allowNullListParent: true; onNullListParent?: () => void }
-    | { directParentThreadId: string },
+  options?: V1DisplayListOptions | { directParentThreadId: string },
 ) {
   signal.throwIfAborted();
   const directParent =
     options && "directParentThreadId" in options ? options.directParentThreadId : undefined;
+  const display = options && "allowNullListParent" in options ? options : undefined;
   const page = await server.request("thread/list", {
     cwd: workspace,
     sourceKinds: ["subAgentThreadSpawn"],
@@ -121,18 +126,18 @@ export async function listedSpawnParent(
   // null on list rows. Only a caller that independently corroborates the child
   // read may opt in. Undefined or contradictory non-null values stay invalid.
   const parentId =
-    options && "allowNullListParent" in options && row?.parentThreadId === null
-      ? spawnSourceParent(row)
-      : spawnParent(row);
+    display && row?.parentThreadId === null ? spawnSourceParent(row) : spawnParent(row);
   if (
     parentId &&
-    (!directParent || (parentId === directParent && row.attachedToThreadId === null)) &&
+    (directParent
+      ? parentId === directParent && row.attachedToThreadId === null
+      : display || row.attachedToThreadId == null) &&
     row.ephemeral === false &&
     (row.archived === undefined || row.archived === false) &&
     (await matchesWorkspace(row.cwd, workspace))
   ) {
-    if (row.parentThreadId === null && options && "allowNullListParent" in options)
-      options.onNullListParent?.();
+    if (row.parentThreadId === null) display?.onNullListParent?.();
+    if (row.attachedToThreadId != null) display?.onAttachment?.();
     return parentId;
   }
 }
@@ -146,7 +151,9 @@ async function discoverChildThread(
   signal: AbortSignal,
   threadId: string,
   boundParentIds: readonly string[],
-  listOptions?: { allowNullListParent: true; onNullListParent?: () => void },
+  // Without the display allowance, every V1 list receipt must be eligible
+  // for continuation. Omitted attachment is legacy-compatible; non-null is not.
+  listOptions?: V1DisplayListOptions,
 ) {
   const visited = new Set<string>();
   let childId = threadId;
@@ -337,12 +344,14 @@ async function readThreadHistory(
   const signal = AbortSignal.any([owner, AbortSignal.timeout(45_000)]);
   const read = async (server: Awaited<ReturnType<typeof openAppServer>>) => {
     let v2 = false;
-    let usedNullListParent = false;
-    const v1Display = {
-      allowNullListParent: true as const,
-      onNullListParent: () => {
-        usedNullListParent = true;
-      },
+    let usedDisplayOnlyListReceipt = false;
+    const markDisplayOnly = () => {
+      usedDisplayOnlyListReceipt = true;
+    };
+    const v1Display: V1DisplayListOptions = {
+      allowNullListParent: true,
+      onNullListParent: markDisplayOnly,
+      onAttachment: markDisplayOnly,
     };
     const discover = async () => {
       const rows = await listProjectThreads(
@@ -484,7 +493,7 @@ async function readThreadHistory(
       observeChildRoute?.({
         parentThreadId: parent,
         continuation:
-          v2 || usedNullListParent || asRecord(thread)?.attachedToThreadId != null
+          v2 || usedDisplayOnlyListReceipt || asRecord(thread)?.attachedToThreadId != null
             ? "history-only"
             : "read-only",
       });

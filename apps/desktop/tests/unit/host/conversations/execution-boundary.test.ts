@@ -61,6 +61,10 @@ test.each(["execution", "delegation"])(
   },
 );
 
+test("orchestration/delegation does not import Codex or tools, even for types", () => {
+  assertNoHostImports(join("orchestration", "delegation"), ["codex", "tools"]);
+});
+
 test.each([
   ["tools", "codex"],
   ["codex", "tools"],
