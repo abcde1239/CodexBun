@@ -112,6 +112,8 @@ When another app holds a write lock on a conversation, CodexBun displays a notic
 
 ## Mobile
 
+> **iOS is experimental.** Source code and a simulator smoke test are available, but there is no installable iPhone release yet. QR pairing and push notifications still need verification on a physical device.
+
 On the desktop, open **Settings → CodexBun → Cross-device sessions** and choose a connection.
 
 | When to use it                               | Connection                      | Getting connected                                                                                                    |
@@ -252,5 +254,5 @@ Verify the HTTPS instance identity and WebSocket status separately. Report the a
 ## Roadmap
 
 - Track agent performance across tasks with built-in observability.
-- Bring the desktop app to macOS and the mobile app to iOS.
+- Bring the desktop app to macOS and validate the iOS companion on physical devices.
 - Add voice input.

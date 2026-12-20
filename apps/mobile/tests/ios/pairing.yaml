@@ -1,0 +1,15 @@
+appId: dev.codexbun.companion
+---
+# Requires an unpaired app; launching preserves simulator data and Keychain.
+- launchApp
+- assertVisible: "连接你的电脑"
+- assertVisible: "扫码连接"
+- takeScreenshot: pairing-welcome
+- tapOn: "设置"
+- assertVisible: "配置中心"
+- assertVisible: "(?s).*尚未绑定电脑.*"
+- waitForAnimationToEnd
+- takeScreenshot: pairing-unbound-settings
+- tapOn: "返回"
+- assertVisible: "连接你的电脑"
+- assertVisible: "扫码连接"
