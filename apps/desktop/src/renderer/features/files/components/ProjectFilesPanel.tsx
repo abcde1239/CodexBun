@@ -1,3 +1,4 @@
+import { messages } from "../locale";
 import { getGitWorktreeStatus } from "@renderer/services/projectTools/gitWorktree";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { MessageMarkdown } from "@renderer/features/messages/components/MessageMarkdown";
@@ -23,6 +24,7 @@ import {
   type ProjectFilePreview as Preview,
 } from "@shared/workspace/projectFiles";
 import { getProjectDirectory, getProjectFile } from "@renderer/services/projectTools/files";
+import { fileReadErrors } from "../readErrors";
 import "./project-files.css";
 import { FileEditor, ProjectFileSearch } from "./FileEditor";
 import { FileOperations } from "./FileOperations";
@@ -52,7 +54,7 @@ function FilePreviewSurface({
     <section
       className="project-file-preview"
       data-standalone={standalone || undefined}
-      aria-label={standalone ? "文件预览" : "文件预览与编辑"}
+      aria-label={standalone ? messages.preview : messages.previewAndEdit}
     >
       <h3>
         <bdi>{title}</bdi>
@@ -155,7 +157,7 @@ function ProjectSourcePreview({
         <div role="status">
           <LoadingSkeleton
             scene={fileIcon(location.relativePath) === "image" ? "image" : "source"}
-            label="正在读取文件…"
+            label={messages.loadingFile}
           />
         </div>
       )}
@@ -163,7 +165,7 @@ function ProjectSourcePreview({
       {result.phase === "ready" &&
         ("imageUrl" in result.value ? (
           brokenImage ? (
-            <p role="alert">无法解码此图片。</p>
+            <p role="alert">{messages.imageDecodeFailed}</p>
           ) : (
             <img
               className="project-preview-image"
@@ -173,14 +175,12 @@ function ProjectSourcePreview({
             />
           )
         ) : !("text" in result.value) ? (
-          <p role="alert">{projectFileErrors.unsupported}</p>
+          <p role="alert">{fileReadErrors.unsupported}</p>
         ) : standalone ? (
           <pre
             ref={code}
             tabIndex={0}
-            aria-label={
-              line ? `文件内容，第 ${line}${endLine ? ` 至 ${endLine}` : ""} 行` : "文件内容"
-            }
+            aria-label={line ? messages.lineContent(line, endLine) : messages.fileContent}
             style={
               line
                 ? ({
@@ -276,7 +276,7 @@ function DirectoryPage(props: Location & Selection & { cursor: number }) {
   if (result.phase === "loading")
     return (
       <div role="status">
-        <LoadingSkeleton scene="tree" label="正在读取目录…" />
+        <LoadingSkeleton scene="tree" label={messages.loadingDirectory} />
       </div>
     );
   if (result.phase === "error") return <p role="alert">{result.message}</p>;
@@ -296,14 +296,14 @@ function DirectoryPage(props: Location & Selection & { cursor: number }) {
           ))}
         </ul>
       ) : (
-        <p>没有可显示的条目。</p>
+        <p>{messages.noEntries}</p>
       )}
       {nextCursor !== undefined &&
         (more ? (
           <DirectoryPage key={nextCursor} {...props} cursor={nextCursor} />
         ) : (
           <button type="button" onClick={() => setMore(true)}>
-            加载更多目录条目
+            {messages.moreEntries}
           </button>
         ))}
     </>
@@ -342,7 +342,7 @@ function WorkspaceFiles({ workspacePath, onFileRead, initialPath, name, onChange
   const [changes, setChanges] = useState(false);
   const rootName = name ?? workspacePath.split(/[\\/]/).filter(Boolean).pop() ?? workspacePath;
   return (
-    <section ref={panel} className="project-files-panel" aria-label="项目文件">
+    <section ref={panel} className="project-files-panel" aria-label={messages.projectFiles}>
       <header>
         <span className="file-breadcrumb" title={selected ?? workspacePath}>
           <bdi>{/^[a-z]:/i.exec(workspacePath)?.[0] ?? rootName}</bdi>
@@ -369,8 +369,8 @@ function WorkspaceFiles({ workspacePath, onFileRead, initialPath, name, onChange
         />
         <button
           type="button"
-          aria-label="搜索项目文件"
-          title="搜索项目文件"
+          aria-label={messages.searchFiles}
+          title={messages.searchFiles}
           aria-expanded={tree && search}
           onClick={() => {
             setSearch(!tree || !search);
@@ -381,8 +381,8 @@ function WorkspaceFiles({ workspacePath, onFileRead, initialPath, name, onChange
         </button>
         <button
           type="button"
-          aria-label="文件树"
-          data-hover-tag="文件树"
+          aria-label={messages.fileTree}
+          data-hover-tag={messages.fileTree}
           aria-expanded={tree}
           onClick={() => setTree(!tree)}
         >
@@ -394,8 +394,8 @@ function WorkspaceFiles({ workspacePath, onFileRead, initialPath, name, onChange
           {!selected && (
             <div className="file-empty">
               <ToolIcon name="folders" />
-              <strong>打开文件</strong>
-              <span>从工作区目录树中选择文件</span>
+              <strong>{messages.openFile}</strong>
+              <span>{messages.pickFile}</span>
             </div>
           )}
           {selected && (
@@ -417,15 +417,15 @@ function WorkspaceFiles({ workspacePath, onFileRead, initialPath, name, onChange
             <ToolIcon name="search" />
             <input
               type="search"
-              placeholder="筛选文件…"
-              aria-label="筛选已展开目录的文件"
+              placeholder={messages.filterFiles}
+              aria-label={messages.filterExpanded}
               value={filter}
               onChange={(e) => setFilter(e.currentTarget.value)}
             />
             <button
               type="button"
-              aria-label="刷新目录"
-              data-hover-tag="刷新目录"
+              aria-label={messages.refreshDirectory}
+              data-hover-tag={messages.refreshDirectory}
               onClick={() => {
                 refresh((g) => g + 1);
                 setSelection((current) => ({ ...current, revision: current.revision + 1 }));
@@ -440,7 +440,7 @@ function WorkspaceFiles({ workspacePath, onFileRead, initialPath, name, onChange
             aria-expanded={changes}
             onClick={() => setChanges(!changes)}
           >
-            已更改的文件
+            {messages.changedFiles}
           </button>
           {changes && (
             <ChangedFiles
@@ -458,7 +458,7 @@ function WorkspaceFiles({ workspacePath, onFileRead, initialPath, name, onChange
             aria-expanded={all}
             onClick={() => setAll(!all)}
           >
-            所有文件
+            {messages.allFiles}
           </button>
           <div hidden={!all}>
             {" "}
@@ -485,8 +485,9 @@ function ChangedFiles({
   onChanges,
 }: Workspace & Omit<Selection, "generation"> & Pick<PanelProps, "onChanges">) {
   const result = useProjectRead({ workspacePath, relativePath: "" }, getGitWorktreeStatus);
-  if (result.phase === "loading") return <LoadingSkeleton scene="tree" label="正在读取更改" />;
-  if (result.phase === "error") return <p role="alert">无法读取 Git 状态</p>;
+  if (result.phase === "loading")
+    return <LoadingSkeleton scene="tree" label={messages.loadingChanges} />;
+  if (result.phase === "error") return <p role="alert">{messages.gitStatusFailed}</p>;
   const paths = [...new Set(result.value.entries.map((entry) => entry.path))].filter((path) =>
     path.toLowerCase().includes(filter.trim().toLowerCase()),
   );
@@ -506,13 +507,17 @@ function ChangedFiles({
       ))}
       {!paths.length && (
         <p>
-          {!result.value.isRepository ? "不是 Git 仓库" : filter ? "没有匹配的文件" : "没有更改"}
+          {!result.value.isRepository
+            ? messages.notGitRepo
+            : filter
+              ? messages.noMatchingFiles
+              : messages.noChanges}
         </p>
       )}
-      {result.value.truncated && <p>仅显示部分更改</p>}
+      {result.value.truncated && <p>{messages.partialChanges}</p>}
       {onChanges && result.value.isRepository && (
         <button type="button" onClick={onChanges}>
-          查看差异
+          {messages.viewDiff}
         </button>
       )}
     </div>

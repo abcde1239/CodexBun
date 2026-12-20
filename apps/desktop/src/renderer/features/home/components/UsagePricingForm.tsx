@@ -1,11 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { usageRateFields, type UsagePricing, type UsageRates } from "@shared/app/usageStats";
 
+import { usageMessages } from "../usage.messages";
+
+const { pricing: text } = usageMessages;
 const labels = {
-  input: "普通输入",
-  cached: "缓存读取",
-  cacheWrite: "缓存写入",
-  output: "输出",
+  input: text.uncachedInput,
+  cached: usageMessages.cacheRead,
+  cacheWrite: usageMessages.cacheWrite,
+  output: usageMessages.output,
 };
 
 export function UsagePricingForm({
@@ -42,9 +45,9 @@ export function UsagePricingForm({
     try {
       await save({ provider, model, rates });
       setSelected(remove ? "" : JSON.stringify([provider, model]));
-      setNotice(remove ? "已移除单价。" : "已保存单价。");
+      setNotice(remove ? text.removed : text.saved);
     } catch {
-      setNotice("无法保存单价。请检查供应商、模型和价格后重试。");
+      setNotice(text.saveFailed);
     } finally {
       setSaving(false);
     }
@@ -52,13 +55,10 @@ export function UsagePricingForm({
 
   return (
     <details>
-      <summary>设置估算单价</summary>
-      <p>
-        按供应商和模型 ID 设置每百万 Token 的美元价格。填入 0
-        表示该类免费。变更只适用于之后记录的样本。估算基于本机记录与手动单价，不代表账单。
-      </p>
+      <summary>{text.summary}</summary>
+      <p>{text.description}</p>
       <label className="usage-pricing-choice">
-        供应商与模型
+        {text.providerAndModel}
         <select
           value={current ? selected : ""}
           disabled={saving}
@@ -67,7 +67,7 @@ export function UsagePricingForm({
             setNotice("");
           }}
         >
-          <option value="">手动输入 ID</option>
+          <option value="">{text.enterIds}</option>
           {pricing.map(({ provider, model }) => {
             const key = JSON.stringify([provider, model]);
             return (
@@ -80,7 +80,7 @@ export function UsagePricingForm({
       </label>
       <form key={selected} className="usage-pricing-form" onSubmit={submit}>
         <label>
-          供应商 ID
+          {text.providerId}
           <input
             name="provider"
             required
@@ -91,7 +91,7 @@ export function UsagePricingForm({
           />
         </label>
         <label>
-          模型 ID
+          {text.modelId}
           <input
             name="model"
             required
@@ -118,11 +118,11 @@ export function UsagePricingForm({
         ))}
         <div className="usage-actions">
           <button type="submit" disabled={loading || saving}>
-            保存单价
+            {text.save}
           </button>
           {current?.rates && (
             <button type="submit" value="remove" formNoValidate disabled={loading || saving}>
-              移除单价
+              {text.remove}
             </button>
           )}
         </div>

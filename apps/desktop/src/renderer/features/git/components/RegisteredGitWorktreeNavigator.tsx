@@ -1,3 +1,4 @@
+import { gitMessages as copy } from "../locale";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useRef, useState } from "react";
 import type { Workspace } from "@shared/workspace/workspace";
@@ -31,7 +32,7 @@ export function RegisteredGitWorktreeNavigator({
     try {
       setWorktrees(await getRegisteredGitWorktrees(workspacePath));
     } catch {
-      setError("无法查找工作树，请重试。");
+      setError(copy.findWorktreeError);
     } finally {
       pending.current = false;
       setBusy(null);
@@ -40,7 +41,7 @@ export function RegisteredGitWorktreeNavigator({
 
   async function open(path: string) {
     if (!onOpenRegisteredWorktree || projectNavigationBlocked || pending.current) return;
-    const message = "无法打开该工作树，请重新查找。若当前项目无法切换，请稍后重试。";
+    const message = copy.openWorktreeError;
     pending.current = true;
     setBusy("open");
     setError("");
@@ -55,24 +56,20 @@ export function RegisteredGitWorktreeNavigator({
   }
 
   return (
-    <section className="git-worktree-group" aria-label="已登记的关联工作树">
-      <h3>已登记的关联工作树</h3>
-      <p>
-        {onOpenRegisteredWorktree
-          ? "打开已登记为项目的工作树。可在设置的 Worktrees 页创建工作树。"
-          : "当前面板仅支持查找已登记的关联工作树。"}
-      </p>
+    <section className="git-worktree-group" aria-label={copy.registeredWorktrees}>
+      <h3>{copy.registeredWorktrees}</h3>
+      <p>{onOpenRegisteredWorktree ? copy.registeredWorktreesHint : copy.findRegisteredOnly}</p>
       <button type="button" disabled={busy !== null} onClick={() => void discover()}>
-        {worktrees ? "重新查找工作树" : "查找工作树"}
+        {worktrees ? copy.findAgain : copy.findWorktrees}
       </button>
       {busy && (
         <LoadingSkeleton
           scene={busy === "discover" ? "resource-list" : "control"}
-          label={busy === "discover" ? "正在查找工作树" : "正在打开工作树"}
+          label={busy === "discover" ? copy.findingWorktrees : copy.openingWorktree}
         />
       )}
       {error && <p role="alert">{error}</p>}
-      {worktrees?.length === 0 && <p role="status">没有找到其他已登记的关联工作树。</p>}
+      {worktrees?.length === 0 && <p role="status">{copy.noOtherWorktrees}</p>}
       {!!worktrees?.length && (
         <ul>
           {worktrees.map(({ path }) => (
@@ -85,7 +82,7 @@ export function RegisteredGitWorktreeNavigator({
                   onClick={() => void open(path)}
                 >
                   <span className="git-worktree-path">
-                    打开 <bdi>{path}</bdi>
+                    {copy.openWorktree} <bdi>{path}</bdi>
                   </span>
                 </button>
               ) : (

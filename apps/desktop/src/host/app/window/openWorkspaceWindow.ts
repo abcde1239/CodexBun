@@ -1,3 +1,4 @@
+import { inboundAgentRequests } from "./rpc/inboundAgentRequests.ts";
 import { diagnostics } from "../observability/diagnostics.ts";
 import { agentDiagnosticsRequests } from "./rpc/agentDiagnosticsRequests.ts";
 import { launchVerifiedUpdate } from "../../platform/windows/updates/install.ts";
@@ -10,6 +11,7 @@ import { pairingRequests } from "./rpc/pairingRequests.ts";
 import { browserRequests } from "./rpc/browserRequests.ts";
 import { providerRequests } from "./rpc/providerRequests.ts";
 import { resourceRequests } from "./rpc/resourceRequests.ts";
+import { externalAgentRequests } from "./rpc/externalAgentRequests.ts";
 import { chatRequests } from "./rpc/chatRequests.ts";
 import { projectsRequests } from "./rpc/projectsRequests.ts";
 import { integrationsRequests } from "./rpc/integrationsRequests.ts";
@@ -451,6 +453,7 @@ export async function openWorkspaceWindow(
   );
   function notifyOtherViews(settings: ReturnType<typeof providers.settings>, switched: boolean) {
     if (switched) {
+      inbound.stop();
       computerSessionGrants.clear();
       startupModels.invalidate();
       publishResources();
@@ -464,10 +467,22 @@ export async function openWorkspaceWindow(
     cli.selected,
     catalogOwner.signal,
   );
+  const inbound = inboundAgentRequests(
+    workspace,
+    catalogOwner.signal,
+    () => !closing && !backgrounded,
+    (text) => Utils.clipboardWriteText(text),
+    (text, signal, name) =>
+      ask(`允许将来自「${name}」的 A2A 任务发送给当前供应商并返回结果？`, text, signal, false),
+    binary,
+    Utils.paths.userData,
+  );
   const rpc = BrowserView.defineRPC<DesktopRPC>({
     handlers: {
       requests: {
         ...chatRequests(workspace),
+        inboundAgent: inbound.request,
+        ...externalAgentRequests(workspace, Utils.paths.userData, catalogOwner.signal),
         ...agentDiagnosticsRequests({
           owner: diagnosticsOwner,
           available: () => !closing && !backgrounded,
@@ -794,6 +809,7 @@ export async function openWorkspaceWindow(
   const notifyCatalog = (event: DesktopCatalogChanged) => rpc.send.desktopCatalogChanged(event);
   function notifyProvider(event: import("@shared/settings/providerSettings.ts").ProviderChange) {
     if (event.switched) {
+      inbound.stop();
       computerSessionGrants.clear();
       startupModels.invalidate();
     }
@@ -900,6 +916,7 @@ export async function openWorkspaceWindow(
       if (tray?.visible()) {
         notificationFocused = false;
         backgrounded = true;
+        inbound.stop();
         window.hide();
       } else {
         void shutdown().then(() => window.close());

@@ -1,4 +1,5 @@
 import { useState, type CSSProperties, type PointerEvent } from "react";
+import { appearanceMessages } from "./appearanceLocale";
 
 type Hsv = { hue: number; saturation: number; brightness: number };
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
@@ -53,7 +54,7 @@ export function ThemeSpectrum({
       <div
         className="theme-spectrum-field"
         role="group"
-        aria-label="饱和度与明度"
+        aria-label={appearanceMessages.spectrum.saturationBrightness}
         style={{ backgroundColor: `hsl(${hsv.hue} 100% 50%)` }}
         onPointerDown={(event) => {
           if (
@@ -80,7 +81,11 @@ export function ThemeSpectrum({
       <div className="theme-spectrum-channels">
         {(["hue", "saturation", "brightness"] as const).map((key) => {
           const isHue = key === "hue";
-          const label = { hue: "色相", saturation: "饱和度", brightness: "明度" }[key];
+          const label = {
+            hue: appearanceMessages.spectrum.hue,
+            saturation: appearanceMessages.spectrum.saturation,
+            brightness: appearanceMessages.spectrum.brightness,
+          }[key];
           const maximum = isHue ? 360 : 100;
           const value = Math.round(isHue ? hsv.hue : hsv[key] * 100);
           const gradient = isHue
@@ -107,7 +112,7 @@ export function ThemeSpectrum({
               <label>
                 <input
                   type="number"
-                  aria-label={label + "数值"}
+                  aria-label={appearanceMessages.colorValue(label)}
                   min={0}
                   max={maximum}
                   step={1}
@@ -124,7 +129,7 @@ export function ThemeSpectrum({
         <label>
           HEX{" "}
           <input
-            aria-label="HEX 色号"
+            aria-label={appearanceMessages.spectrum.hex}
             value={input}
             maxLength={7}
             spellCheck={false}

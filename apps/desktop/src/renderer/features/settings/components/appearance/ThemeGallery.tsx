@@ -7,6 +7,7 @@ import {
 } from "@shared/app/workbenchTheme";
 import { wallpaperThemes } from "@renderer/services/platform/wallpaperThemes";
 import { useWallpaperImage } from "../../preferences/workbenchThemePreference";
+import { appearanceMessages } from "./appearanceLocale";
 import "./theme-gallery.css";
 
 function ThemeSample({ id }: { id: string }) {
@@ -93,7 +94,9 @@ function ThemeSample({ id }: { id: string }) {
           <span className="theme-sample-input" />
         </span>
       ))}
-      {sample === null && <span className="theme-sample-error">预览不可用</span>}
+      {sample === null && (
+        <span className="theme-sample-error">{appearanceMessages.gallery.previewUnavailable}</span>
+      )}
     </span>
   );
 }
@@ -148,13 +151,13 @@ export function ThemeGallery({
         ?.querySelector<HTMLButtonElement>(".theme-gallery-close")
         ?.focus({ preventScroll: true });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "未能删除主题。");
+      setError(cause instanceof Error ? cause.message : appearanceMessages.gallery.deleteError);
     } finally {
       setBusy(false);
     }
   }
   const items = [
-    ...workbenchThemes.map(({ value, label }) => ({ id: value, name: label })),
+    ...workbenchThemes.map(({ value }) => ({ id: value, name: appearanceMessages.defaultTheme })),
     ...catalog,
   ];
   return (
@@ -171,11 +174,11 @@ export function ThemeGallery({
       }}
     >
       <header>
-        <h2 id={title}>主题库</h2>
+        <h2 id={title}>{appearanceMessages.gallery.title}</h2>
         <button
           type="button"
           className="theme-gallery-close"
-          aria-label="关闭主题库"
+          aria-label={appearanceMessages.gallery.close}
           onClick={onDismiss}
         >
           <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -193,7 +196,7 @@ export function ThemeGallery({
                 type="button"
                 className="theme-tile-select"
                 aria-pressed={active}
-                aria-label={`应用主题：${item.name}`}
+                aria-label={appearanceMessages.applyTheme(item.name)}
                 title={item.name}
                 onClick={() => onChoose(item.id)}
               >
@@ -213,8 +216,8 @@ export function ThemeGallery({
                 <button
                   type="button"
                   className="theme-tile-remove"
-                  title="删除主题"
-                  aria-label={`删除主题：${item.name}`}
+                  title={appearanceMessages.gallery.delete}
+                  aria-label={appearanceMessages.deleteTheme(item.name)}
                   onClick={() => setTarget(item)}
                 >
                   <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -238,10 +241,13 @@ export function ThemeGallery({
           }}
         >
           <h2 id={question}>
-            删除「<bdi>{target.name}</bdi>」？
+            {appearanceMessages.gallery.questionBefore}
+            <bdi>{target.name}</bdi>
+            {appearanceMessages.gallery.questionAfter}
           </h2>
           <p>
-            {target.id === selected && "删除后将恢复默认主题。"}仅删除本机副本，原始主题包不受影响。
+            {target.id === selected && appearanceMessages.gallery.restoreDefault}
+            {appearanceMessages.gallery.localOnly}
           </p>
           {error && (
             <p role="alert" className="settings-center-error">
@@ -250,10 +256,10 @@ export function ThemeGallery({
           )}
           <div className="workbench-theme-actions">
             <button type="button" onClick={cancel} disabled={busy}>
-              取消
+              {appearanceMessages.cancel}
             </button>
             <button type="button" disabled={busy} onClick={() => void remove(target)}>
-              确认删除
+              {appearanceMessages.gallery.confirmDelete}
             </button>
           </div>
         </dialog>

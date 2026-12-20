@@ -1,3 +1,4 @@
+import { navigationMessages as navLabels } from "@renderer/features/app/navigationLocale";
 import { useId, useRef, useState, useEffect, type ReactNode } from "react";
 import type { Workspace, WorkspaceThreads } from "@shared/workspace/workspace.ts";
 import type { ChatBodyHit } from "@shared/conversation/chatBodySearch.ts";
@@ -86,8 +87,8 @@ export function SidebarHeader({
             ref={search}
             className="sidebar-search-toggle"
             type="button"
-            aria-label="搜索项目和会话"
-            data-hover-tag="搜索项目和会话"
+            aria-label={navLabels.search}
+            data-hover-tag={navLabels.search}
             aria-expanded={open}
             aria-controls={open ? `${id}-search` : undefined}
             onClick={() => setOpen(!open)}

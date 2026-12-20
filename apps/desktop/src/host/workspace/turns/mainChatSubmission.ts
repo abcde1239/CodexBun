@@ -50,3 +50,17 @@ export type Submission = {
   resourceOffsets?: number[];
   editFrom?: SubmitMessage["editFrom"];
 };
+
+export function submissionAttachmentDisplay(
+  images: string[],
+  attachments: readonly import("@shared/composer/attachmentInput.ts").ComposerFileAttachment[],
+) {
+  return {
+    ...(images.length && {
+      imageAttachments: images.map((url, index) => ({ name: `附件 ${index + 1}`, index, url })),
+    }),
+    ...(attachments.length && {
+      fileAttachments: attachments.map(({ name }, index) => ({ name, index })),
+    }),
+  };
+}

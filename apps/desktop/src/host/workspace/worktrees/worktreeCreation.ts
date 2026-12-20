@@ -5,7 +5,7 @@ import { discoverRegisteredGitWorktreePaths, openRepo } from "../../tools/git/re
 import { runGit } from "../../tools/git/process.ts";
 import { withWorktreeDirectories, worktreeParentIdentity } from "../../tools/git/worktreeParent.ts";
 import { prepareEnvironmentAction } from "../projects/environmentAction.ts";
-import type { ConfirmBoundedGitMutation } from "../projects/projectTools.ts";
+import type { ConfirmBoundedGitMutation } from "../turns/windowApprovals.ts";
 
 export async function fetchBeforeCreation(
   source: string,

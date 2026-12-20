@@ -46,28 +46,35 @@ function assertNoHostImports(root: string, forbidden: readonly string[]) {
           : undefined;
       for (const path of new Set([target, attempted])) {
         if (!path) continue;
-        const domain = relative(host, path).split(sep)[0].toLowerCase();
+        const [root, sibling] = relative(host, path).split(sep);
+        const domain = root === ".." ? sibling?.toLowerCase() : root.toLowerCase();
         expect(forbidden, `${relative(host, source)} → ${fileName}`).not.toContain(domain);
       }
     }
   }
 }
 
-test.each(["execution", "delegation"])(
-  "orchestration/%s does not import workspace or app, even for types",
+const layers = ["app", "workspace", "orchestration", "codex", "tools", "platform"] as const;
+const allowed: Record<(typeof layers)[number], readonly string[]> = {
+  app: layers,
+  workspace: ["orchestration", "codex", "tools", "platform"],
+  orchestration: [],
+  codex: ["platform"],
+  tools: ["platform"],
+  platform: [],
+};
+test.each(layers)(
+  "host/%s respects dependency direction including type and literal dynamic imports",
   (layer) => {
-    expect(existsSync(join(host, "workspace", layer))).toBe(false);
-    assertNoHostImports(join("orchestration", layer), ["workspace", "app"]);
+    assertNoHostImports(layer, [
+      "renderer",
+      "index.ts",
+      ...layers.filter((other) => other !== layer && !allowed[layer].includes(other)),
+    ]);
   },
 );
 
-test("orchestration/delegation does not import Codex or tools, even for types", () => {
-  assertNoHostImports(join("orchestration", "delegation"), ["codex", "tools"]);
-});
-
-test.each([
-  ["tools", "codex"],
-  ["codex", "tools"],
-])("host/%s does not directly import host/%s, even for types", (source, forbidden) => {
-  assertNoHostImports(source, [forbidden]);
+test("execution and delegation stay outside workspace", () => {
+  for (const folder of ["execution", "delegation"])
+    expect(existsSync(join(host, "workspace", folder))).toBe(false);
 });

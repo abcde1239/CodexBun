@@ -7,12 +7,20 @@ import { SettingsIconButton } from "../controls/SettingsIconButton";
 import { SettingsSelectRow } from "../controls/SettingsSelectRow";
 import { useFileDestination } from "../../preferences/browserPreferences";
 import { projectEditorOptions } from "./projectEditorOptions";
+import { settingsNavigation } from "../../locale";
+import { generalPageMessages } from "../general/generalPageLocale";
+
 const shells = [
   { value: "powershell", label: "PowerShell" },
-  { value: "cmd", label: "命令提示符 (cmd)" },
+  { value: "cmd", label: generalPageMessages.commandPrompt },
   { value: "bash", label: "Bash" },
   { value: "wsl", label: "WSL" },
 ] as const;
+
+const editorOptions = projectEditorOptions.map((option) => ({
+  ...option,
+  label: generalPageMessages.editorLabels[option.value],
+}));
 
 export function DefaultEnvironmentSettings({ children }: { children?: ReactNode }) {
   const fileDestination = useFileDestination();
@@ -33,7 +41,7 @@ export function DefaultEnvironmentSettings({ children }: { children?: ReactNode 
         },
         () => {
           if (current) {
-            setMessage("无法读取默认打开方式，请重新载入。");
+            setMessage(generalPageMessages.environmentReadError);
             setBusy(false);
           }
         },
@@ -49,10 +57,10 @@ export function DefaultEnvironmentSettings({ children }: { children?: ReactNode 
     setMessage("");
     try {
       setConfig(await (await getDesktopRpc()).request.saveDefaultEnvironment({ config: next }));
-      setMessage("已保存默认打开方式。");
+      setMessage(generalPageMessages.environmentSaved);
     } catch {
       setConfig(undefined);
-      setMessage("未能保存默认打开方式。请重新载入当前配置后再修改。");
+      setMessage(generalPageMessages.environmentSaveError);
     } finally {
       setBusy(false);
     }
@@ -61,11 +69,11 @@ export function DefaultEnvironmentSettings({ children }: { children?: ReactNode 
   return (
     <section className="settings-center-section">
       <div className="settings-heading-actions">
-        <h3>常规</h3>
-        {busy && config && <LoadingIndicator label="正在保存默认打开方式" />}
+        <h3>{settingsNavigation.sections.general}</h3>
+        {busy && config && <LoadingIndicator label={generalPageMessages.savingEnvironment} />}
         <SettingsIconButton
           icon="refresh"
-          label="重新载入默认打开方式"
+          label={generalPageMessages.reloadEnvironment}
           disabled={busy}
           onClick={() => {
             setConfig(undefined);
@@ -77,24 +85,24 @@ export function DefaultEnvironmentSettings({ children }: { children?: ReactNode 
       </div>
       {children}
       <SettingsSelectRow
-        title="项目文件链接"
-        description="选择从会话打开项目文件的位置。可在「环境」中为各项目指定编辑器。"
+        title={generalPageMessages.fileLinks}
+        description={generalPageMessages.fileLinksDescription}
         value={fileDestination.value}
         options={[
-          { value: "preview", label: "工作台文件预览" },
-          { value: "editor", label: "项目编辑器" },
+          { value: "preview", label: generalPageMessages.filePreview },
+          { value: "editor", label: generalPageMessages.projectEditor },
         ]}
         onChange={fileDestination.choose}
       />
       {fileDestination.saveError && (
-        <p role="alert">当前窗口已应用文件打开偏好，无法保存到此设备。</p>
+        <p role="alert">{generalPageMessages.fileDestinationSaveError}</p>
       )}
       {config && (
         <>
           <SettingsSelectRow
-            title="默认文件打开位置"
-            description="打开项目文件时使用。系统默认应用按 Windows 的文件关联打开常见文本文件，项目环境设置优先。"
-            options={projectEditorOptions}
+            title={generalPageMessages.defaultEditor}
+            description={generalPageMessages.defaultEditorDescription}
+            options={editorOptions}
             disabled={busy}
             value={config.editor}
             onChange={(value) => {
@@ -103,8 +111,8 @@ export function DefaultEnvironmentSettings({ children }: { children?: ReactNode 
             }}
           />
           <SettingsSelectRow
-            title="集成终端 Shell"
-            description="新建项目终端时使用。已保存的项目环境配置优先。"
+            title={generalPageMessages.terminalShell}
+            description={generalPageMessages.terminalShellDescription}
             options={shells}
             disabled={busy}
             value={config.shell}
@@ -116,8 +124,8 @@ export function DefaultEnvironmentSettings({ children }: { children?: ReactNode 
         </>
       )}
       {busy && !config && (
-        <div role="status" aria-label="正在读取默认打开方式">
-          <LoadingSkeleton scene="settings-pair" label="正在读取默认打开方式" />
+        <div role="status" aria-label={generalPageMessages.loadingEnvironment}>
+          <LoadingSkeleton scene="settings-pair" label={generalPageMessages.loadingEnvironment} />
         </div>
       )}
       {message && <p role="status">{message}</p>}

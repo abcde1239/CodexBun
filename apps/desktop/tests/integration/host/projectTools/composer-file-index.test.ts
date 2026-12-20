@@ -307,3 +307,72 @@ test("uses a conservative basename-only fuzzy fallback without expanding the acc
     await index.close();
   }
 });
+test.each(["removed", "expired", "miss", "invalidated"])(
+  "rechecks older large-project hits and rescans on %s",
+  async (reason) => {
+    const { cwd, base } = await fixture();
+    const time = vi.spyOn(Date, "now").mockReturnValue(1000);
+    const walk = vi.spyOn(projectFiles, "walkProjectFiles");
+
+    const index = projectFileIndex(base, new AbortController().signal);
+    try {
+      await writeFile(join(cwd, "one.txt"), "one");
+      walk.mockImplementationOnce(async function* () {
+        for (let i = 0; i < 2000; i++) yield { path: `dir/${i}.ts`, revision: "" };
+        yield { path: "one.txt", revision: "" };
+      });
+      await index.suggest(cwd, "one.txt");
+      time.mockReturnValue(8000);
+      expect((await index.suggest(cwd, "one.txt")).matches).toEqual([{ path: "one.txt" }]);
+      expect(walk).toHaveBeenCalledTimes(1);
+      if (reason === "removed") await rm(join(cwd, "one.txt"));
+      if (reason === "expired") time.mockReturnValue(31_000);
+      if (reason === "invalidated") index.invalidate(cwd);
+      if (reason === "miss") await writeFile(join(cwd, "two.txt"), "two");
+      const query = reason === "miss" ? "two.txt" : "one.txt";
+      expect((await index.suggest(cwd, query)).matches).toEqual(
+        reason === "removed" ? [] : [{ path: query }],
+      );
+      expect(walk).toHaveBeenCalledTimes(2);
+    } finally {
+      await index.close();
+    }
+  },
+);
+
+test("retires idle path snapshots at their original deadlines and clears timers on last close", async () => {
+  const { cwd, base } = await fixture();
+  const first = projectFileIndex(base, new AbortController().signal);
+  const second = projectFileIndex(base, new AbortController().signal);
+  const walk = vi
+    .spyOn(projectFiles, "walkProjectFiles")
+    .mockImplementation(async function* (path) {
+      const count = path === cwd ? 1 : 1000;
+      for (let i = 0; i < count; i++) yield { path: `file-${i}.ts`, revision: "" };
+    });
+  vi.useFakeTimers();
+  try {
+    await first.suggest(cwd, "file");
+    await first.suggest(base, "file");
+    await first.close();
+    vi.advanceTimersByTime(4900);
+    await second.suggest(cwd, "file");
+    expect(walk).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(2);
+    vi.advanceTimersByTime(100);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(25000);
+    expect(vi.getTimerCount()).toBe(0);
+    await second.suggest(cwd, "file");
+    expect(vi.getTimerCount()).toBe(1);
+    second.invalidate(cwd);
+    expect(vi.getTimerCount()).toBe(0);
+    await second.suggest(cwd, "file");
+    await second.close();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+    await first.close();
+    await second.close();
+  }
+});

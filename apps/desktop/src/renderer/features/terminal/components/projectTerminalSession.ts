@@ -1,3 +1,4 @@
+import { terminalMessages as copy } from "../locale";
 import type { IDisposable, ITheme, Terminal } from "@xterm/xterm";
 import type { FitAddon } from "@xterm/addon-fit";
 import {
@@ -23,7 +24,7 @@ const POLL_IDLE_MS = 100;
 const INPUT_LIMIT = 65_536;
 const utf8 = new TextEncoder();
 const READ_RETRY_MS = [200, 500, 1000] as const;
-const unconfirmedWrite = "无法确认终端已收到输入；未重发。";
+const unconfirmedWrite = copy.writeUnconfirmed;
 
 // The host owns one terminal per window. A quick close/reopen must wait until
 // the old open has either failed or yielded a session that we have closed.
@@ -173,7 +174,7 @@ export function attachProjectTerminal(
     } catch {
       if (scope === owner) {
         const retry = READ_RETRY_MS[readFailures++];
-        if (retry === undefined) fail("无法读取终端输出。请重新启动终端。");
+        if (retry === undefined) fail(copy.outputFailed);
         else {
           delay = retry;
           updateRunning();
@@ -189,7 +190,7 @@ export function attachProjectTerminal(
     update({
       kind: "running",
       truncated,
-      notice: readFailures ? "暂时无法读取终端；正在重试。" : inputNotice,
+      notice: readFailures ? copy.readRetry : inputNotice,
     });
   }
 
@@ -221,7 +222,7 @@ export function attachProjectTerminal(
     if (!visible || !acceptsInput || !data) return;
     const bytes = utf8.encode(data).byteLength;
     if (nextInputBytes + bytes > INPUT_LIMIT) {
-      fail("终端输入队列已满。未重发输入，请重新启动终端。");
+      fail(copy.inputQueueFull);
       return;
     }
     if (inputNotice) {
@@ -323,8 +324,8 @@ export function attachProjectTerminal(
       fit = new FitAddon();
       view.loadAddon(fit);
       view.open(viewport);
-      view.textarea?.setAttribute("aria-label", "终端输入");
-      view.textarea?.setAttribute("aria-description", "按 Shift+Tab 离开终端。");
+      view.textarea?.setAttribute("aria-label", copy.input);
+      view.textarea?.setAttribute("aria-description", copy.leaveInput);
       // Do not subscribe to onData/onBinary: xterm sends unsolicited protocol
       // responses through those same events. Only trusted local input is routed.
       subscriptions.push(
@@ -406,7 +407,7 @@ export function attachProjectTerminal(
           // Read from the user event only. Never send a line break, escape, or control
           // code that could submit the pasted command or change terminal modes.
           if (/[\p{Cc}\u2028\u2029]/u.test(data) || utf8.encode(data).byteLength > INPUT_LIMIT) {
-            inputNotice = "仅支持粘贴不含控制字符的单行文本。";
+            inputNotice = copy.invalidPaste;
             if (scope) updateRunning();
             return;
           }
@@ -457,7 +458,7 @@ export function attachProjectTerminal(
       void flushSize();
       void poll();
     } catch {
-      fail("无法启动 PowerShell 终端。");
+      fail(copy.startFailed);
     }
   }
 

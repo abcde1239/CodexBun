@@ -1,3 +1,5 @@
+import { locale, type Locale } from "@codexbun/presentation/locale";
+import { isSupportedLocale, localeKey } from "@codexbun/presentation/localePreference";
 import { useEffect, useState } from "react";
 import { Appearance } from "react-native";
 import * as Store from "expo-secure-store";
@@ -5,6 +7,7 @@ import { settingsMessages } from "../../features/settings/settings";
 import type { Theme } from "../../features/settings/SettingsCenter";
 
 export function useCompanionPreferences() {
+  const [language, setLanguage] = useState<Locale>(locale);
   const [follow, setFollow] = useState(true);
   const [theme, setTheme] = useState<Theme>("auto");
   const [responseNotifications, setResponseNotifications] = useState(true);
@@ -13,12 +16,15 @@ export function useCompanionPreferences() {
   useEffect(() => {
     let live = true;
     Promise.all([
+      // A cold start while locked may have fallen back before secure storage was ready.
+      Store.getItemAsync(localeKey).catch(() => null),
       Store.getItemAsync("codexbun.followReplies"),
       Store.getItemAsync("codexbun.theme"),
       Store.getItemAsync("codexbun.responseNotifications"),
     ])
-      .then(([following, storedTheme, notifications]) => {
+      .then(([savedLanguage, following, storedTheme, notifications]) => {
         if (!live) return;
+        if (isSupportedLocale(savedLanguage)) setLanguage(savedLanguage);
         setFollow(following !== "false");
         const next = storedTheme === "dark" || storedTheme === "light" ? storedTheme : "auto";
         Appearance.setColorScheme(next);
@@ -46,6 +52,8 @@ export function useCompanionPreferences() {
     }
   };
 
+  const saveLanguage = (value: Locale) =>
+    savePreference(localeKey, value, () => setLanguage(value));
   const saveFollow = (value: boolean) =>
     savePreference("codexbun.followReplies", String(value), () => setFollow(value));
   const saveTheme = (value: Theme) =>
@@ -59,6 +67,8 @@ export function useCompanionPreferences() {
     );
 
   return {
+    language,
+    saveLanguage,
     follow,
     theme,
     responseNotifications,

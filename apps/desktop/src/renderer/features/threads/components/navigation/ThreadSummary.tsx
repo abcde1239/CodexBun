@@ -1,3 +1,8 @@
+import {
+  ExternalChildren,
+  useExternalRows,
+  type ExternalTaskRoute,
+} from "../../../externalAgents/ExternalChildren";
 import { threadSummary as messages } from "../../locale";
 import { locale } from "@codexbun/presentation/locale";
 import { GeneratedArtifactPreview } from "@renderer/features/messages/components/GeneratedArtifactPreview";
@@ -221,6 +226,7 @@ export function ThreadSummary({
   onAddSource,
   onOpenChanges,
   onOpenSideChat,
+  onOpenExternalTask,
   onOpenChild,
   childNavigationBlocked,
   restoreChildFocus,
@@ -239,6 +245,7 @@ export function ThreadSummary({
   onAddSource?: () => void;
   onOpenChanges: () => void;
   onOpenSideChat?: (thread: AttachedThread, opener: HTMLButtonElement) => void;
+  onOpenExternalTask?: (task: ExternalTaskRoute, opener: HTMLButtonElement) => void;
   onOpenChild?: (childId: string, name?: string) => Promise<boolean>;
   childNavigationBlocked?: boolean;
   restoreChildFocus?: string;
@@ -337,12 +344,14 @@ export function ThreadSummary({
   const task = isChildThread
     ? turns?.find((turn) => turn.threadId === threadId && turn.turnId)?.prompt.trim()
     : undefined;
+  const external = useExternalRows(workspace.path, threadId, !isChildThread, visible);
+  const hasChildren = childIds.length > 0 || external.rows.length > 0;
   const available =
     Boolean(check) ||
     outputs.length > 0 ||
     Boolean(task) ||
     hasSources ||
-    childIds.length > 0 ||
+    hasChildren ||
     attachedThreads.length > 0 ||
     (repository.phase === "ready" && repository.autoOpen);
   useLayoutEffect(() => onContentChange(available), [available, onContentChange]);
@@ -412,12 +421,7 @@ export function ThreadSummary({
           )}
         </SummarySection>
       ) : repository.phase === "unavailable" &&
-        (check ||
-          task ||
-          outputs.length ||
-          hasSources ||
-          childIds.length > 0 ||
-          onOpenSideChat) ? null : (
+        (check || task || outputs.length || hasSources || hasChildren || onOpenSideChat) ? null : (
         <p role="status">
           {repository.phase === "error" ? messages.changesFailed : messages.empty}
         </p>
@@ -480,9 +484,8 @@ export function ThreadSummary({
           ))}
         </SummarySection>
       )}
-      {childIds.length > 0 && (
+      {hasChildren && (
         <section className="thread-summary-child-group">
-          <h2>{messages.subagents}</h2>
           <ChildTaskList
             ids={childIds}
             workspacePath={workspace.path}
@@ -498,6 +501,14 @@ export function ThreadSummary({
             blocked={childNavigationBlocked}
             restoreFocus={restoreChildFocus}
             onRestoreFocus={onRestoreChildFocus}
+            external={
+              external.rows.length
+                ? {
+                    count: external.rows.length,
+                    content: <ExternalChildren {...external} onOpen={onOpenExternalTask} />,
+                  }
+                : undefined
+            }
           />
         </section>
       )}

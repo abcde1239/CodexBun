@@ -23,13 +23,13 @@ import {
 } from "../../codex/threads/projectThreads.ts";
 import { validateImageInputs } from "@shared/composer/imageInput.ts";
 import type { ComposerFileAttachment } from "@shared/composer/attachmentInput.ts";
-import { submissionAttachmentDisplay } from "./turnCommands.ts";
+import { submissionAttachmentDisplay } from "./mainChatSubmission.ts";
 import type { DurableQueueRow } from "@shared/conversation/queueRecovery.ts";
 import { validQueueId } from "./messageQueue.ts";
 import { CONTINUE_PROMPT } from "@shared/conversation/conversation.ts";
 import type { Workspace } from "@shared/workspace/workspace.ts";
 import { assertFullAccessAvailable, type SendPolicy } from "../../codex/turns/permissionAdapter.ts";
-import { engineOverrideArgs } from "../../codex/runtime/engineOverrides.ts";
+import { mainChatEngineKey } from "../../codex/runtime/engineOverrides.ts";
 import { projectHasOperation } from "../projects/projectTools.ts";
 import { rejectArchivedRoute } from "../threads/threadCatalog.ts";
 import { UnconfirmedEditRevert } from "../../codex/turns/editResend.ts";
@@ -418,16 +418,19 @@ export function createMainChatExecution({
       const providerChanged = existing?.providerSelectionChanged?.() === true;
       // Recipient grants never cross a physical connection. Preserve a chat's
       // verified connection for ordinary and selected turns with the same policy.
+      const settingsChanged =
+        existingRoute &&
+        existingRoute.engineOverridesKey !== mainChatEngineKey(options.readEngineOverrides?.());
       const reuseComputerConnection =
         existingRoute &&
         (computerSelected || existingRoute.computerUsed) &&
         mode === existingRoute.mode &&
         submission.agentsConcurrencyLimit === existingRoute.agentsConcurrencyLimit &&
-        existingRoute.engineOverridesKey ===
-          JSON.stringify(engineOverrideArgs(options.readEngineOverrides?.()));
+        !settingsChanged;
       const renew =
         existing &&
         (editFrom ||
+          settingsChanged ||
           (!reuseComputerConnection &&
             (computerSelected || existingRoute?.computerUsed || mode !== "read-only")) ||
           retired.has(existing) ||

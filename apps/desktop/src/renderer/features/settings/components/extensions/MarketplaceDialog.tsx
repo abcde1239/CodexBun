@@ -1,3 +1,5 @@
+import { LoadingIndicator } from "@renderer/features/app/components/LoadingIndicator";
+import { pluginMessages } from "./pluginLocale";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { publishResourceChange } from "@renderer/services/composer/resourceEvents";
 import { getDesktopRpc, isDesktop } from "@renderer/services/platform/electrobun";
@@ -5,6 +7,8 @@ import { openExternalHttpsLink } from "@renderer/services/platform/externalWebLi
 import type { ResourceChange } from "@shared/resources/resourceManagement";
 import "./marketplace-dialog.css";
 import "../controls/settings-text-fields.css";
+
+const { marketplace: copy } = pluginMessages;
 
 export function MarketplaceDialog({
   onDismiss,
@@ -61,7 +65,7 @@ export function MarketplaceDialog({
       const rpc = await getDesktopRpc();
       await rpc.request.changeManagedResource(request, { maxRequestTime: 310_000 });
     } catch {
-      setError("添加市场失败，请检查市场来源、网络或 Codex 策略后重试。");
+      setError(copy.addError);
       return;
     } finally {
       publishResourceChange();
@@ -96,13 +100,13 @@ export function MarketplaceDialog({
         }}
       >
         <div className="marketplace-dialog-header">
-          <h2 id={title}>添加插件市场</h2>
-          <button type="button" aria-label="关闭" disabled={busy} onClick={dismiss}>
+          <h2 id={title}>{copy.title}</h2>
+          <button type="button" aria-label={copy.close} disabled={busy} onClick={dismiss}>
             <span aria-hidden="true">×</span>
           </button>
         </div>
         <p id={help}>
-          从 GitHub 仓库、Git 地址或本地文件夹添加。
+          {copy.help}
           <a
             href="https://developers.openai.com/codex/plugins"
             target="_blank"
@@ -111,15 +115,15 @@ export function MarketplaceDialog({
               if (!isDesktop) return;
               event.preventDefault();
               void openExternalHttpsLink(event.currentTarget.href).catch(() => {
-                setError("无法打开插件市场文档。");
+                setError(copy.docsError);
               });
             }}
           >
-            了解更多
+            {copy.learnMore}
           </a>
         </p>
         <label>
-          来源
+          {copy.source}
           <input
             ref={sourceInput}
             className="settings-path-input"
@@ -127,12 +131,12 @@ export function MarketplaceDialog({
             maxLength={2048}
             value={source}
             disabled={busy}
-            placeholder="owner/repo 或 git@github.com:owner/repo.git"
+            placeholder={copy.sourcePlaceholder}
             onChange={(event) => setSource(event.target.value)}
           />
         </label>
         <label>
-          Git 引用
+          {copy.gitRef}
           <input
             className="settings-path-input"
             name="refName"
@@ -141,7 +145,7 @@ export function MarketplaceDialog({
           />
         </label>
         <label>
-          稀疏检出路径（每行一项）
+          {copy.sparsePaths}
           <textarea
             className="settings-text-editor settings-code-editor settings-editor-four-rows"
             name="sparsePaths"
@@ -154,10 +158,10 @@ export function MarketplaceDialog({
         {error && <p role="alert">{error}</p>}
         <div className="marketplace-dialog-actions">
           <button type="button" disabled={busy} onClick={dismiss}>
-            取消
+            {copy.cancel}
           </button>
           <button type="submit" disabled={busy || !source.trim()} aria-busy={busy}>
-            添加市场
+            {copy.add}
             {busy && <LoadingIndicator />}
           </button>
         </div>
@@ -165,4 +169,3 @@ export function MarketplaceDialog({
     </dialog>
   );
 }
-import { LoadingIndicator } from "@renderer/features/app/components/LoadingIndicator";

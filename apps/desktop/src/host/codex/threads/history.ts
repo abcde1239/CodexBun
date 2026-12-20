@@ -16,7 +16,8 @@ import {
   readGeneratedArtifact,
   type ArtifactReceipts,
 } from "../turns/generatedArtifact.ts";
-import { readTurnDurationMs, readTurnStartedAtMs } from "../turns/turnTiming.ts";
+import { readTurnDurationMs } from "@shared/conversation/turnDuration.ts";
+import { readTurnStartedAtMs } from "../turns/turnTiming.ts";
 import { validateImageInputs } from "@shared/composer/imageInput.ts";
 import { isAttachmentName } from "@shared/composer/attachmentInput.ts";
 import {

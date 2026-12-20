@@ -2,7 +2,7 @@
   "expo": {
     "name": "CodexBun",
     "slug": "codexbun-companion",
-    "version": "0.1.10",
+    "version": "0.1.11",
     "icon": "../../asset/CodexBun-mobile.png",
     "platforms": ["android", "ios"],
     "ios": {
@@ -19,7 +19,7 @@
     },
     "android": {
       "package": "dev.codexbun.companion",
-      "versionCode": 11,
+      "versionCode": 12,
       "adaptiveIcon": {
         "foregroundImage": "../../asset/CodexBun-adaptive.png",
         "backgroundColor": "#F3F2EE"

@@ -1,3 +1,4 @@
+import { messages } from "../locale";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { WordBlock } from "@shared/workspace/projectFiles";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
@@ -86,13 +87,13 @@ export function PdfPage({
   if (phase === "failed") return <pre>{fallback}</pre>;
   return (
     <>
-      {phase === "loading" && <LoadingSkeleton scene="document" label="正在绘制 PDF" />}
+      {phase === "loading" && <LoadingSkeleton scene="document" label={messages.renderingPdf} />}
       <canvas
         ref={ref}
         hidden={phase !== "ready"}
         className="document-paper"
         role="img"
-        aria-label={`PDF 第 ${page} 页`}
+        aria-label={messages.pdfPage(page)}
       >
         {fallback}
       </canvas>

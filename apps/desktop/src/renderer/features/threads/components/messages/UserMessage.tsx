@@ -3,7 +3,7 @@ import { themeMention } from "@renderer/features/composer/hooks/useComposerToolM
 import { replaceWithProjectPath } from "@renderer/features/composer/projectPathReference";
 import { useResourceNavigation } from "@renderer/features/composer/resourceNavigation";
 import type { ComposerResourceReference } from "@renderer/services/composer/composerResources";
-import { useId, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import type { ResourceLabel } from "@shared/resources/resourceLabels";
 import { resourceRuns } from "@codexbun/presentation/resources";
@@ -24,7 +24,7 @@ type Draft = {
   failed: boolean;
 };
 const drafts = new Map<string, Draft>();
-const listeners = new Set<() => void>();
+const listeners = new Map<string, Set<() => void>>();
 const maxDrafts = 24;
 const clock = new Intl.DateTimeFormat(undefined, {
   hour: "numeric",
@@ -32,17 +32,20 @@ const clock = new Intl.DateTimeFormat(undefined, {
   hourCycle: "h23",
 });
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
+function subscribe(key: string, listener: () => void) {
+  const group = listeners.get(key) ?? new Set<() => void>();
+  group.add(listener);
+  listeners.set(key, group);
   return () => {
-    listeners.delete(listener);
+    group.delete(listener);
+    if (!group.size) listeners.delete(key);
   };
 }
 
 function save(key: string, draft?: Draft) {
   if (draft) drafts.set(key, draft);
   else drafts.delete(key);
-  for (const listener of listeners) listener();
+  for (const listener of listeners.get(key) ?? []) listener();
 }
 
 type Props = {
@@ -113,7 +116,11 @@ export function UserMessage({
   children,
 }: Props) {
   const navigate = useResourceNavigation();
-  const snapshot = useSyncExternalStore(subscribe, () => drafts.get(messageKey));
+  const listen = useCallback(
+    (listener: () => void) => subscribe(messageKey, listener),
+    [messageKey],
+  );
+  const snapshot = useSyncExternalStore(listen, () => drafts.get(messageKey));
   const draft = snapshot?.original === text ? snapshot : undefined;
   const inputId = useId();
   const input = useRef<HTMLTextAreaElement>(null);

@@ -4,17 +4,18 @@ import type { DiagnosticsExportResult, DiagnosticsStatus } from "@shared/diagnos
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { SettingsSelectRow } from "../controls/SettingsSelectRow";
+import { diagnosticsMessages } from "./aboutLocale";
 
 const exportModes = [
-  { value: "aggregate", label: "仅聚合（默认）" },
-  { value: "details", label: "聚合与脱敏明细" },
+  { value: "aggregate", label: diagnosticsMessages.aggregate },
+  { value: "details", label: diagnosticsMessages.details },
 ];
 const exportMessages: Record<DiagnosticsExportResult["status"], string> = {
-  exported: "诊断 ZIP 已导出到所选文件夹。",
-  cancelled: "已取消导出。",
-  busy: "已有诊断导出正在进行。",
-  disabled: "诊断已停止，未导出文件。",
-  failed: "未能导出诊断，请重试。",
+  exported: diagnosticsMessages.exported,
+  cancelled: diagnosticsMessages.cancelled,
+  busy: diagnosticsMessages.busy,
+  disabled: diagnosticsMessages.disabled,
+  failed: diagnosticsMessages.failed,
 };
 
 // Each WebView has its own module state. Remounting About does not transfer export ownership.
@@ -64,7 +65,7 @@ export function AgentDiagnosticsSettings() {
       }
     } catch {
       if (!reading || revision === statusRevision.current)
-        setMessage(exporting ? exportMessages.failed : "暂时无法操作本地诊断，请重试。");
+        setMessage(exporting ? exportMessages.failed : diagnosticsMessages.diagnosticsError);
     } finally {
       if (exporting) setOwnExportPending(false);
       else if (!reading) setPending(false);
@@ -89,19 +90,19 @@ export function AgentDiagnosticsSettings() {
 
   const exporting = exportPending || status?.exporting;
   return (
-    <section className="about-agent-diagnostics" aria-label="本地 Agent 运行诊断">
+    <section className="about-agent-diagnostics" aria-label={diagnosticsMessages.diagnosticsTitle}>
       <div className="settings-center-form-row">
         <span>
-          <strong>本地 Agent 运行诊断</strong>
-          <span>
-            仅在本次运行中将脱敏的执行信息保存在本机内存，不自动上传。停止会清空内存，不删除已导出的文件。
-          </span>
+          <strong>{diagnosticsMessages.diagnosticsTitle}</strong>
+          <span>{diagnosticsMessages.diagnosticsDescription}</span>
           <span aria-live="polite">
             {status
               ? status.enabled
-                ? "正在采集"
-                : "未开启"
-              : message || <LoadingSkeleton scene="label" label="正在读取诊断状态" />}
+                ? diagnosticsMessages.collecting
+                : diagnosticsMessages.notEnabled
+              : message || (
+                  <LoadingSkeleton scene="label" label={diagnosticsMessages.readingDiagnostics} />
+                )}
           </span>
         </span>
         {status ? (
@@ -111,7 +112,9 @@ export function AgentDiagnosticsSettings() {
             disabled={pending}
             onClick={() => void send({ action: status.enabled ? "stop" : "enable" })}
           >
-            {status.enabled ? "停止并清空" : "同意并开启"}
+            {status.enabled
+              ? diagnosticsMessages.stopAndClear
+              : diagnosticsMessages.consentAndEnable}
           </button>
         ) : (
           message && (
@@ -120,7 +123,7 @@ export function AgentDiagnosticsSettings() {
               className="settings-center-action"
               onClick={() => void send({ action: "read" })}
             >
-              重试读取状态
+              {diagnosticsMessages.retryDiagnostics}
             </button>
           )
         )}
@@ -128,7 +131,7 @@ export function AgentDiagnosticsSettings() {
       {status?.enabled && (
         <>
           <SettingsSelectRow
-            title="导出内容"
+            title={diagnosticsMessages.exportContents}
             value={includeDetails ? "details" : "aggregate"}
             options={exportModes}
             disabled={pending || exporting}
@@ -136,14 +139,14 @@ export function AgentDiagnosticsSettings() {
           />
           <div className="settings-center-form-row">
             <span>
-              <strong>手动导出</strong>
-              <span>在所选文件夹中创建一个新命名的 ZIP，不覆盖已有文件。</span>
+              <strong>{diagnosticsMessages.manualExport}</strong>
+              <span>{diagnosticsMessages.manualExportDescription}</span>
             </span>
             <button
               type="button"
               className="settings-center-action"
               disabled={pending || (exporting && !exportPending)}
-              aria-label={exportPending ? "取消诊断导出" : undefined}
+              aria-label={exportPending ? diagnosticsMessages.cancelDiagnosticsExport : undefined}
               onClick={() =>
                 void send(
                   exportPending ? { action: "cancelExport" } : { action: "export", includeDetails },
@@ -151,7 +154,11 @@ export function AgentDiagnosticsSettings() {
               }
             >
               {exporting && <span className="about-diagnostics-spinner" aria-hidden="true" />}
-              {exportPending ? "取消导出" : exporting ? "导出中" : "选择文件夹并导出"}
+              {exportPending
+                ? diagnosticsMessages.cancelExport
+                : exporting
+                  ? diagnosticsMessages.exporting
+                  : diagnosticsMessages.chooseFolderAndExport}
             </button>
           </div>
         </>

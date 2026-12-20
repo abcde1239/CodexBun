@@ -1,3 +1,4 @@
+import { messages } from "../locale";
 import { useLayoutEffect, useRef, useState } from "react";
 const widthKey = "codexBun.tools.widthPx";
 // CSS clamps the saved preference on smaller windows without overwriting it.
@@ -59,18 +60,16 @@ export function ToolsDivider({ onExpand }: { onExpand?: () => void }) {
     <div
       ref={ref}
       role="separator"
-      aria-label="调整右侧栏宽度"
+      aria-label={messages.resizeSidebar}
       aria-orientation="vertical"
       aria-controls="project-tools-panel"
       aria-valuemin={range.min}
       aria-valuemax={range.max}
       aria-valuenow={range.value}
-      aria-valuetext={`${range.value} 像素`}
+      aria-valuetext={messages.pixelWidth(range.value)}
       tabIndex={0}
       className="tools-divider"
-      data-hover-tag={
-        onExpand ? "拖到最宽进入完整视图，双击恢复默认" : "拖动调整宽度，双击恢复默认"
-      }
+      data-hover-tag={onExpand ? messages.resizeOrExpandHint : messages.resizeHint}
       onDoubleClick={() => {
         ref.current!.parentElement!.style.removeProperty("--tools-width");
         measure();

@@ -1,3 +1,4 @@
+import { gitMessages as copy } from "../locale";
 import { memo, useState, type CSSProperties } from "react";
 import type { GitWorktreeDiff } from "@shared/git/gitWorktree";
 import { numberedGitPatch, splitGitPatch } from "../utils/numberedGitPatch";
@@ -6,7 +7,7 @@ import "./git-patch-layout.css";
 export const GitPatchPreview = memo(function GitPatchPreview({ text, truncated }: GitWorktreeDiff) {
   const [split, setSplit] = useState(false);
   const rows = numberedGitPatch(text, truncated);
-  if (!rows) return <pre aria-label="文件差异">{text}</pre>;
+  if (!rows) return <pre aria-label={copy.fileDiff}>{text}</pre>;
   const digits = Math.max(
     2,
     ...rows.map((row) => String(Math.max(row.old ?? 0, row.next ?? 0)).length),
@@ -19,14 +20,14 @@ export const GitPatchPreview = memo(function GitPatchPreview({ text, truncated }
         aria-pressed={split}
         onClick={() => setSplit(!split)}
       >
-        并排差异
+        {copy.sideBySide}
       </button>
       {split ? (
         <SplitPatch rows={rows} />
       ) : (
         <pre
           className="git-numbered-patch"
-          aria-label="文件差异（旧行号、新行号）"
+          aria-label={copy.numberedDiff}
           style={{ "--git-digits": `${digits}ch` } as CSSProperties}
         >
           {rows.map((row, i) => (
@@ -36,7 +37,7 @@ export const GitPatchPreview = memo(function GitPatchPreview({ text, truncated }
                 role={row.old || row.next ? "img" : undefined}
                 aria-label={
                   row.old || row.next
-                    ? [row.old && `旧行 ${row.old}`, row.next && `新行 ${row.next}`]
+                    ? [row.old && copy.oldLine(row.old), row.next && copy.newLine(row.next)]
                         .filter(Boolean)
                         .join("，")
                     : undefined
@@ -57,16 +58,21 @@ export const GitPatchPreview = memo(function GitPatchPreview({ text, truncated }
 
 function SplitPatch({ rows }: { rows: NonNullable<ReturnType<typeof numberedGitPatch>> }) {
   return (
-    <div className="git-split-overflow" role="region" aria-label="滚动查看并排差异" tabIndex={0}>
-      <table className="git-split-table" aria-label="并排文件差异">
+    <div
+      className="git-split-overflow"
+      role="region"
+      aria-label={copy.scrollSideBySide}
+      tabIndex={0}
+    >
+      <table className="git-split-table" aria-label={copy.splitDiff}>
         <colgroup>
           <col />
           <col />
         </colgroup>
         <thead>
           <tr>
-            <th scope="col">旧版本</th>
-            <th scope="col">新版本</th>
+            <th scope="col">{copy.oldVersion}</th>
+            <th scope="col">{copy.newVersion}</th>
           </tr>
         </thead>
         <tbody>

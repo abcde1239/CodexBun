@@ -1,3 +1,4 @@
+import { messages } from "../locale";
 import { useState } from "react";
 import { ToolIcon } from "./ToolIcon";
 export function CopyAction({ text, label }: { text: string; label: string }) {
@@ -20,7 +21,7 @@ export function CopyAction({ text, label }: { text: string; label: string }) {
       >
         <ToolIcon name="copy" />
       </button>
-      {failed && <span role="status">复制失败</span>}
+      {failed && <span role="status">{messages.copyFailed}</span>}
     </>
   );
 }

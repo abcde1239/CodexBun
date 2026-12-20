@@ -1,3 +1,4 @@
+import { gitMessages as copy } from "../locale";
 import { useEffect, useRef, useState } from "react";
 
 export function GitUnstageAction({
@@ -28,13 +29,13 @@ export function GitUnstageAction({
   if (!confirming)
     return (
       <button type="button" ref={trigger} disabled={busy} onClick={() => setConfirming(true)}>
-        取消暂存…
+        {copy.unstage}
       </button>
     );
   return (
     <div
       role="group"
-      aria-label="确认取消暂存"
+      aria-label={copy.confirmUnstage}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !event.nativeEvent.isComposing && !busy) {
           event.preventDefault();
@@ -44,11 +45,11 @@ export function GitUnstageAction({
       }}
     >
       <p>
-        取消暂存 <bdi>{path}</bdi>
-        ？此操作只修改暂存区，不会改动工作文件。请先停止其他可能修改此仓库的操作。
+        {copy.unstagePrefix} <bdi>{path}</bdi>
+        {copy.unstageWarning}
       </p>
       <button type="button" ref={cancel} aria-disabled={busy} onClick={dismiss}>
-        返回
+        {copy.back}
       </button>{" "}
       <button
         type="button"
@@ -57,7 +58,7 @@ export function GitUnstageAction({
           if (!busy) onConfirm();
         }}
       >
-        确认取消暂存
+        {copy.confirmUnstage}
       </button>
     </div>
   );

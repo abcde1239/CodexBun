@@ -65,18 +65,8 @@ export function workspaceFor(path: string): Workspace {
   return { name: basename(path) || path, path };
 }
 
-export type ConfirmGitUnstage = (
-  workspacePath: string,
-  path: string,
-  signal: AbortSignal,
-) => Promise<boolean>;
-export type ConfirmBoundedGitMutation = (
-  root: string,
-  title: string,
-  details: string,
-  signal: AbortSignal,
-) => Promise<boolean>;
-
+import type { ConfirmGitUnstage, ConfirmBoundedGitMutation } from "../turns/windowApprovals.ts";
+export type { ConfirmGitUnstage, ConfirmBoundedGitMutation } from "../turns/windowApprovals.ts";
 export function createProjectTools({
   selectedProject,
   isCurrent,

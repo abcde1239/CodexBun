@@ -57,7 +57,7 @@ export function startChatBridge(baseUrl: string, key: string, models: readonly s
           );
         }
         return converted.request.stream
-          ? chatStream(upstream.body, converted.registry, () => cancel.abort())
+          ? chatStream(upstream.body, converted.registry, () => cancel.abort(), converted.request)
           : await chatTextResponse(upstream.body);
       } catch {
         cancel.abort();

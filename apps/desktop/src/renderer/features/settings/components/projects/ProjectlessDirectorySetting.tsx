@@ -4,6 +4,7 @@ import type {
   ChooseProjectlessDirectory,
   ProjectlessDirectory,
 } from "@shared/workspace/projectlessDirectory";
+import { generalPageMessages } from "../general/generalPageLocale";
 
 export function ProjectlessDirectorySetting({
   read,
@@ -30,7 +31,7 @@ export function ProjectlessDirectorySetting({
           }
         },
         () => {
-          if (current === generation.current) setError("无法读取项目外聊天文件夹。");
+          if (current === generation.current) setError(generalPageMessages.directoryReadError);
         },
       )
       .finally(() => {
@@ -51,7 +52,7 @@ export function ProjectlessDirectorySetting({
       if (current === generation.current) setLocation(value);
     } catch (cause) {
       if (current === generation.current)
-        setError(cause instanceof Error ? cause.message : "无法更改项目外聊天文件夹。");
+        setError(cause instanceof Error ? cause.message : generalPageMessages.directoryChangeError);
     } finally {
       if (current === generation.current) setPending(false);
     }
@@ -61,24 +62,24 @@ export function ProjectlessDirectorySetting({
     <>
       <div className="settings-center-form-row">
         <span>
-          <strong>项目外聊天文件夹</strong>
-          <span id={help}>选择项目外新建聊天的文件存储位置。已有聊天继续使用原文件夹。</span>
+          <strong>{generalPageMessages.directoryTitle}</strong>
+          <span id={help}>{generalPageMessages.directoryDescription}</span>
         </span>
         {pending && !location ? (
-          <LoadingSkeleton scene="label" label="正在读取文件夹位置" />
+          <LoadingSkeleton scene="label" label={generalPageMessages.readingDirectory} />
         ) : (
-          <bdi>{location?.path ?? "位置未知"}</bdi>
+          <bdi>{location?.path ?? generalPageMessages.unknownDirectory}</bdi>
         )}
         <div className="worktree-settings-actions">
           <button
             className="settings-center-action"
             type="button"
             disabled={pending || !location}
-            aria-label="更改项目外聊天文件夹"
+            aria-label={generalPageMessages.changeDirectory}
             aria-describedby={help}
             onClick={() => void change("custom")}
           >
-            更改
+            {generalPageMessages.change}
           </button>
           {location?.mode === "custom" && (
             <button
@@ -87,7 +88,7 @@ export function ProjectlessDirectorySetting({
               disabled={pending}
               onClick={() => void change("default")}
             >
-              恢复默认
+              {generalPageMessages.restoreDefault}
             </button>
           )}
         </div>
@@ -103,7 +104,7 @@ export function ProjectlessDirectorySetting({
             disabled={pending}
             onClick={() => setReload((value) => value + 1)}
           >
-            重新读取位置
+            {generalPageMessages.reloadDirectory}
           </button>
         </div>
       )}

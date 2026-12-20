@@ -19,9 +19,9 @@ export function windowApprovals(
       !title.trim() ||
       title.length > 100 ||
       !details.trim() ||
-      details.length > 16000 ||
+      details.length > 16384 ||
       /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(title) ||
-      details.split(/\r?\n/).some((line) => /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(line))
+      details.split(/\r?\n|\t/).some((line) => /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(line))
     )
       return "deny";
     const owner = AbortSignal.any([signal, windowSignal, AbortSignal.timeout(60000)]);
@@ -80,3 +80,15 @@ export function windowApprovals(
     },
   };
 }
+
+export type ConfirmGitUnstage = (
+  workspacePath: string,
+  path: string,
+  signal: AbortSignal,
+) => Promise<boolean>;
+export type ConfirmBoundedGitMutation = (
+  root: string,
+  title: string,
+  details: string,
+  signal: AbortSignal,
+) => Promise<boolean>;

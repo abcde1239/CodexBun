@@ -1,5 +1,9 @@
-import type { RestoredTurn } from "@shared/conversation/conversation.ts";
-import { readHistoryChildCompletion } from "../../codex/threads/history.ts";
+import type {
+  RestoredTurn,
+  ChildThreadsCreatedEvent,
+  ConversationEvent,
+} from "@shared/conversation/conversation.ts";
+
 import {
   observeExecutionTerminal,
   projectExecutionTurn,
@@ -15,12 +19,17 @@ import {
   type ExecutionReferences,
 } from "./executionReferences.ts";
 
+type Completion = Readonly<Extract<ConversationEvent, { type: "subAgentCompleted" }>>;
+type ReadCompletion = (spawn: ChildThreadsCreatedEvent) => Completion | undefined;
+
 /** History can prove a turn, not its logical submission identity or origin. */
-export function readHistoryExecution(workspacePath: string, turn: RestoredTurn): TurnExecutionView {
+export function readHistoryExecution(
+  workspacePath: string,
+  turn: RestoredTurn,
+  readHistoryChildCompletion: ReadCompletion,
+): TurnExecutionView {
   let refs: ExecutionReferences | undefined;
-  let completions:
-    | Map<string, NonNullable<ReturnType<typeof readHistoryChildCompletion>>>
-    | undefined;
+  let completions: Map<string, Completion> | undefined;
   for (const event of turn.events) {
     if (event.threadId !== turn.threadId || !("turnId" in event) || event.turnId !== turn.turnId)
       continue;
@@ -96,7 +105,7 @@ function merge(previous: TurnExecutionView, incoming: TurnExecutionView): TurnEx
 type Entry = { view: TurnExecutionView; identityConflict?: true };
 
 /** Bounded, lane-local display cache. Never queried by authorization or dispatch code. */
-export function createExecutionHistory(limit = 96) {
+export function createExecutionHistory(readCompletion: ReadCompletion, limit = 96) {
   const records = new Map<string, Entry>();
   const key = (workspacePath: string, threadId: string, turnId: string) =>
     JSON.stringify([workspacePath, threadId, turnId]);
@@ -161,7 +170,7 @@ export function createExecutionHistory(limit = 96) {
       for (let index = 0; index < turns.length; index++) {
         const turn = turns[index];
         if (turn.threadId !== threadId || !turn.turnId || turn.liveReviewRequestId) continue;
-        const record = store(readHistoryExecution(workspacePath, turn));
+        const record = store(readHistoryExecution(workspacePath, turn, readCompletion));
         // Preserve the history status and existing timing; neither is owned by this cache.
         if (turn.durationMs !== undefined) continue;
         const durationMs = readExecutionDisplayDuration(

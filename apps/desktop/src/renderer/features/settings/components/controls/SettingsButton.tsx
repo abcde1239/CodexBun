@@ -1,3 +1,4 @@
+import { uiText } from "@renderer/features/settings/menuLocale";
 import { useWindowCommandHint } from "@renderer/features/app/utils/windowShortcutHints";
 import { useCallback, useId, useRef, useState } from "react";
 import { isDesktop } from "@renderer/services/platform/electrobun";
@@ -23,12 +24,12 @@ export function SettingsButton({
         className="appearance-trigger"
         ref={trigger}
         type="button"
-        data-hover-tag={iconOnly || hint["data-hover-key"] ? "设置" : undefined}
+        data-hover-tag={iconOnly || hint["data-hover-key"] ? uiText.settings : undefined}
         {...(!isDesktop && hint)}
         aria-haspopup={isDesktop ? "menu" : undefined}
         aria-expanded={isDesktop ? open : undefined}
         aria-controls={open ? id : undefined}
-        aria-label="设置"
+        aria-label={uiText.settings}
         aria-current={current ? "page" : undefined}
         onClick={
           isDesktop
@@ -56,7 +57,7 @@ export function SettingsButton({
         }}
       >
         <SettingsIcon iconOnly />
-        {!iconOnly && <span className="appearance-label">设置</span>}
+        {!iconOnly && <span className="appearance-label">{uiText.settings}</span>}
       </button>
       {open && (
         <PetSettingsMenu

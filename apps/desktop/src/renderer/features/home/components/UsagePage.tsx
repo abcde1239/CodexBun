@@ -4,6 +4,7 @@ import { ChevronIcon } from "@renderer/features/app/components/ChevronIcon";
 import { useEffect, useRef, useState } from "react";
 import type { UsageDay } from "@shared/app/usageStats.ts";
 import type { useUsageStatistics } from "../hooks/useUsageStatistics";
+import { usageMessages } from "../usage.messages";
 import { UsagePricingForm } from "./UsagePricingForm";
 import "./usage-page.css";
 
@@ -18,12 +19,14 @@ function costLabel(cost: number) {
 }
 function seconds(sum: number, count: number) {
   return count
-    ? (sum / count / 1000).toLocaleString(locale, { maximumFractionDigits: 2 }) + " 秒"
+    ? usageMessages.seconds(
+        (sum / count / 1000).toLocaleString(locale, { maximumFractionDigits: 2 }),
+      )
     : "—";
 }
 
 function Trend({ days, latency }: { days: UsageDay[]; latency?: boolean }) {
-  const label = latency ? "每日平均首字耗时" : "每日 Token 用量";
+  const label = latency ? usageMessages.dailyLatency : usageMessages.dailyTokens;
   const values = days.map((d) =>
     latency ? (d.latencyCount ? d.latencySum / d.latencyCount : null) : d.total,
   );
@@ -35,11 +38,11 @@ function Trend({ days, latency }: { days: UsageDay[]; latency?: boolean }) {
     <figure className="usage-trend">
       <figcaption>{label}</figcaption>
       {values.every((v) => v === null) ? (
-        <p>暂无首字样本</p>
+        <p>{usageMessages.noLatencySamples}</p>
       ) : (
         <>
-          <small>{latency ? seconds(max, 1) : number.format(max) + " Token"}</small>
-          <svg viewBox="0 0 500 111" role="img" aria-label={label + "，精确数值见每日明细"}>
+          <small>{latency ? seconds(max, 1) : usageMessages.tokens(number.format(max))}</small>
+          <svg viewBox="0 0 500 111" role="img" aria-label={usageMessages.chartLabel(label)}>
             {[7, 56, 105].map((v) => (
               <line key={v} x1="0" x2="500" y1={v} y2={v} className="usage-gridline" />
             ))}
@@ -49,7 +52,8 @@ function Trend({ days, latency }: { days: UsageDay[]; latency?: boolean }) {
               return (
                 <g key={days[i]!.day}>
                   <title>
-                    {days[i]!.day} · {latency ? seconds(v, 1) : number.format(v) + " Token"}
+                    {days[i]!.day} ·{" "}
+                    {latency ? seconds(v, 1) : usageMessages.tokens(number.format(v))}
                   </title>
                   {latency ? (
                     <>
@@ -113,43 +117,45 @@ export function UsagePage({
       <div className="usage-content">
         <button type="button" className="usage-back" onClick={onBack}>
           <ChevronIcon direction="left" />
-          返回工作区
+          {usageMessages.back}
         </button>
         <header>
           <div>
             <h1 ref={title} tabIndex={-1}>
-              用量统计
+              {usageMessages.title}
             </h1>
-            <p>本机 CodexBun 从启用统计起记录的用量，按本地日期汇总。</p>
+            <p>{usageMessages.description}</p>
           </div>
           <div className="usage-actions">
             <select
-              aria-label="统计时间范围"
+              aria-label={usageMessages.rangeLabel}
               value={range}
               onChange={(e) => setRange(e.target.value === "30" ? 30 : 7)}
             >
-              <option value="7">最近 7 天</option>
-              <option value="30">最近 30 天</option>
+              <option value="7">{usageMessages.last7Days}</option>
+              <option value="30">{usageMessages.last30Days}</option>
             </select>
             <button type="button" disabled={loading} onClick={refresh}>
-              刷新
+              {usageMessages.refresh}
             </button>
           </div>
         </header>
-        {loading && <LoadingSkeleton scene={data ? "control" : "usage"} label="正在读取用量" />}
-        {error && <p role="alert">无法读取本地统计，请刷新重试。</p>}
+        {loading && (
+          <LoadingSkeleton scene={data ? "control" : "usage"} label={usageMessages.loading} />
+        )}
+        {error && <p role="alert">{usageMessages.loadFailed}</p>}
         {data &&
           (samples || latencyCount ? (
             <>
               <dl className="usage-metrics">
                 {[
-                  ["总 Token", samples ? number.format(sum("total")) : "—"],
-                  ["输入 Token", samples ? number.format(sum("input")) : "—"],
-                  ["输出 Token", samples ? number.format(sum("output")) : "—"],
-                  ["平均首字耗时", seconds(sum("latencySum"), latencyCount)],
-                  ["估算费用", pricedSamples ? costLabel(sum("costUsd")) : "—"],
-                  ["首字 P95", latency?.p95 == null ? "—" : seconds(latency.p95, 1)],
-                  ["首字 P99", latency?.p99 == null ? "—" : seconds(latency.p99, 1)],
+                  [usageMessages.totalTokens, samples ? number.format(sum("total")) : "—"],
+                  [usageMessages.inputTokens, samples ? number.format(sum("input")) : "—"],
+                  [usageMessages.outputTokens, samples ? number.format(sum("output")) : "—"],
+                  [usageMessages.averageLatency, seconds(sum("latencySum"), latencyCount)],
+                  [usageMessages.estimatedCost, pricedSamples ? costLabel(sum("costUsd")) : "—"],
+                  [usageMessages.latencyP95, latency?.p95 == null ? "—" : seconds(latency.p95, 1)],
+                  [usageMessages.latencyP99, latency?.p99 == null ? "—" : seconds(latency.p99, 1)],
                 ].map(([k, v]) => (
                   <div key={k}>
                     <dt>{k}</dt>
@@ -162,32 +168,38 @@ export function UsagePage({
                 <Trend days={days} latency />
               </div>
               <p>
-                首字从宿主开始处理发送到收到第一段非空助手正文计时。平均值、P95 和 P99 共用{" "}
-                {number.format(latency?.count ?? 0)} 个回合样本。
-                {latencyCount > 0 && latencyCount < 100 && " 样本较少，尾部百分位可能接近最大值。"}
+                {usageMessages.latencyExplanation(number.format(latency?.count ?? 0))}
+                {latencyCount > 0 && latencyCount < 100 && ` ${usageMessages.lowSampleWarning}`}
               </p>
               <p>
-                费用估算覆盖 {number.format(pricedSamples)} / {number.format(samples)} 个用量样本。
-                未定价样本（含旧记录）不计入金额。
+                {usageMessages.costExplanation(
+                  number.format(pricedSamples),
+                  number.format(samples),
+                )}
               </p>
               <details>
-                <summary>每日明细</summary>
-                <div className="usage-table" role="region" aria-label="每日用量明细" tabIndex={0}>
+                <summary>{usageMessages.dailyDetails}</summary>
+                <div
+                  className="usage-table"
+                  role="region"
+                  aria-label={usageMessages.dailyDetailsLabel}
+                  tabIndex={0}
+                >
                   <table>
                     <thead>
                       <tr>
                         {[
-                          "日期",
-                          "总 Token",
-                          "输入",
-                          "缓存读取",
-                          "缓存写入",
-                          "输出",
-                          "推理输出",
-                          "估算费用",
-                          "计价样本",
-                          "首字样本",
-                          "平均首字",
+                          usageMessages.date,
+                          usageMessages.totalTokens,
+                          usageMessages.input,
+                          usageMessages.cacheRead,
+                          usageMessages.cacheWrite,
+                          usageMessages.output,
+                          usageMessages.reasoning,
+                          usageMessages.estimatedCost,
+                          usageMessages.pricedSamples,
+                          usageMessages.latencySamples,
+                          usageMessages.averageLatencyShort,
                         ].map((h) => (
                           <th key={h} scope="col">
                             {h}
@@ -221,7 +233,7 @@ export function UsagePage({
               </details>
             </>
           ) : (
-            <p role="status">所选时段暂无样本。在 CodexBun 中发送消息后，可刷新查看。</p>
+            <p role="status">{usageMessages.noSamples}</p>
           ))}
         {data && <UsagePricingForm pricing={data.pricing} loading={loading} save={savePricing} />}
       </div>

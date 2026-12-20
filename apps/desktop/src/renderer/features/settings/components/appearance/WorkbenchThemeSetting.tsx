@@ -24,6 +24,7 @@ import { SettingsSwitchRow } from "../controls/SettingsSwitchRow";
 import { WallpaperThemeColors } from "./WallpaperThemeColors";
 import { ThemeColorEditor } from "./ThemeColorEditor";
 import { ThemeGallery } from "./ThemeGallery";
+import { appearanceMessages } from "./appearanceLocale";
 import "./workbench-theme-setting.css";
 
 type NumberSetting = {
@@ -50,46 +51,77 @@ type NumberSetting = {
 };
 
 const wallpaperSliders: NumberSetting[] = [
-  { key: "wallpaperOpacity", title: "首页壁纸不透明度" },
-  { key: "overlayOpacity", title: "遮罩不透明度" },
-  { key: "chatWallpaperOpacity", title: "会话壁纸不透明度" },
+  { key: "wallpaperOpacity", title: appearanceMessages.wallpaper.homeOpacity },
+  { key: "overlayOpacity", title: appearanceMessages.wallpaper.overlayOpacity },
+  { key: "chatWallpaperOpacity", title: appearanceMessages.wallpaper.chatOpacity },
 ];
 
 const surfaceSliders: NumberSetting[] = [
   {
     key: "sidebarOpacity",
-    title: "侧栏底色不透明度",
+    title: appearanceMessages.wallpaper.sidebarOpacity,
     min: themeSurfaceMinimum,
     withoutWallpaper: true,
   },
-  { key: "sidebarBlur", title: "侧栏背景模糊", max: 24, unit: " px", withoutWallpaper: true },
-  { key: "projectListOpacity", title: "项目列表面板底色不透明度", withoutWallpaper: true },
-  { key: "listRowOpacity", title: "项目与会话行高亮不透明度", withoutWallpaper: true },
-  { key: "readingOpacity", title: "阅读区底色不透明度", min: themeSurfaceMinimum },
-  { key: "topbarOpacity", title: "项目顶部栏不透明度", min: themeSurfaceMinimum },
-  { key: "readingBlur", title: "阅读区与顶部栏背景模糊", max: 24, unit: " px" },
-  { key: "composerOpacity", title: "输入框底色不透明度", min: themeSurfaceMinimum },
-  { key: "composerBlur", title: "输入框背景模糊", max: 24, unit: " px" },
-  { key: "composerRadius", title: "输入框圆角", max: 32, unit: " px" },
-  { key: "composerShadow", title: "输入框阴影不透明度", max: 30 },
+  {
+    key: "sidebarBlur",
+    title: appearanceMessages.wallpaper.sidebarBlur,
+    max: 24,
+    unit: " px",
+    withoutWallpaper: true,
+  },
+  {
+    key: "projectListOpacity",
+    title: appearanceMessages.wallpaper.projectListOpacity,
+    withoutWallpaper: true,
+  },
+  {
+    key: "listRowOpacity",
+    title: appearanceMessages.wallpaper.listRowOpacity,
+    withoutWallpaper: true,
+  },
+  {
+    key: "readingOpacity",
+    title: appearanceMessages.wallpaper.readingOpacity,
+    min: themeSurfaceMinimum,
+  },
+  {
+    key: "topbarOpacity",
+    title: appearanceMessages.wallpaper.topbarOpacity,
+    min: themeSurfaceMinimum,
+  },
+  { key: "readingBlur", title: appearanceMessages.wallpaper.readingBlur, max: 24, unit: " px" },
+  {
+    key: "composerOpacity",
+    title: appearanceMessages.wallpaper.composerOpacity,
+    min: themeSurfaceMinimum,
+  },
+  { key: "composerBlur", title: appearanceMessages.wallpaper.composerBlur, max: 24, unit: " px" },
+  {
+    key: "composerRadius",
+    title: appearanceMessages.wallpaper.composerRadius,
+    max: 32,
+    unit: " px",
+  },
+  { key: "composerShadow", title: appearanceMessages.wallpaper.composerShadow, max: 30 },
 ];
 const coverOptions = [
-  { value: "cover", label: "填满" },
-  { value: "contain", label: "完整显示" },
+  { value: "cover", label: appearanceMessages.wallpaper.cover },
+  { value: "contain", label: appearanceMessages.wallpaper.contain },
 ];
 const positionOptions = [
-  { value: "center", label: "居中" },
-  { value: "top", label: "对齐顶部" },
-  { value: "bottom", label: "对齐底部" },
+  { value: "center", label: appearanceMessages.wallpaper.center },
+  { value: "top", label: appearanceMessages.wallpaper.top },
+  { value: "bottom", label: appearanceMessages.wallpaper.bottom },
 ];
 const previewOptions = [
-  { value: "home", label: "首页" },
-  { value: "chat", label: "长对话" },
+  { value: "home", label: appearanceMessages.wallpaper.home },
+  { value: "chat", label: appearanceMessages.wallpaper.longChat },
 ];
 const overlayOptions = [
-  { value: "auto", label: "随色彩模式" },
-  { value: "light", label: "浅色遮罩" },
-  { value: "dark", label: "深色遮罩" },
+  { value: "auto", label: appearanceMessages.wallpaper.autoOverlay },
+  { value: "light", label: appearanceMessages.wallpaper.lightOverlay },
+  { value: "dark", label: appearanceMessages.wallpaper.darkOverlay },
 ];
 
 function ThemeSliders({
@@ -177,7 +209,11 @@ export function WorkbenchThemeSetting() {
       })
       .catch(() => {
         if (current)
-          setFeedback({ message: "未能读取已保存的主题。", place: "library", role: "alert" });
+          setFeedback({
+            message: appearanceMessages.workbench.readError,
+            place: "library",
+            role: "alert",
+          });
       });
     return () => {
       current = false;
@@ -223,16 +259,18 @@ export function WorkbenchThemeSetting() {
   }
 
   const options = [
-    ...workbenchThemes,
+    ...workbenchThemes.map((option) => ({ ...option, label: appearanceMessages.defaultTheme })),
     ...catalog.map(({ id, name }) => ({ value: id, label: name })),
-    ...(unavailable ? [{ value: theme.value, label: "已选主题（暂不可用）" }] : []),
+    ...(unavailable
+      ? [{ value: theme.value, label: appearanceMessages.workbench.unavailable }]
+      : []),
   ];
   const picture = useWallpaperImage(draft?.image);
   const showPicture = picture && (scene === "home" || draft?.settings.showInChat);
   return (
     <section className="settings-center-section appearance-section">
       <div className="workbench-theme-heading">
-        <h3>工作台与壁纸</h3>
+        <h3>{appearanceMessages.workbench.heading}</h3>
         {isDesktop && (
           <button
             type="button"
@@ -259,7 +297,7 @@ export function WorkbenchThemeSetting() {
                 )),
               )}
             </svg>
-            管理主题
+            {appearanceMessages.workbench.manage}
           </button>
         )}
       </div>
@@ -278,8 +316,8 @@ export function WorkbenchThemeSetting() {
       <div className="workbench-theme-library">
         <div className="workbench-theme-selection">
           <SettingsSelectRow
-            title="工作台主题"
-            description="调整首页、项目侧栏和聊天输入框的外观。"
+            title={appearanceMessages.workbench.title}
+            description={appearanceMessages.workbench.description}
             value={theme.value}
             options={options}
             disabled={busy}
@@ -304,11 +342,11 @@ export function WorkbenchThemeSetting() {
                         setDraft(await wallpaperThemes.read(theme.value));
                         setScene("home");
                       },
-                      "未能打开主题。",
+                      appearanceMessages.workbench.openError,
                     )
                   }
                 >
-                  编辑副本
+                  {appearanceMessages.workbench.editCopy}
                 </button>
               )}
               <button
@@ -321,16 +359,16 @@ export function WorkbenchThemeSetting() {
                       const path = await wallpaperThemes.export(theme.value);
                       if (path)
                         setFeedback({
-                          message: `已导出到 ${path}`,
+                          message: appearanceMessages.exported(path),
                           place: "library",
                           role: "status",
                         });
                     },
-                    "未能导出主题。",
+                    appearanceMessages.workbench.exportError,
                   )
                 }
               >
-                导出
+                {appearanceMessages.workbench.export}
               </button>
             </div>
           )}
@@ -354,7 +392,12 @@ export function WorkbenchThemeSetting() {
                 setPreviewMode(
                   document.documentElement.dataset.theme === "dark" ? "dark" : "light",
                 );
-                setDraft({ settings: defaultWallpaperTheme });
+                setDraft({
+                  settings: {
+                    ...defaultWallpaperTheme,
+                    name: appearanceMessages.workbench.draftName,
+                  },
+                });
                 setScene("home");
               }}
             >
@@ -363,10 +406,14 @@ export function WorkbenchThemeSetting() {
               </svg>
               <span>
                 <strong id={`${createDescription}-title`}>
-                  {editing ? "继续编辑" : "新建主题"}
+                  {editing
+                    ? appearanceMessages.workbench.continueEditing
+                    : appearanceMessages.workbench.create}
                 </strong>
                 <span id={createDescription}>
-                  {editing ? "返回当前主题草稿" : "自定义配色与壁纸"}
+                  {editing
+                    ? appearanceMessages.workbench.resumeDraft
+                    : appearanceMessages.workbench.customize}
                 </span>
               </span>
             </button>
@@ -387,13 +434,13 @@ export function WorkbenchThemeSetting() {
                     install(saved);
                     setFeedback({
                       message: saved.originalName
-                        ? `已有同名主题，已另存并应用「${saved.settings.name}」`
-                        : `已导入并应用「${saved.settings.name}」`,
+                        ? appearanceMessages.importedDuplicate(saved.settings.name)
+                        : appearanceMessages.imported(saved.settings.name),
                       place: "library",
                       role: "status",
                     });
                   },
-                  "未能导入主题。",
+                  appearanceMessages.workbench.importError,
                 );
               }}
             >
@@ -402,9 +449,11 @@ export function WorkbenchThemeSetting() {
               </svg>
               <span>
                 <strong id={`${importDescription}-title`}>
-                  {operation === "import" ? "正在导入…" : "导入主题包"}
+                  {operation === "import"
+                    ? appearanceMessages.workbench.importing
+                    : appearanceMessages.workbench.import}
                 </strong>
-                <span id={importDescription}>从本机选择 .codexbun-theme 文件</span>
+                <span id={importDescription}>{appearanceMessages.workbench.importDescription}</span>
               </span>
             </button>
           </div>
@@ -420,15 +469,15 @@ export function WorkbenchThemeSetting() {
       )}
       {theme.saveError && (
         <p className="settings-center-error" role="status">
-          已应用到此窗口，但未能保存工作台主题选择。
+          {appearanceMessages.workbench.selectionSaveError}
         </p>
       )}
       {draft && (
         <fieldset id={editorId} className="workbench-theme-editor" disabled={busy}>
-          <legend>壁纸主题</legend>
+          <legend>{appearanceMessages.workbench.editor}</legend>
           <div className="workbench-theme-editor-header">
             <label className="workbench-theme-name">
-              <strong>主题名称</strong>
+              <strong>{appearanceMessages.workbench.name}</strong>
               <input
                 type="text"
                 ref={nameInput}
@@ -447,22 +496,24 @@ export function WorkbenchThemeSetting() {
                       const image = await wallpaperThemes.pick();
                       if (image) setDraft((current) => current && { ...current, image });
                     },
-                    "未能打开壁纸。",
+                    appearanceMessages.wallpaper.openError,
                   )
                 }
               >
-                {draft.image ? "更换壁纸" : "选择壁纸"}
+                {draft.image
+                  ? appearanceMessages.wallpaper.change
+                  : appearanceMessages.wallpaper.choose}
               </button>
               {draft.image && (
                 <button type="button" onClick={() => setDraft({ settings: draft.settings })}>
-                  移除壁纸
+                  {appearanceMessages.wallpaper.remove}
                 </button>
               )}
             </div>
           </div>
           <SettingsSelectRow
-            title="预览场景"
-            description="查看壁纸与组件底色的组合。"
+            title={appearanceMessages.wallpaper.previewScene}
+            description={appearanceMessages.wallpaper.previewSceneDescription}
             value={scene}
             options={previewOptions}
             onChange={setScene}
@@ -476,34 +527,45 @@ export function WorkbenchThemeSetting() {
             data-theme-palette={draft.settings.palette}
             style={wallpaperThemeVariables(draft, picture) as CSSProperties}
             role="img"
-            aria-label={scene === "home" ? "工作台首页外观预览" : "长对话外观预览"}
+            aria-label={
+              scene === "home"
+                ? appearanceMessages.wallpaper.previewHome
+                : appearanceMessages.wallpaper.previewChat
+            }
           >
             <div className="wallpaper-preview-sidebar theme-wallpaper-rail" aria-hidden="true">
               <div className="theme-wallpaper-project-list">
-                <span className="wallpaper-preview-selection">项目</span>
+                <span className="wallpaper-preview-selection">
+                  {appearanceMessages.wallpaper.previewProject}
+                </span>
               </div>
             </div>
             <div className="wallpaper-preview-main" aria-hidden="true">
-              <div className="wallpaper-preview-topbar">项目</div>
+              <div className="wallpaper-preview-topbar">
+                {appearanceMessages.wallpaper.previewProject}
+              </div>
               <div className="wallpaper-preview-reading">
-                {scene === "home" ? "新会话" : "会话正文"}
+                {scene === "home"
+                  ? appearanceMessages.wallpaper.previewNewChat
+                  : appearanceMessages.wallpaper.previewMessage}
               </div>
               <div className="wallpaper-preview-composer theme-wallpaper-input">
-                输入消息 <span className="wallpaper-preview-send">↑</span>
+                {appearanceMessages.wallpaper.previewInput}{" "}
+                <span className="wallpaper-preview-send">↑</span>
               </div>
             </div>
           </div>
           <div className="workbench-theme-editor-group">
-            <h4>配色</h4>
+            <h4>{appearanceMessages.wallpaper.colors}</h4>
             <WallpaperThemeColors colors={draft.settings.colors} preview />
             {draft.settings.palette === "paper-blue" && (
               <SettingsSelectRow
-                title="主题配色"
-                description="选择此主题包的原配色或基础配色。"
+                title={appearanceMessages.wallpaper.palette}
+                description={appearanceMessages.wallpaper.paletteDescription}
                 value={draft.settings.palette}
                 options={[
-                  { value: "paper-blue", label: "主题包原配色" },
-                  { value: "system", label: "基础配色" },
+                  { value: "paper-blue", label: appearanceMessages.wallpaper.originalColors },
+                  { value: "system", label: appearanceMessages.wallpaper.baseColors },
                 ]}
                 onChange={(value) => update("palette", value === "paper-blue" ? value : "system")}
               />
@@ -516,18 +578,18 @@ export function WorkbenchThemeSetting() {
             />
           </div>
           <div className="workbench-theme-editor-group">
-            <h4>壁纸显示</h4>
+            <h4>{appearanceMessages.wallpaper.display}</h4>
             <SettingsSelectRow
-              title="壁纸填充"
-              description="控制图片适配窗口的方式。"
+              title={appearanceMessages.wallpaper.fill}
+              description={appearanceMessages.wallpaper.fillDescription}
               value={draft.settings.cover}
               options={coverOptions}
               disabled={!draft.image}
               onChange={(value) => update("cover", value === "contain" ? "contain" : "cover")}
             />
             <SettingsSelectRow
-              title="壁纸位置"
-              description="设置裁切时保留的区域。"
+              title={appearanceMessages.wallpaper.position}
+              description={appearanceMessages.wallpaper.positionDescription}
               value={draft.settings.position}
               options={positionOptions}
               disabled={!draft.image}
@@ -536,29 +598,29 @@ export function WorkbenchThemeSetting() {
               }
             />
             <SettingsSwitchRow
-              title="按主区取景"
-              description="侧栏展开时，壁纸仍按聊天区域的宽高取景。"
+              title={appearanceMessages.wallpaper.frameMain}
+              description={appearanceMessages.wallpaper.frameMainDescription}
               checked={draft.settings.frameInPane}
               disabled={!draft.image}
               onChange={(value) => update("frameInPane", value)}
             />
             <SettingsSwitchRow
-              title="显示空白会话欢迎标题"
-              description="关闭后为壁纸留出中央区域。"
+              title={appearanceMessages.wallpaper.showWelcome}
+              description={appearanceMessages.wallpaper.showWelcomeDescription}
               checked={draft.settings.showWelcome}
               disabled={!draft.image}
               onChange={(value) => update("showWelcome", value)}
             />
             <SettingsSwitchRow
-              title="在长对话显示壁纸"
-              description="分别调整会话壁纸强度和正文阅读区的底色。"
+              title={appearanceMessages.wallpaper.showInChat}
+              description={appearanceMessages.wallpaper.showInChatDescription}
               checked={draft.settings.showInChat}
               disabled={!draft.image}
               onChange={(value) => update("showInChat", value)}
             />
             <SettingsSelectRow
-              title="壁纸遮罩"
-              description="为图片加一层浅色或深色。"
+              title={appearanceMessages.wallpaper.overlay}
+              description={appearanceMessages.wallpaper.overlayDescription}
               value={draft.settings.overlayTone}
               options={overlayOptions}
               disabled={!draft.image}
@@ -569,7 +631,7 @@ export function WorkbenchThemeSetting() {
             <ThemeSliders fields={wallpaperSliders} draft={draft} onChange={update} />
           </div>
           <div className="workbench-theme-editor-group">
-            <h4>界面细节</h4>
+            <h4>{appearanceMessages.wallpaper.details}</h4>
             <ThemeSliders fields={surfaceSliders} draft={draft} onChange={update} />
           </div>
           <div className="workbench-theme-actions workbench-theme-footer">
@@ -580,7 +642,7 @@ export function WorkbenchThemeSetting() {
                 if (feedback?.place === "editor") setFeedback(undefined);
               }}
             >
-              取消
+              {appearanceMessages.cancel}
             </button>
             <button
               type="button"
@@ -593,11 +655,11 @@ export function WorkbenchThemeSetting() {
                     install(await wallpaperThemes.save(draft));
                     setDraft(undefined);
                   },
-                  "未能保存主题。",
+                  appearanceMessages.workbench.saveError,
                 )
               }
             >
-              保存为新主题
+              {appearanceMessages.workbench.saveAsNew}
             </button>
           </div>
         </fieldset>

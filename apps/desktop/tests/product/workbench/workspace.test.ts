@@ -355,6 +355,7 @@ test.runIf(process.platform === "win32").each(["main", "side"])(
     }> = [];
     let sequence = 0;
     let changedEnginePolicy = false;
+    let offerMemory = false;
     const open = vi
       .mocked(openConversation)
       .mockReset()
@@ -393,7 +394,10 @@ test.runIf(process.platform === "win32").each(["main", "side"])(
       {
         onEvent: vi.fn(),
         computerWindowEnabled: () => true,
-        readEngineOverrides: () => (changedEnginePolicy ? { web_search: "disabled" } : {}),
+        readEngineOverrides: () => ({
+          ...(changedEnginePolicy ? { web_search: "disabled" as const } : {}),
+          ...(offerMemory ? { native_memory: "offer" as const } : {}),
+        }),
         computerSessionGrants: grants,
         computerRuntime: createComputerRuntimeStub(),
       },
@@ -489,6 +493,19 @@ test.runIf(process.platform === "win32").each(["main", "side"])(
       expect(open.mock.lastCall?.[0].engineOverrides).toEqual({ web_search: "disabled" });
       expect(connections[1]?.signal.aborted).toBe(true);
       expect(grants.list()).toEqual([]);
+      if (lane === "main") {
+        for (const value of [true, false]) {
+          offerMemory = value;
+          const key = value ? "discover-6" : "discover-7";
+          const next = send(key);
+          await approve(key, "once");
+          await next;
+          expect(open.mock.lastCall?.[0].engineOverrides?.native_memory).toBe(
+            value ? "offer" : undefined,
+          );
+        }
+        expect(open).toHaveBeenCalledTimes(5);
+      }
     } finally {
       grants.close();
       await host.close();

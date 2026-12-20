@@ -1,3 +1,4 @@
+import { languageOptions, locale, type Locale } from "@codexbun/presentation/locale";
 import { AboutPage } from "./AboutPage";
 import { mobileVersion, useMobileUpdate } from "../../platform/updates/appUpdates";
 import { useEffect, useRef, type ReactNode } from "react";
@@ -108,6 +109,8 @@ export function SettingsCenter(props: {
   notifications: ReactNode;
   ready: boolean;
   preferencesLoading: boolean;
+  language: Locale;
+  setLanguage: (value: Locale) => void;
   theme: Theme;
   follow: boolean;
   setTheme: (value: Theme) => void;
@@ -233,6 +236,44 @@ export function SettingsCenter(props: {
                   );
                 })}
               </View>
+              <Text accessibilityRole="header" style={[s.label, { color: c.soft }]}>
+                {settingsMessages.language}
+              </Text>
+              <View
+                style={card}
+                accessibilityRole="radiogroup"
+                accessibilityLabel={settingsMessages.language}
+              >
+                {languageOptions.map(({ value, label }) => {
+                  const selected = props.language === value;
+                  return (
+                    <ControlPressable
+                      key={value}
+                      accessibilityRole="radio"
+                      accessibilityLabel={label}
+                      accessibilityState={{ checked: selected, disabled: !props.ready }}
+                      disabled={!props.ready}
+                      onPress={() => {
+                        if (!selected) props.setLanguage(value);
+                      }}
+                      style={({ pressed }) => [
+                        s.entry,
+                        { backgroundColor: pressed ? c.fill : "transparent" },
+                      ]}
+                    >
+                      <Text style={[s.title, s.entryText, { color: c.ink }]}>{label}</Text>
+                      <View style={[s.radio, { borderColor: selected ? c.blue : c.soft }]}>
+                        {selected && <View style={[s.dot, { backgroundColor: c.blue }]} />}
+                      </View>
+                    </ControlPressable>
+                  );
+                })}
+              </View>
+              {props.language !== locale && (
+                <Text accessibilityLiveRegion="polite" style={[s.caption, { color: c.soft }]}>
+                  {settingsMessages.languageNextLaunch}
+                </Text>
+              )}
               <Text accessibilityRole="header" style={[s.label, { color: c.soft }]}>
                 {settingsMessages.chat}
               </Text>

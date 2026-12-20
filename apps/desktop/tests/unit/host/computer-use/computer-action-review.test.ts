@@ -107,7 +107,7 @@ function fixture(
       close,
       configuredReviewModel: opts.configuredReviewModel,
       revalidateComputerReviewer: revalidate,
-      reviewIsolationConfig: { mcp_servers: {}, plugins: {} },
+      textIsolationConfig: { mcp_servers: {}, plugins: {} },
       computerProvider: () => ({
         endpoint: opts.failure === "endpoint" ? "https://different.test/v1" : identity.endpoint,
         native: true,

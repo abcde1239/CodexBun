@@ -1,3 +1,4 @@
+import { messages } from "../locale";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { confirmViewAction } from "@renderer/services/platform/hostApprovals";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
@@ -87,11 +88,11 @@ export function FileEditor({
       saveEvents.dispatchEvent(
         new CustomEvent("saved", { detail: { key, original, text: submitted } }),
       );
-      setMessage("已保存文件。");
+      setMessage(messages.saved);
     } catch (e) {
       const draft = drafts.get(key);
       if (draft?.original === original && draft.text === original) drafts.delete(key);
-      setMessage(e instanceof Error ? e.message : "保存失败，草稿已保留。");
+      setMessage(e instanceof Error ? e.message : messages.saveFailed);
     } finally {
       savingFiles.delete(key);
       saveEvents.dispatchEvent(new CustomEvent("saved", { detail: { key, original } }));
@@ -102,10 +103,10 @@ export function FileEditor({
     <>
       <div>
         <button type="button" onClick={() => setEditing((v) => !v)}>
-          {editing ? "预览" : "编辑"}
+          {editing ? messages.previewAction : messages.edit}
         </button>
         <button type="button" disabled={!dirty || busy || refreshing} onClick={() => void save()}>
-          保存
+          {messages.save}
         </button>
         {dirty && (
           <button
@@ -116,10 +117,7 @@ export function FileEditor({
               discard.current?.abort();
               const owner = new AbortController();
               discard.current = owner;
-              if (
-                !(await confirmViewAction("放弃未保存的草稿并重新读取文件？", path, owner.signal))
-              )
-                return;
+              if (!(await confirmViewAction(messages.confirmReload, path, owner.signal))) return;
               if (owner.signal.aborted || reread.current || savingFiles.has(key)) return;
               reread.current = owner;
               setRefreshing(true);
@@ -132,14 +130,14 @@ export function FileEditor({
                   relativePath: path,
                 });
                 if (!current()) return;
-                if (!("text" in file)) throw new Error("当前文件已变为非文本文件。");
+                if (!("text" in file)) throw new Error(messages.noLongerText);
                 drafts.delete(key);
                 setOriginal(file.text);
                 setValue(file.text);
-                setMessage("已重新读取文件。");
+                setMessage(messages.reloaded);
               } catch (error) {
                 if (current())
-                  setMessage(error instanceof Error ? error.message : "读取失败，草稿已保留。");
+                  setMessage(error instanceof Error ? error.message : messages.reloadFailed);
               } finally {
                 if (reread.current === owner) {
                   reread.current = null;
@@ -148,7 +146,7 @@ export function FileEditor({
               }
             }}
           >
-            放弃草稿并重新读取
+            {messages.discardAndReload}
           </button>
         )}
         <button
@@ -162,19 +160,19 @@ export function FileEditor({
               .catch((e) => setMessage(e.message))
           }
         >
-          在编辑器中打开
+          {messages.openInEditor}
         </button>
       </div>
-      {dirty && <p role="status">有未保存的修改；切换文件会在此窗口保留草稿。</p>}
+      {dirty && <p role="status">{messages.unsaved}</p>}
       {message && <p role="status">{message}</p>}
       {editing ? (
         <textarea
           className="programming-editor"
-          aria-label={`编辑 ${path}`}
+          aria-label={messages.editPath(path)}
           value={value}
           onChange={(e) => {
             if (!drafts.has(key) && drafts.size >= 32) {
-              setMessage("此窗口已有 32 个未保存文件，请先保存已有草稿。");
+              setMessage(messages.draftLimit);
               return;
             }
             discard.current?.abort();
@@ -188,8 +186,8 @@ export function FileEditor({
           }}
         />
       ) : (
-        <pre tabIndex={0} aria-label="文件内容">
-          {value || "空文件"}
+        <pre tabIndex={0} aria-label={messages.fileContent}>
+          {value || messages.emptyFile}
         </pre>
       )}
     </>
@@ -212,8 +210,8 @@ export function ProjectFileSearch({
     [busy, setBusy] = useState(false);
   const result = search?.result;
   return (
-    <section className="project-file-search" aria-label="搜索项目文件">
-      <h4>搜索项目文件</h4>
+    <section className="project-file-search" aria-label={messages.searchFiles}>
+      <h4>{messages.searchFiles}</h4>
       <form
         onSubmit={async (e) => {
           e.preventDefault();
@@ -230,14 +228,14 @@ export function ProjectFileSearch({
             );
             setSearch({ criteria, result });
           } catch (cause) {
-            setError(cause instanceof Error ? cause.message : "搜索失败。");
+            setError(cause instanceof Error ? cause.message : messages.searchFailed);
           } finally {
             setBusy(false);
           }
         }}
       >
         <label>
-          搜索内容
+          {messages.searchQuery}
           <input
             required
             maxLength={200}
@@ -251,17 +249,15 @@ export function ProjectFileSearch({
             checked={contents}
             onChange={(e) => setContents(e.target.checked)}
           />
-          搜索文件内容
+          {messages.searchContents}
         </label>
-        <button disabled={busy || !query.trim()}>搜索</button>
+        <button disabled={busy || !query.trim()}>{messages.search}</button>
       </form>
-      {busy && <p role="status">正在搜索项目…</p>}
+      {busy && <p role="status">{messages.searching}</p>}
       {error && <p role="alert">{error}</p>}
       {search && result && (
         <>
-          <p role="status">
-            {result.total} 个匹配文件 · 已索引 {result.indexed} 个文件
-          </p>
+          <p role="status">{messages.searchCounts(result.total, result.indexed)}</p>
           <ul>
             {result.matches.map((match, index) => (
               <li key={index}>
@@ -273,9 +269,7 @@ export function ProjectFileSearch({
               </li>
             ))}
           </ul>
-          {result.excludedContents > 0 && (
-            <p>其中 {result.excludedContents} 个二进制、过大或不可预览文件仅索引名称。</p>
-          )}
+          {result.excludedContents > 0 && <p>{messages.nameOnlyCount(result.excludedContents)}</p>}
           {result.nextCursor !== undefined && (
             <button
               type="button"
@@ -300,13 +294,13 @@ export function ProjectFileSearch({
                       : current,
                   );
                 } catch (cause) {
-                  setError(cause instanceof Error ? cause.message : "读取下一页失败。");
+                  setError(cause instanceof Error ? cause.message : messages.nextResultsFailed);
                 } finally {
                   setBusy(false);
                 }
               }}
             >
-              更多搜索结果
+              {messages.moreResults}
             </button>
           )}
         </>

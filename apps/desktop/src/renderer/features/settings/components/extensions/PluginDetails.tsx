@@ -1,3 +1,4 @@
+import { pluginMessages } from "./pluginLocale";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ResourceBrowseResult } from "@codexbun/mobile-protocol/chats";
 import type { ManagedResource } from "@shared/resources/resourceManagement";
@@ -11,6 +12,8 @@ import {
 } from "@renderer/services/composer/managedResources";
 import { usePluginRead } from "../../hooks/usePluginRead";
 import "./plugin-details.css";
+
+const { detail: copy, retry: retryLabel } = pluginMessages;
 
 export type OpenPluginSkill = (
   skill: Extract<ResourceBrowseResult, { kind: "skill" }>,
@@ -75,7 +78,7 @@ export function PluginDetails({
       if (result.kind !== "skill") throw new Error();
       if (!onOpenSkill?.(result, id, opener)) setInlineSkill(result);
     } catch {
-      if (!request.signal.aborted) setMessage("无法读取此技能，请重新选择。");
+      if (!request.signal.aborted) setMessage(copy.skillReadError);
     } finally {
       if (!request.signal.aborted) {
         pending.current = null;
@@ -86,32 +89,32 @@ export function PluginDetails({
 
   const description = value?.longDescription || value?.description || row.description;
   const pluginId = row.installed && row.state === "enabled" ? row.source : undefined;
-  const promptAction = pluginId ? "在新聊天中使用此示例" : "仅将示例文本放入新聊天草稿";
+  const promptAction = pluginId ? copy.useExample : copy.draftExample;
 
   return (
     <div className="plugin-detail-body">
       <span className="chat-sr-only" role="status">
-        {refreshing && !value ? "正在读取插件详情" : ""}
+        {refreshing && !value ? copy.loading : ""}
       </span>
       {error && (
         <div role="status" className="plugin-read-error">
-          <p>{value ? "刷新失败，仍显示上次读取的详情。" : "无法读取插件详情。"}</p>
+          <p>{value ? copy.refreshError : copy.readError}</p>
           <button type="button" onClick={() => retry((n) => n + 1)}>
-            重试
+            {retryLabel}
           </button>
         </div>
       )}
       {value ? (
         <>
           {value.examplePrompts?.length ? (
-            <ul className="plugin-detail-examples" aria-label="示例提示词" role="list">
+            <ul className="plugin-detail-examples" aria-label={copy.examples} role="list">
               {value.examplePrompts.map((prompt) => (
                 <li key={prompt}>
                   {onUsePrompt ? (
                     <button
                       type="button"
                       title={promptAction}
-                      aria-label={`${promptAction}：${prompt}`}
+                      aria-label={copy.exampleLabel(promptAction, prompt)}
                       disabled={busy || refreshing || error}
                       onClick={() => onUsePrompt(prompt, pluginId)}
                     >
@@ -140,8 +143,8 @@ export function PluginDetails({
             </p>
           )}
           {value.skills.length > 0 && (
-            <section className="plugin-detail-skills" aria-label="技能">
-              <h2>技能</h2>
+            <section className="plugin-detail-skills" aria-label={copy.skills}>
+              <h2>{copy.skills}</h2>
               <ul role="list">
                 {value.skills.map(({ id, name, description }) => (
                   <li key={id}>

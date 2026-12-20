@@ -1,5 +1,5 @@
 import { win32 } from "node:path";
-import type { ProjectPty, TerminalDimensions, TerminalOutput } from "./project.ts";
+import type { ProjectPty, TerminalDimensions, TerminalOutput } from "./pty.ts";
 
 const INPUT_QUEUE_LIMIT = 262_144;
 const EXIT_QUIET_MS = 350;

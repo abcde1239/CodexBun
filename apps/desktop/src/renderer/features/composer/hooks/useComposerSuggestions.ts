@@ -1,3 +1,4 @@
+import { composerSuggestionsMessages as copy } from "../suggestionsLocale";
 import { compareComposerCommands, findComposerToken } from "@codexbun/presentation/composer";
 import { resourceOrder, resourceReferenceAppearance } from "@codexbun/presentation/resources";
 import { useEffect, useLayoutEffect, useState, type KeyboardEvent } from "react";
@@ -52,7 +53,7 @@ export type ComposerSuggestion =
       icon: string;
       insert: string;
     }
-  | (Action & { group: "add" | "commands"; icon?: string })
+  | (Action & { group: "add" | "commands" | "agents"; icon?: string })
   | { id: string; title: string; description: string; group: "files"; icon: "file"; path: string }
   | {
       id: string;
@@ -83,6 +84,7 @@ export function useComposerSuggestions({
   editing,
   enabled,
   referencesEnabled,
+  external,
   onComputerMention,
   onThemeMention,
   draft,
@@ -101,6 +103,10 @@ export function useComposerSuggestions({
   enabled: boolean;
   referencesEnabled: boolean;
   onThemeMention?: (text: string) => void;
+  external?: {
+    profiles: { id: string; name: string }[];
+    select: (id: string, text: string) => void;
+  };
   onComputerMention?: (text: string) => void;
   draft: string;
   selected: readonly ComposerResourceReference[];
@@ -130,7 +136,7 @@ export function useComposerSuggestions({
     onThemeMention &&
     candidate?.trigger === "@" &&
     !/@theme-create\b/iu.test(draft.slice(0, candidate.start) + draft.slice(candidate.end)) &&
-    ("theme-create".startsWith(query) || "主题".startsWith(query));
+    ("theme-create".startsWith(query) || "主题".startsWith(query) || "テーマ".startsWith(query));
   useEffect(() => {
     if (!themeCandidate || themeCatalog?.revision === revision) return;
     let active = true;
@@ -163,14 +169,14 @@ export function useComposerSuggestions({
                 {
                   id: "sketch",
                   command: "sketch",
-                  title: "绘图",
-                  description: "绘制草图",
+                  title: copy.sketch,
+                  description: copy.draw,
                   onSelect: sketch.onOpen,
                 },
               ]
             : []),
           ...(plan
-            ? [{ id: "plan", command: "plan", title: "计划模式", onSelect: plan.onToggle }]
+            ? [{ id: "plan", command: "plan", title: copy.plan, onSelect: plan.onToggle }]
             : []),
         ].filter(
           ({ command, title }) =>
@@ -209,7 +215,9 @@ export function useComposerSuggestions({
     onComputerMention &&
     trigger === "@" &&
     !/@computer\b/iu.test(draft.slice(0, token?.start) + draft.slice(token?.end)) &&
-    ("computer".startsWith(query) || "电脑".startsWith(query)),
+    ("computer".startsWith(query) ||
+      "电脑".startsWith(query) ||
+      copy.computer.toLocaleLowerCase().startsWith(query)),
   );
   // Shorter Latin prefixes also match connectors such as Calendar and Canva.
   const computerOnly = computerCandidate && (query.length >= 3 || query.startsWith("电"));
@@ -261,12 +269,12 @@ export function useComposerSuggestions({
     ),
   );
   const planDescription = plan?.selected
-    ? "已选下条消息"
+    ? copy.selected
     : planAvailable === undefined
-      ? "正在确认引擎支持…"
+      ? copy.checking
       : planAvailable
-        ? "用于下一条消息"
-        : "当前引擎不可用";
+        ? copy.next
+        : copy.unavailable;
   const liveCatalog =
     directory &&
     catalog?.path === workspacePath &&
@@ -313,8 +321,8 @@ export function useComposerSuggestions({
         add(
           {
             id: "files",
-            title: "文件和文件夹",
-            description: "引用项目路径",
+            title: copy.paths,
+            description: copy.pathHint,
             onSelect: files.onBrowse,
           },
           "files folders",
@@ -322,8 +330,8 @@ export function useComposerSuggestions({
       if (computerCandidate)
         matches.push({
           id: "computer",
-          title: "电脑",
-          description: "操控桌面应用和网页",
+          title: copy.computer,
+          description: copy.control,
           group: "add",
           icon: "computer",
           insert: "@Computer ",
@@ -334,9 +342,21 @@ export function useComposerSuggestions({
           title: "@theme-create",
           group: "add",
           icon: "theme-create",
-          description: "从图片创建主题，或调整配色和透明度",
+          description: copy.theme,
           insert: token?.end === draft.length ? "@theme-create " : "@theme-create",
         });
+      if (external && token)
+        for (const p of external.profiles) {
+          if (p.name.toLocaleLowerCase().includes(query) || "a2a".includes(query))
+            matches.push({
+              id: `a2a:${p.id}`,
+              title: p.name,
+              description: copy.delegate,
+              group: "agents",
+              onSelect: () =>
+                external.select(p.id, draft.slice(0, token.start) + draft.slice(token.end)),
+            });
+        }
       for (const path of fileSearch.paths) {
         matches.push({
           id: `file:${path}`,
@@ -453,6 +473,11 @@ export function useComposerSuggestions({
       setDismissed(tokenKey);
       return;
     }
+    if (item.group === "agents") {
+      setDismissed(tokenKey);
+      item.onSelect();
+      return;
+    }
     // A standalone handler can refuse after rechecking the current session.
     const runBeforeEdit = "onSelect" in item && item.standalone === true;
     if (runBeforeEdit && item.onSelect() === false) return;
@@ -506,22 +531,22 @@ export function useComposerSuggestions({
     : trigger === "/"
       ? matches.length
         ? undefined
-        : "当前没有可用的会话命令。按 Esc 返回普通输入。"
+        : copy.noCommands
       : loading
         ? settled.length
-          ? "正在读取引用建议…部分目录尚未加载。"
-          : "正在读取引用建议…"
+          ? copy.partial
+          : copy.loading
         : incomplete
-          ? "未能读取完整目录。按 Esc 返回普通输入。"
+          ? copy.failed
           : !matches.length && !fileSearch.pending && !fileSearch.failed
-            ? "没有匹配的引用。按 Esc 返回普通输入。"
+            ? copy.empty
             : undefined;
   const quietStatus =
     !status && !matches.length
       ? fileSearch.pending
-        ? "正在搜索项目文件…"
+        ? copy.searching
         : fileSearch.failed
-          ? "未能搜索项目文件。按 Esc 返回普通输入。"
+          ? copy.searchFailed
           : undefined
       : undefined;
   return {

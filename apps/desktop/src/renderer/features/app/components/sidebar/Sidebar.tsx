@@ -1,3 +1,4 @@
+import { navigationMessages as navLabels } from "@renderer/features/app/navigationLocale";
 import { ChevronIcon } from "../ChevronIcon";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useWindowCommandHint } from "../../utils/windowShortcutHints";
@@ -178,7 +179,7 @@ export function Sidebar({
   }
   const projectName =
     workspace?.name ??
-    (loading ? "正在读取项目…" : workspace === null ? "尚未选择项目" : "项目状态未知");
+    (loading ? navLabels.loading : workspace === null ? navLabels.noProject : navLabels.unknown);
   // The active workspace and registry have independent reads and retry paths.
   const groups =
     workspace &&
@@ -216,7 +217,11 @@ export function Sidebar({
       onClick={startNewChat}
       {...newChatHint}
       data-hover-tag={
-        workspace?.kind === "projectless" ? "新聊天" : workspace ? "在此项目中新建聊天" : "新聊天"
+        workspace?.kind === "projectless"
+          ? navLabels.newChat
+          : workspace
+            ? navLabels.newInProject
+            : navLabels.newChat
       }
       disabled={!canStartChat}
     >
@@ -233,7 +238,7 @@ export function Sidebar({
       >
         <path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M14 6l4 4m-9 5 1-4 8-8 3 3-8 8-4 1Z" />
       </svg>
-      新聊天
+      {navLabels.newChat}
     </button>
   );
   return (
@@ -244,7 +249,7 @@ export function Sidebar({
       hidden={hidden}
       inert={hidden}
       className="sidebar"
-      aria-label="工作区侧栏"
+      aria-label={navLabels.sidebar}
     >
       <SidebarHeader
         activityButton={activity.button}
@@ -264,7 +269,7 @@ export function Sidebar({
         <>
           {!rail && onOpenUsage && (
             <button className="sidebar-home-link" type="button" onClick={onOpenUsage}>
-              用量统计
+              {navLabels.usage}
             </button>
           )}
           {(!compact || activity.open) && newChat}
@@ -275,7 +280,7 @@ export function Sidebar({
               type="button"
               aria-expanded={directoryOpen}
               aria-controls={panelId}
-              aria-label={`项目 ${projectName}`}
+              aria-label={navLabels.projectName(projectName)}
               onClick={() => setCompactOpen(!compactOpen)}
             >
               <strong className="sidebar-label" dir="auto">
@@ -302,7 +307,7 @@ export function Sidebar({
           <nav
             className="sidebar-projects"
             id={panelId}
-            aria-label="项目导航"
+            aria-label={navLabels.projectNav}
             hidden={!directoryOpen || activity.open}
           >
             {compact && newChat}
@@ -321,7 +326,7 @@ export function Sidebar({
             />
             {pins.saveError && (
               <p role="status" className="sidebar-notice">
-                无法保存置顶设置，本次窗口中仍可使用。
+                {navLabels.pinError}
               </p>
             )}
             <div className="sidebar-project-heading">
@@ -334,15 +339,15 @@ export function Sidebar({
                   aria-expanded={projectsOpen}
                   onClick={() => setProjectsOpen(!projectsOpen)}
                 >
-                  项目 <ChevronIcon className="sidebar-chevron" />
+                  {navLabels.projects} <ChevronIcon className="sidebar-chevron" />
                 </button>
               </h2>
               <div className="sidebar-project-actions">
                 <button
                   className="sidebar-add-project"
                   type="button"
-                  aria-label="添加项目"
-                  data-hover-tag="添加项目"
+                  aria-label={navLabels.add}
+                  data-hover-tag={navLabels.add}
                   {...folderHint}
                   disabled={locked || projectLocked}
                   onClick={onChoose}
@@ -369,7 +374,7 @@ export function Sidebar({
               )}
               {!groups.length && !projectsError && (loading || !projectsLoaded) && (
                 <div className="sidebar-notice">
-                  <LoadingSkeleton scene="projects" label="正在读取项目…" />
+                  <LoadingSkeleton scene="projects" label={navLabels.loading} />
                 </div>
               )}
               <div className="sidebar-workspace-list">
@@ -413,15 +418,17 @@ export function Sidebar({
           </nav>
         </>
       ) : (
-        <nav className="sidebar-preview-nav" aria-label="主导航">
+        <nav className="sidebar-preview-nav" aria-label={navLabels.main}>
           <a className="sidebar-home-link" href="#home" aria-current="page">
-            首页
+            {navLabels.home}
           </a>
         </nav>
       )}
       {!rail && (
         <footer className="sidebar-footer">
-          <div className="sidebar-environment">{desktop ? "桌面窗口" : "网页预览"}</div>
+          <div className="sidebar-environment">
+            {desktop ? navLabels.window : navLabels.preview}
+          </div>
           <div className="sidebar-settings-actions">
             {onOpenSettings && <SettingsButton onOpen={onOpenSettings} />}
             {updateButton}

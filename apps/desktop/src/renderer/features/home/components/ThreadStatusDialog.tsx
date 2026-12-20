@@ -1,3 +1,4 @@
+import { locale } from "@codexbun/presentation/locale";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { AccountQuota } from "@shared/app/usageStats";
 import type { ModelDisplay } from "@shared/composer/composerModel";
@@ -17,8 +18,8 @@ const effortLabels: Readonly<Record<string, string>> = {
   ultra: "Ultra",
 };
 
-const tokenCount = new Intl.NumberFormat("zh-CN");
-const resetTime = new Intl.DateTimeFormat("zh-CN", {
+const tokenCount = new Intl.NumberFormat(locale);
+const resetTime = new Intl.DateTimeFormat(locale, {
   month: "numeric",
   day: "numeric",
   hour: "2-digit",

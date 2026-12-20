@@ -510,6 +510,18 @@ export type DesktopRPC = {
           params: { workspacePath: string };
           response: WorkspaceThreads | null;
         };
+        inboundAgent: {
+          params: import("./conversation/externalAgents.ts").InboundAction;
+          response: import("./conversation/externalAgents.ts").InboundStatus;
+        };
+        externalAgentSettings: {
+          params: import("./conversation/externalAgents.ts").AgentConfigAction;
+          response: import("./conversation/externalAgents.ts").ExternalSettings;
+        };
+        externalAgentTask: {
+          params: import("./conversation/externalAgents.ts").ExternalAction;
+          response: import("./conversation/externalAgents.ts").AgentReply;
+        };
         getChildTasks: { params: ChildTasksRequest; response: ChildTasksSnapshot };
         stopChildTask: { params: StopChildTaskRequest; response: boolean };
         listWorkspaceThreads: {

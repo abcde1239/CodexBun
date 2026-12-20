@@ -1,5 +1,5 @@
 import { extname, isAbsolute, relative, sep } from "node:path";
-import { composerAttachmentOwner } from "./composerAttachments.ts";
+import { composerAttachmentOwner } from "./attachmentOwner.ts";
 import { readProjectFilePreview } from "../../platform/files/projectFiles.ts";
 import type { DocumentRange, HistoricalDocument } from "@shared/workspace/projectFiles.ts";
 import { previewDocumentName } from "@shared/composer/attachmentInput.ts";

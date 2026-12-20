@@ -1,3 +1,5 @@
+import { InboundAgentSettings } from "../../../externalAgents/InboundAgentSettings";
+import { ExternalSettingsSection } from "../../../externalAgents/ExternalSettingsSection";
 import { useState } from "react";
 import { agentsConcurrencyLimits } from "@shared/settings/agentsConcurrency";
 import {
@@ -14,17 +16,21 @@ const options = [
 
 export function AgentsSettings({ workspacePath }: { workspacePath?: string }) {
   return (
-    <section className="settings-center-section">
-      <h3>项目子智能体</h3>
-      {workspacePath ? (
-        <details className="settings-mode-help" key={workspacePath}>
-          <summary>项目高级设置</summary>
-          <ProjectAgentsConcurrency workspacePath={workspacePath} />
-        </details>
-      ) : (
-        <p>请先选择一个已登记的项目。</p>
-      )}
-    </section>
+    <>
+      <section className="settings-center-section">
+        <h3>项目子智能体</h3>
+        {workspacePath ? (
+          <details className="settings-mode-help" key={workspacePath}>
+            <summary>项目高级设置</summary>
+            <ProjectAgentsConcurrency workspacePath={workspacePath} />
+          </details>
+        ) : (
+          <p>请先选择一个已登记的项目。</p>
+        )}
+      </section>
+      <ExternalSettingsSection />
+      {workspacePath && <InboundAgentSettings key={workspacePath} workspacePath={workspacePath} />}
+    </>
   );
 }
 

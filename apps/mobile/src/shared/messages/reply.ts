@@ -1,6 +1,42 @@
 import { selectMessages } from "@codexbun/presentation/locale";
 
 export const replyMessages = selectMessages({
+  "en-US": {
+    pending: "Processing request",
+    completed: "Response complete",
+    interrupted: "You stopped the response",
+    failed: "Response failed",
+    unknown: "Response outcome unconfirmed",
+    recoveringUnreadableReceipt: "Couldn't read the send receipt. Checking again.",
+    notSentDisconnected: "No connection was established. The message hasn't been sent.",
+    recoveringDisconnectedReceipt: "Couldn't connect to the computer. Recovering the send receipt.",
+    invalidReply: "Invalid response format. Check the thread history on the computer.",
+    checkingSharing: "Checking thread sharing again.",
+    sharingUnconfirmed:
+      "Couldn't confirm that the thread is shared. Check the connection and permissions, then refresh.",
+    replyUntrackable:
+      "Can't track this response. Refresh the thread history and check your pairing permissions.",
+    recoveringInterruptedStream:
+      "The stream disconnected. Recovering the send receipt without resending the message.",
+  },
+  "ja-JP": {
+    pending: "リクエストを処理中",
+    completed: "回答が完了しました",
+    interrupted: "回答を停止しました",
+    failed: "回答に失敗しました",
+    unknown: "回答結果は未確認",
+    recoveringUnreadableReceipt: "送信記録を読み込めなかったため、再確認しています。",
+    notSentDisconnected: "接続できなかったため、メッセージはまだ送信されていません。",
+    recoveringDisconnectedReceipt: "PC に接続できません。送信記録を復元しています。",
+    invalidReply: "回答の形式が無効です。PC 側でスレッドの履歴を確認してください。",
+    checkingSharing: "スレッドの共有状態を再確認しています。",
+    sharingUnconfirmed:
+      "スレッドの共有状態を確認できませんでした。接続と権限を確認してから更新してください。",
+    replyUntrackable:
+      "この回答を追跡できません。スレッドの履歴を更新し、ペアリングの権限を確認してください。",
+    recoveringInterruptedStream:
+      "ストリーミング接続が切断されました。メッセージは再送信せず、送信記録を復元しています。",
+  },
   "zh-CN": {
     pending: "正在处理请求",
     completed: "回复已完成",

@@ -1,13 +1,14 @@
+import { messages } from "../locale";
 import { PdfPage, WordPage } from "./DocumentPages";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import {
   documentSpreadsheetLimits,
-  projectFileErrors,
   type DocumentPage,
   type DocumentRange,
   type HistoricalDocument,
 } from "@shared/workspace/projectFiles";
+import { localizedFileReadError } from "../readErrors";
 import "./document-reader.css";
 
 const spreadsheetSize = {
@@ -25,11 +26,7 @@ export function initialDocumentRange(name: string): DocumentRange | undefined {
 }
 
 function messageFrom(error: unknown) {
-  const detail = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  return (
-    Object.values(projectFileErrors).find((message) => detail.includes(message)) ??
-    "无法读取文档。文件可能已移动或无权访问。"
-  );
+  return localizedFileReadError(error) ?? messages.documentReadFailed;
 }
 
 function columnName(column: number) {
@@ -68,20 +65,24 @@ function RangeControls({
   onChange: (range: DocumentRange) => void;
 }) {
   if (page.kind !== "xlsx") {
-    const unit = page.kind === "pptx" ? "张" : page.kind === "docx" ? "节" : "页";
+    const pagination = messages.pagination[page.kind];
     return (
-      <div className="document-reader-controls" role="group" aria-label="文档分页">
+      <div
+        className="document-reader-controls"
+        role="group"
+        aria-label={messages.documentPagination}
+      >
         <RangeButton
-          label={`上一${unit}`}
+          label={pagination.previous}
           disabled={busy || page.page <= 1}
           action={() => onChange({ kind: page.kind, page: page.page - 1 })}
         />
         <span role="status">
-          第 {page.page} {unit}，共 {page.pageCount} {unit}
-          {page.kind === "docx" ? "（正文与表格）" : ""}
+          {pagination.status(page.page, page.pageCount)}
+          {page.kind === "docx" ? messages.sectionNote : ""}
         </span>
         <RangeButton
-          label={`下一${unit}`}
+          label={pagination.next}
           disabled={busy || page.page >= page.pageCount}
           action={() => onChange({ kind: page.kind, page: page.page + 1 })}
         />
@@ -131,9 +132,9 @@ function SpreadsheetControls({
     move(row, column);
   }
   return (
-    <div className="document-reader-controls" role="group" aria-label="工作表范围">
+    <div className="document-reader-controls" role="group" aria-label={messages.worksheetRange}>
       <label>
-        工作表
+        {messages.worksheet}
         <select
           value={sheet}
           aria-disabled={busy}
@@ -149,12 +150,12 @@ function SpreadsheetControls({
           ))}
         </select>
       </label>
-      <span role="status" aria-label="单元格范围">
+      <span role="status" aria-label={messages.cellRange}>
         {from}:{to}
       </span>
-      <div className="document-reader-controls" role="group" aria-label="跳转单元格">
+      <div className="document-reader-controls" role="group" aria-label={messages.jumpToCell}>
         <label>
-          起始单元格
+          {messages.startCell}
           <input
             value={cell}
             placeholder={from}
@@ -174,27 +175,27 @@ function SpreadsheetControls({
             }}
           />
         </label>
-        <RangeButton label="跳转" disabled={busy || !cell.trim()} action={jump} />
-        {invalid && <span role="alert">请输入 A1 至 XFD1048576 范围内的单元格。</span>}
+        <RangeButton label={messages.go} disabled={busy || !cell.trim()} action={jump} />
+        {invalid && <span role="alert">{messages.invalidCell}</span>}
       </div>
-      <div className="document-reader-controls" role="group" aria-label="移动单元格范围">
+      <div className="document-reader-controls" role="group" aria-label={messages.moveCellRange}>
         <RangeButton
-          label="向上"
+          label={messages.up}
           disabled={busy || firstRow === 1}
           action={() => move(Math.max(1, firstRow - spreadsheetSize.rowCount), firstColumn)}
         />
         <RangeButton
-          label="向下"
+          label={messages.down}
           disabled={busy || !hasMoreRows}
           action={() => move(firstRow + page.rowCount, firstColumn)}
         />
         <RangeButton
-          label="向左"
+          label={messages.left}
           disabled={busy || firstColumn === 1}
           action={() => move(firstRow, Math.max(1, firstColumn - spreadsheetSize.columnCount))}
         />
         <RangeButton
-          label="向右"
+          label={messages.right}
           disabled={busy || !hasMoreColumns}
           action={() => move(firstRow, firstColumn + page.columnCount)}
         />
@@ -212,10 +213,10 @@ function SpreadsheetGrid({
   const columns = Array.from({ length: columnCount }, (_, index) => firstColumn + index);
   const values = new Map(cells?.map(({ row, column, text }) => [`${row}:${column}`, text]));
   return (
-    <table className="document-reader-grid" aria-label="工作表数据">
+    <table className="document-reader-grid" aria-label={messages.worksheetData}>
       <thead>
         <tr>
-          <th scope="col" aria-label="行号">
+          <th scope="col" aria-label={messages.rowNumber}>
             #
           </th>
           {columns.map((column) => (
@@ -305,15 +306,15 @@ export function DocumentReader({
       {busy && (
         <div role="status">
           {lastValue ? (
-            "正在读取所选范围…"
+            messages.loadingRange
           ) : (
-            <LoadingSkeleton scene="document" label="正在读取文档…" />
+            <LoadingSkeleton scene="document" label={messages.loadingDocument} />
           )}
         </div>
       )}
       {current?.message && <p role="alert">{current.message}</p>}
       {lastValue?.documentPage?.truncated && (
-        <p className="document-reader-note">此范围的内容过长，预览只显示其中一部分。</p>
+        <p className="document-reader-note">{messages.partialRange}</p>
       )}
       {page && page.kind !== "xlsx" && (page.pdfBase64 || page.blocks) ? (
         <div
@@ -321,7 +322,7 @@ export function DocumentReader({
           className="document-reader-content document-paper-stage"
           role="region"
           tabIndex={0}
-          aria-label="文档内容"
+          aria-label={messages.documentContent}
           aria-busy={busy}
         >
           {page.pdfBase64 ? (
@@ -341,7 +342,7 @@ export function DocumentReader({
           className="document-reader-content"
           role="region"
           tabIndex={0}
-          aria-label="文档内容"
+          aria-label={messages.documentContent}
           aria-busy={busy}
         >
           <SpreadsheetGrid page={spreadsheet} />
@@ -352,10 +353,10 @@ export function DocumentReader({
           className="document-reader-content"
           data-spreadsheet={Boolean(spreadsheet) || undefined}
           tabIndex={0}
-          aria-label="文档内容"
+          aria-label={messages.documentContent}
           aria-busy={busy}
         >
-          {text || "此范围没有可读取的文字。"}
+          {text || messages.noRangeText}
         </pre>
       ) : null}
     </div>

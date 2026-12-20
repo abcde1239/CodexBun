@@ -6,10 +6,13 @@ export const engineChoices = {
   model_reasoning_summary: ["auto", "concise", "detailed", "none"],
 } as const;
 export type EngineKey = keyof typeof engineChoices;
-export type EngineOverrides = { [K in EngineKey]?: (typeof engineChoices)[K][number] };
+// Host-only preferences must never become command-line overrides.
+export const enginePreferences = { ...engineChoices, native_memory: ["offer"] } as const;
+export type PreferenceKey = keyof typeof enginePreferences;
+export type EngineOverrides = { [K in PreferenceKey]?: (typeof enginePreferences)[K][number] };
 export type SetEngineOverride = {
-  [K in EngineKey]: { key: K; value: (typeof engineChoices)[K][number] | null };
-}[EngineKey];
+  [K in PreferenceKey]: { key: K; value: (typeof enginePreferences)[K][number] | null };
+}[PreferenceKey];
 export type ConfigSource = { source: string; path?: string; disabled: boolean };
 export type ConfigWarning = { message: string; path?: string };
 

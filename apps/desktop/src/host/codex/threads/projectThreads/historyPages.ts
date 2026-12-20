@@ -1,3 +1,4 @@
+import { scheduleExpiry } from "../../../platform/expiry.ts";
 import { createHash } from "node:crypto";
 import type { openAppServer } from "../../client/appServer.ts";
 import { hasRecordedCompletion } from "../../turns/turnTiming.ts";
@@ -54,6 +55,7 @@ function save(engine: Engine, key: string, updated: number, page: Page, ttl: num
     cache.delete(first);
   }
   caches.set(engine, cache);
+  scheduleExpiry(cache);
 }
 
 export async function verifiedHistoryPage<
@@ -108,6 +110,7 @@ export async function verifiedHistoryPage<
     cache!.delete(key);
     cache!.set(key, hit);
   } else {
+    cache?.delete(key);
     const result = await server
       .request(
         "thread/turns/list",

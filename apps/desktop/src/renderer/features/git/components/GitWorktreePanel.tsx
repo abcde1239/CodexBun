@@ -1,3 +1,4 @@
+import { gitMessages as copy } from "../locale";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { RepositoryActions } from "./RepositoryActions";
 import { useEffect, useId, useRef, useState } from "react";
@@ -20,9 +21,9 @@ import { useGitUnstage } from "../hooks/useGitUnstage";
 import { GitUnstageAction } from "./GitUnstageAction";
 
 const groups = {
-  staged: "已暂存",
-  unstaged: "未暂存",
-  untracked: "未跟踪",
+  staged: copy.staged,
+  unstaged: copy.unstaged,
+  untracked: copy.untracked,
 } as const satisfies Record<GitGroup, string>;
 const groupOrder = ["staged", "unstaged", "untracked"] as const;
 type Props = {
@@ -83,32 +84,32 @@ function WorkspacePanel({
   async function mutate(action: GitBoundedMutation) {
     if (pending()) return false;
     writePending.current = true;
-    setMutation({ phase: "busy", text: "等待应用内审批并处理 Git 操作…" });
+    setMutation({ phase: "busy", text: copy.waitingForApproval });
     try {
       const result = await runBoundedGitMutation(workspacePath, action);
       if (result.outcome === "cancelled") {
         setMutation({
           phase: "cancelled",
-          text: action.kind === "worktree" ? "已取消创建工作树。" : "已取消，未写入 Git。",
+          text: action.kind === "worktree" ? copy.worktreeCancelled : copy.operationCancelled,
         });
         return false;
       }
       let text: string;
       switch (result.outcome) {
         case "staged":
-          text = "已暂存文件。";
+          text = copy.fileStaged;
           break;
         case "staged-tracked":
-          text = `已暂存 ${result.count} 个文本文件。`;
+          text = copy.filesStaged(result.count);
           break;
         case "restored":
-          text = "已还原未暂存的编辑。";
+          text = copy.editsDiscarded;
           break;
         case "committed":
-          text = "已提交暂存内容。";
+          text = copy.committed;
           break;
         case "worktree-created":
-          text = `已创建分离工作树：${result.path}。可通过项目选择器打开。${result.initialization ?? ""}`;
+          text = copy.createdDetached(result.path, result.initialization ?? "");
           break;
       }
       setMutation({ phase: "done", text });
@@ -121,7 +122,7 @@ function WorkspacePanel({
         text:
           action.kind === "worktree" && error instanceof Error
             ? error.message
-            : "Git 操作未能确认完成。请刷新并检查仓库及目标位置；不会自动重试。",
+            : copy.operationUnconfirmed,
       });
       refreshButton.current?.focus({ preventScroll: true });
       return false;
@@ -144,7 +145,7 @@ function WorkspacePanel({
   return (
     <aside
       className="git-worktree-panel"
-      aria-label="Git 工作树"
+      aria-label={copy.worktree}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !event.nativeEvent.isComposing && !event.defaultPrevented) {
           event.stopPropagation();
@@ -154,17 +155,17 @@ function WorkspacePanel({
       }}
     >
       <header className="git-worktree-heading">
-        <h2>Git 工作树</h2>
+        <h2>{copy.worktree}</h2>
         {status.phase === "ready" && status.value.isRepository && (
           <>
-            <span className="git-worktree-branch" aria-label="当前分支">
-              <bdi>{status.value.branch ?? "无分支名称"}</bdi>
+            <span className="git-worktree-branch" aria-label={copy.currentBranch}>
+              <bdi>{status.value.branch ?? copy.noBranch}</bdi>
             </span>
             <button
               type="button"
               className="git-more-toggle"
-              aria-label="更多 Git 操作"
-              data-hover-tag="更多 Git 操作"
+              aria-label={copy.moreActions}
+              data-hover-tag={copy.moreActions}
               aria-expanded={more}
               onClick={() => setMore((v) => !v)}
             >
@@ -182,7 +183,7 @@ function WorkspacePanel({
             setMutation(undefined);
             void refresh();
           }}
-          aria-label={status.phase === "error" ? "重试读取 Git 状态" : "刷新 Git 状态"}
+          aria-label={status.phase === "error" ? copy.retryStatus : copy.refreshStatus}
         >
           <span aria-hidden="true">↻</span>
         </button>
@@ -191,9 +192,9 @@ function WorkspacePanel({
             type="button"
             ref={close}
             onClick={onClose}
-            data-hover-tag="关闭 Git 工作树"
+            data-hover-tag={copy.closeWorktree}
             data-hover-key="Esc"
-            aria-label="关闭 Git 工作树"
+            aria-label={copy.closeWorktree}
           >
             ×
           </button>
@@ -201,23 +202,18 @@ function WorkspacePanel({
       </header>
       <div className="git-worktree-content">
         {mutation && <p role={mutation.phase === "error" ? "alert" : "status"}>{mutation.text}</p>}
-        {unstage.phase === "working" && <p role="status">正在取消暂存…</p>}
-        {unstage.phase === "done" && <p role="status">已取消暂存。</p>}
-        {unstage.phase === "failed" && (
-          <p role="alert">无法确认取消暂存结果。请手动刷新并检查暂存区；不会自动重试。</p>
-        )}
+        {unstage.phase === "working" && <p role="status">{copy.unstaging}</p>}
+        {unstage.phase === "done" && <p role="status">{copy.unstagedDone}</p>}
+        {unstage.phase === "failed" && <p role="alert">{copy.unstageUnconfirmed}</p>}
         {status.phase === "loading" && (
           <div role="status">
-            <LoadingSkeleton scene="changes" label="正在读取 Git 状态…" />
+            <LoadingSkeleton scene="changes" label={copy.loadingStatus} />
           </div>
         )}
         {status.phase === "error" && <p role="alert">{status.message}</p>}
         {status.phase === "ready" &&
           (!status.value.isRepository ? (
-            <p role="status">
-              当前项目不是 Git 仓库根目录。选择项目时，请选择包含 .git
-              的仓库根目录，而不是它的子目录。
-            </p>
+            <p role="status">{copy.notRepositoryRoot}</p>
           ) : (
             <>
               <div className="git-extra-actions" hidden={!more}>
@@ -241,7 +237,7 @@ function WorkspacePanel({
                   aria-controls={comparisonOpen ? comparisonId : undefined}
                   onClick={() => setComparisonOpen((open) => !open)}
                 >
-                  历史比较
+                  {copy.historyComparison}
                 </button>
                 {comparisonOpen && (
                   <GitHistoryComparison id={comparisonId} workspacePath={workspacePath} />
@@ -255,7 +251,7 @@ function WorkspacePanel({
                   onOpenTerminal={onOpenTerminal}
                 />
               )}
-              {status.value.truncated && <p role="status">文件列表已截断，仅显示部分结果。</p>}
+              {status.value.truncated && <p role="status">{copy.filesTruncated}</p>}
               {!status.value.entries.length && !status.value.truncated && (
                 <div className="git-clean" role="status">
                   <svg
@@ -268,8 +264,8 @@ function WorkspacePanel({
                     <path d="M8 2h23l10 11v38a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3Z M30 2v12h11" />
                     <path strokeWidth="2.6" strokeLinecap="round" d="M16 27h12m-6-6v12m-6 7h12" />
                   </svg>
-                  <strong>尚无文件更改</strong>
-                  <span>此项目中的更改将显示在此处。</span>
+                  <strong>{copy.noChanges}</strong>
+                  <span>{copy.changesHint}</span>
                 </div>
               )}
               {groupOrder.map((group) => {
@@ -291,7 +287,7 @@ function WorkspacePanel({
                             aria-disabled={busy}
                             onClick={() => void mutate({ kind: "stage-tracked" })}
                           >
-                            暂存符合条件的文本更改…
+                            {copy.stageEligible}
                           </button>
                         )}
                     </div>
@@ -335,11 +331,11 @@ function WorkspacePanel({
                                 id={detailId}
                                 className="git-worktree-detail file-change-entry"
                                 role="region"
-                                aria-label={`${groups[group]}差异：${entry.path}`}
+                                aria-label={copy.diffForPath(groups[group], entry.path)}
                               >
                                 {detail.read.phase === "loading" && (
                                   <div role="status">
-                                    <LoadingSkeleton scene="diff" label="正在读取文件差异…" />
+                                    <LoadingSkeleton scene="diff" label={copy.loadingDiff} />
                                   </div>
                                 )}
                                 {detail.read.phase === "error" && (
@@ -354,7 +350,7 @@ function WorkspacePanel({
                                         select({ group: detail.group, path: detail.path });
                                       }}
                                     >
-                                      重试读取差异
+                                      {copy.retryDiff}
                                     </button>
                                   </>
                                 )}
@@ -382,7 +378,7 @@ function WorkspacePanel({
                                                 });
                                             }}
                                           >
-                                            暂存此文件…
+                                            {copy.stageFile}
                                           </button>
                                           <button
                                             type="button"
@@ -397,7 +393,7 @@ function WorkspacePanel({
                                                 });
                                             }}
                                           >
-                                            还原未暂存的编辑…
+                                            {copy.discardEdits}
                                           </button>
                                         </>
                                       )}
@@ -410,15 +406,15 @@ function WorkspacePanel({
                                       />
                                     )}
                                     {detail.read.value.truncated && (
-                                      <p role="status">差异已截断，仅显示部分内容。</p>
+                                      <p role="status">{copy.diffTruncated}</p>
                                     )}
                                     {detail.read.value.text ? (
                                       <GitPatchPreview {...detail.read.value} />
                                     ) : (
                                       <p role="status">
                                         {detail.read.value.whitespaceOnly
-                                          ? "仅有空白变化，已在预览中隐藏。"
-                                          : "没有可显示的差异内容。"}
+                                          ? copy.whitespaceOnly
+                                          : copy.noDiff}
                                       </p>
                                     )}
                                   </>

@@ -149,6 +149,7 @@ it("rediscovers a lost relay route once and reconnects with the original watch r
       send = vi.fn();
       close = vi.fn();
       onopen = () => {};
+      onerror = () => {};
       onclose = (_e: { code: number }) => {};
     }
     const recover = vi.fn(async () => {});
@@ -167,6 +168,7 @@ it("rediscovers a lost relay route once and reconnects with the original watch r
     await vi.advanceTimersByTimeAsync(501);
     sockets[1].onopen();
     expect(JSON.parse(sockets[1].send.mock.calls[0][0])).toEqual({ type: "watch", op });
+    sockets[1].onerror();
     sockets[1].onclose({ code: 1008 });
     await vi.advanceTimersByTimeAsync(30000);
     expect(sockets).toHaveLength(2);
@@ -365,3 +367,59 @@ it("keeps the LAN pin on the thread socket and reconnects with a receipt-only wa
     vi.useRealTimers();
   }
 });
+it.each(["timeout", "error", "send", "invalid"])(
+  "recovers from %s without a native close event or a second submission",
+  async (cause) => {
+    vi.useFakeTimers();
+    try {
+      const sockets: Socket[] = [];
+      class Socket {
+        constructor() {
+          sockets.push(this);
+        }
+        send = vi.fn(() => {
+          if (cause === "send" && this === sockets[0]) throw Error("offline");
+        });
+        close = vi.fn();
+        onopen = () => {};
+        onerror = () => {};
+        onclose = (_e: { code: number }) => {};
+        onmessage = (_e: { data: string }) => {};
+      }
+      const receive = vi.fn(),
+        poll = vi.fn().mockResolvedValue({ status: "pending", reply: "a" });
+      const op = "phone-op-123456789";
+      const stop = followReply(
+        { origin: "https://example.test", token: "test" },
+        "thread",
+        op,
+        "hello",
+        receive,
+        vi.fn(),
+        Socket as unknown as NonNullable<Parameters<typeof followReply>[6]>,
+        undefined,
+        poll,
+      );
+      const first = sockets[0];
+      first.onopen();
+      if (cause === "error") first.onerror();
+      if (cause === "invalid") first.onmessage({ data: "oops" });
+      if (cause === "timeout") await vi.advanceTimersByTimeAsync(20000);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(poll).toHaveBeenCalledOnce();
+      expect(first.close).toHaveBeenCalledOnce();
+      const second = sockets[1];
+      second.onopen();
+      expect(second.send).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ type: "watch", op }));
+      first.onclose({ code: 1006 });
+      first.onmessage({ data: JSON.stringify({ status: "failed", reply: "late" }) });
+      second.onmessage({ data: JSON.stringify({ status: "completed", reply: "ok" }) });
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(receive.mock.calls.map(([p]) => p.reply)).toEqual(["a", "ok"]);
+      expect(sockets).toHaveLength(2);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);

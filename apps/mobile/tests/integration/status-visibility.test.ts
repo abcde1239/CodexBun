@@ -19,7 +19,11 @@ it("cancels requests while hidden and resumes only when visible and online", asy
   vi.spyOn(navigator, "onLine", "get").mockImplementation(online);
   vi.stubGlobal("isSecureContext", true);
   vi.stubGlobal("fetch", fetchStatus);
+  vi.spyOn(navigator, "language", "get").mockReturnValue("en-GB");
   await import("../../web/main");
+  expect(document.documentElement.lang).toBe("en-US");
+  expect(document.querySelector("h1")?.textContent).toBe("Turn status");
+  expect((await import("@codexbun/presentation/locale")).locale).toBe("zh-CN");
 
   document.querySelector("input")!.value = "fixture-credential";
   document.querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true }));

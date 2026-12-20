@@ -1,3 +1,4 @@
+import { navigationMessages as navLabels } from "@renderer/features/app/navigationLocale";
 import { ResourceIcon } from "@renderer/features/composer/components/resources/ResourceMention";
 import { SettingsButton } from "@renderer/features/settings/components/controls/SettingsButton";
 
@@ -25,13 +26,13 @@ export function NavigationRail({
   settingsOpen: boolean;
 }) {
   return (
-    <nav className="navigation-rail" aria-label="全局导航">
+    <nav className="navigation-rail" aria-label={navLabels.global}>
       <div className="navigation-rail-top">
         <button
           className="rail-home"
           type="button"
-          aria-label="显示项目导航"
-          data-hover-tag="显示项目导航"
+          aria-label={navLabels.showProjects}
+          data-hover-tag={navLabels.showProjects}
           aria-controls="workspace-sidebar"
           aria-expanded={expanded}
           aria-current={!pluginsOpen && !settingsOpen && !usageOpen ? "page" : undefined}
@@ -44,8 +45,8 @@ export function NavigationRail({
         <button
           className="rail-home rail-usage"
           type="button"
-          aria-label="用量统计"
-          data-hover-tag="用量统计"
+          aria-label={navLabels.usage}
+          data-hover-tag={navLabels.usage}
           aria-current={usageOpen ? "page" : undefined}
           disabled={!onOpenUsage}
           onClick={onOpenUsage}
@@ -65,8 +66,8 @@ export function NavigationRail({
           <button
             className="rail-home"
             type="button"
-            data-hover-tag="插件"
-            aria-label="插件"
+            data-hover-tag={navLabels.plugins}
+            aria-label={navLabels.plugins}
             aria-current={pluginsOpen ? "page" : undefined}
             onClick={onOpenPlugins}
           >

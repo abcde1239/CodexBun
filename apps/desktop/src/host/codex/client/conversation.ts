@@ -68,7 +68,8 @@ import {
 } from "../turns/generatedArtifact.ts";
 import { readHistory } from "../threads/history.ts";
 import { createComputerTimings, type ComputerTimings } from "../turns/computerTimings.ts";
-import { readTurnDurationMs, readTurnStartedAtMs } from "../turns/turnTiming.ts";
+import { readTurnDurationMs } from "@shared/conversation/turnDuration.ts";
+import { readTurnStartedAtMs } from "../turns/turnTiming.ts";
 import { readFileChangeEvent } from "../events/fileChange.ts";
 import { readMcpDirectory } from "../resources/mcpDirectory.ts";
 import { readMcpToolCallEvent } from "../events/mcpToolCall.ts";
@@ -975,9 +976,19 @@ export async function openConversation({
       requireCanonicalWorkspace &&
       onRecoveryPacket &&
       !localChat &&
-      mode === "read-only"
+      !ephemeral &&
+      !nativeChildContinuation &&
+      (mode === "read-only" ||
+        (engineOverrides?.native_memory === "offer" &&
+          (mode === "request-approval" || mode === "auto-review")))
     )
-      await optInToNativeMemory(server.request, cwd, resumeThreadId, signal);
+      await optInToNativeMemory(
+        server.request,
+        cwd,
+        resumeThreadId,
+        signal,
+        engineOverrides?.native_memory === "offer",
+      );
     assertFullAccessAvailable(mode, fullAccessAvailable);
     if (resumeThreadId) {
       await checkThreadWriter(resumeThreadId);

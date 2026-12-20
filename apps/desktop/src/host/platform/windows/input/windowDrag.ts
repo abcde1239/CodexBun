@@ -1,4 +1,4 @@
-import type { PenFrame, Pixel, WindowsPen } from "./syntheticPointer.ts";
+import type { PenFrame, Pixel, WindowsPen } from "./penContract.ts";
 import { openWindowsPen } from "./windowsPen.ts";
 
 const mouseMessage: Record<PenFrame, number> = {

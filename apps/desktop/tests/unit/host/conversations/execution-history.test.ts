@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { readHistory } from "@host/codex/threads/history.ts";
+import { readHistory, readHistoryChildCompletion } from "@host/codex/threads/history.ts";
 import {
   createExecutionHistory,
   readHistoryExecution,
@@ -36,7 +36,7 @@ function live(
 }
 
 test("an identity collision cannot be relinked by a loaded page or third receipt", () => {
-  const cache = createExecutionHistory();
+  const cache = createExecutionHistory(readHistoryChildCompletion);
   const read = () => cache.read(workspacePath, scope.threadId, scope.turnId);
   cache.project(workspacePath, scope.threadId, [loaded()]);
   cache.remember(live("a"));
@@ -104,7 +104,13 @@ test("rebuilds only matched stable history references without keeping payloads o
     childClosed,
     childClosed,
   ];
-  expect(readHistoryExecution(workspacePath, loaded({ events, durationMs: 900 }))).toStrictEqual({
+  expect(
+    readHistoryExecution(
+      workspacePath,
+      loaded({ events, durationMs: 900 }),
+      readHistoryChildCompletion,
+    ),
+  ).toStrictEqual({
     threadId: scope.threadId,
     turn: {
       id: scope.turnId,
@@ -127,7 +133,7 @@ test("rebuilds only matched stable history references without keeping payloads o
 });
 
 test("only fills a missing display duration from the exact turn and bounds loaded evidence", () => {
-  const cache = createExecutionHistory(2);
+  const cache = createExecutionHistory(readHistoryChildCompletion, 2);
   cache.remember(live("owned"));
   const unknown = [loaded()];
   expect(cache.project(workspacePath, scope.threadId, unknown)).toBe(unknown);
@@ -178,7 +184,7 @@ test("opt-in observation separates owners even when request IDs are reused", () 
 });
 
 test("does not promote a recovered outcome into wire status or use it to repair a conflicting page", () => {
-  const cache = createExecutionHistory();
+  const cache = createExecutionHistory(readHistoryChildCompletion);
   const read = () => cache.read(workspacePath, scope.threadId, scope.turnId);
   cache.remember(
     live("owned", { terminal: undefined, durationMs: undefined, recoveredTerminal: "completed" }),
@@ -194,7 +200,7 @@ test("does not promote a recovered outcome into wire status or use it to repair 
 });
 
 test("a completion item can only close its original child, even across cached pages", () => {
-  const cache = createExecutionHistory();
+  const cache = createExecutionHistory(readHistoryChildCompletion);
   const spawn = { ...scope, type: "childThreadsCreated" as const, childThreadIds: ["A", "B"] };
   const finish = (childThreadId: string) => ({
     ...scope,
@@ -230,7 +236,7 @@ test("a passive child result cannot steal the id of a history item after the spa
       ],
     },
   ]);
-  const record = readHistoryExecution(workspacePath, turn);
+  const record = readHistoryExecution(workspacePath, turn, readHistoryChildCompletion);
   expect(record.turn.items).toStrictEqual([{ id: "shared", type: "agentMessage" }]);
   expect(record.host.references).toStrictEqual([
     { kind: "child", id: agentThreadId, status: "unknown" },

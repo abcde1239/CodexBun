@@ -3,14 +3,17 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import {
   engineChoices,
+  enginePreferences,
+  type PreferenceKey,
   type EngineKey,
   type EngineOverrides,
   type SetEngineOverride,
 } from "../../../shared/settings/effectivePolicy.ts";
 
 const keys = Object.keys(engineChoices) as EngineKey[];
-function validValue(key: EngineKey, value: unknown) {
-  return engineChoices[key].some((entry) => entry === value);
+const preferences = Object.keys(enginePreferences) as PreferenceKey[];
+function validValue(key: PreferenceKey, value: unknown) {
+  return enginePreferences[key].some((entry) => entry === value);
 }
 
 export function engineOverrideArgs(overrides?: EngineOverrides) {
@@ -22,13 +25,17 @@ export function engineOverrideArgs(overrides?: EngineOverrides) {
   });
 }
 
+export function mainChatEngineKey(overrides?: EngineOverrides) {
+  return JSON.stringify([engineOverrideArgs(overrides), overrides?.native_memory]);
+}
+
 export function createEngineOverrideStore(userData: string) {
   const dir = join(userData, "engine-settings");
-  const file = (key: EngineKey) => join(dir, key + ".json");
+  const file = (key: PreferenceKey) => join(dir, key + ".json");
   return {
     read(): EngineOverrides {
       const overrides: EngineOverrides = {};
-      for (const key of keys) {
+      for (const key of preferences) {
         let value: unknown;
         try {
           value = JSON.parse(readFileSync(file(key), "utf8"));
@@ -45,7 +52,7 @@ export function createEngineOverrideStore(userData: string) {
       if (
         !input ||
         typeof input.key !== "string" ||
-        !Object.hasOwn(engineChoices, input.key) ||
+        !Object.hasOwn(enginePreferences, input.key) ||
         (input.value !== null && !validValue(input.key, input.value))
       )
         throw new Error("无效的引擎设置。");

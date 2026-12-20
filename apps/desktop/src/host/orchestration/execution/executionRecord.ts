@@ -1,11 +1,12 @@
-import type { TurnTerminalEvidence } from "../../codex/client/conversation.ts";
-import { readTurnDurationMs } from "../../codex/turns/turnTiming.ts";
+import { readTurnDurationMs } from "@shared/conversation/turnDuration.ts";
+import type { RestoredTurn } from "@shared/conversation/conversation.ts";
 import type {
   ExecutionItem,
   ExecutionReference,
   ExecutionReferences,
 } from "./executionReferences.ts";
 
+type TerminalStatus = Exclude<RestoredTurn["status"], "unknown">;
 export type ExecutionOrigin = "desktop" | "desktop-child" | "mobile" | "sidechat";
 type OriginFacts = Readonly<{ origin?: ExecutionOrigin; executionOrigin?: ExecutionOrigin }>;
 
@@ -20,7 +21,7 @@ export function readDesktopQueueOrigin(parent: OriginFacts | undefined): Executi
 }
 
 /** Conflicting receipts confirm no outcome and cannot grant continuation. */
-export type ExecutionTerminal = TurnTerminalEvidence["type"] | "conflict";
+export type ExecutionTerminal = TerminalStatus | "conflict";
 
 export type MutableExecutionTerminalFacts = {
   terminal?: ExecutionTerminal;
@@ -30,7 +31,7 @@ export type MutableExecutionTerminalFacts = {
 /** After owner/turn matching, apply the receipt. Return true only when terminal status changes. */
 export function observeExecutionTerminal(
   facts: MutableExecutionTerminalFacts,
-  evidence: Pick<TurnTerminalEvidence, "type" | "durationMs">,
+  evidence: Readonly<{ type: TerminalStatus; durationMs?: number }>,
 ): boolean {
   if (facts.terminal === "conflict") return false;
   if (facts.terminal !== undefined && facts.terminal !== evidence.type) {
@@ -62,7 +63,7 @@ type ExecutionFacts = MutableExecutionTerminalFacts & {
   firstTextMs?: number;
   links?: ExecutionLinks;
   /** Separately corroborated outcome; never fed to the live turn authority. */
-  recoveredTerminal?: TurnTerminalEvidence["type"];
+  recoveredTerminal?: TerminalStatus;
 };
 
 export type ExecutionRecordSource = Readonly<
@@ -77,7 +78,7 @@ export type ExecutionRecordSource = Readonly<
 /** A display-only subset of v2 Turn. Turn/start supplies an id, not necessarily a status. */
 type ExecutionTurn = Readonly<{
   id: string;
-  status?: TurnTerminalEvidence["type"];
+  status?: TerminalStatus;
   durationMs: number | null;
   items: readonly ExecutionItem[];
 }>;
@@ -88,7 +89,7 @@ type ExecutionMetadata = Readonly<{
   requestId?: string;
   links?: ExecutionLinks;
   firstTextMs?: number;
-  recoveredTerminal?: TurnTerminalEvidence["type"];
+  recoveredTerminal?: TerminalStatus;
   unconfirmed?: "unknown" | "conflict";
   references?: readonly ExecutionReference[];
 }>;
@@ -119,7 +120,7 @@ export type ReadLoadedExecution = (target: LoadedExecutionTarget) => ExecutionRe
 export function readExecutionDisplayDuration(
   record: ExecutionRecord | undefined,
   target: LoadedExecutionTarget,
-  status: TurnTerminalEvidence["type"] | "unknown",
+  status: TerminalStatus | "unknown",
 ): number | undefined {
   if (
     !record?.turn ||

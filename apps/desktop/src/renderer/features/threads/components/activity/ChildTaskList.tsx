@@ -1,4 +1,12 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { getChildTasks, stopChildTask } from "@renderer/services/conversations/childThreadStatus";
 import {
   childTaskBatchSize,
@@ -11,6 +19,7 @@ import { ToolIcon } from "@renderer/features/projectTools/components/ToolIcon";
 import { AgentAvatar } from "./AgentAvatar";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { ChildThreadRows } from "./ChildThreadRows";
+import { threadSummary as messages } from "../../locale";
 
 const labels: Record<ChildTask["state"], string> = {
   running: "运行中或等待中",
@@ -26,6 +35,7 @@ type Props = ComponentProps<typeof ChildThreadRows> & {
   visible: boolean;
   parentRunning?: boolean;
   activityKey?: string;
+  external?: { count: number; content: ReactNode };
 };
 
 const reviewLimit = childTaskBatchSize * childTaskReviewBatches;
@@ -45,11 +55,12 @@ function ChildTaskRows({
   visible,
   parentRunning,
   activityKey,
+  external,
   ...rows
 }: Props) {
   // Streaming parent output can reconstruct the ID array without changing its contents.
   const key = ids.join(",");
-  const enabled = visible && Boolean(rows.onOpen);
+  const enabled = visible && ids.length > 0 && Boolean(rows.onOpen);
   const [revision, refresh] = useState(0);
   const scope = JSON.stringify([key, activityKey, parentRunning, revision]);
   const [observed, setObserved] = useState<{ scope: string; snapshot: ChildTasksSnapshot }>();
@@ -165,10 +176,10 @@ function ChildTaskRows({
   });
   const completed = ids.filter((id) => tasks.get(id)?.state === "completed").length;
   const running = ids.filter((id) => tasks.get(id)?.state === "running").length;
-  const counts =
-    [completed ? `${completed} 完成` : "", running ? `${running} 运行中` : ""]
-      .filter(Boolean)
-      .join(" · ") || `${ids.length} 个智能体`;
+  const counts = [completed ? `${completed} 完成` : "", running ? `${running} 运行中` : ""]
+    .filter(Boolean)
+    .join(" · ");
+  const total = ids.length + (external?.count ?? 0);
   async function stop(targets: ChildTask[]) {
     if (operation.current || !targets.length) return;
     const token = {};
@@ -206,90 +217,97 @@ function ChildTaskRows({
   }
   return (
     <>
-      <button
-        type="button"
-        className="thread-summary-repo thread-summary-agent-overview"
-        aria-expanded={expanded}
-        aria-controls={listId}
-        aria-label={`子智能体：${counts}，共 ${ids.length} 个`}
-        onClick={() => setExpanded((open) => !open)}
-      >
-        <span className="thread-summary-agent-stack">
-          {ids.slice(0, 4).map((id) => (
-            <AgentAvatar key={id} id={id} />
-          ))}
-        </span>
-        <span>{counts}</span>
-        <ToolIcon name="forward" className="summary-icon thread-summary-agent-chevron" />
-      </button>
+      <h2>
+        <button
+          type="button"
+          className="thread-summary-repo thread-summary-agent-overview"
+          aria-expanded={expanded}
+          aria-controls={listId}
+          onClick={() => setExpanded((open) => !open)}
+        >
+          <span>
+            {messages.subagents} · {total}
+          </span>
+          <ToolIcon name="forward" className="summary-icon thread-summary-agent-chevron" />
+          {counts && <span className="thread-summary-child-meta">{counts}</span>}
+        </button>
+      </h2>
       <div id={listId} hidden={!expanded}>
-        {expanded && (
-          <ChildThreadRows
-            {...rows}
-            ids={ids}
-            trailing={
-              rows.onOpen
-                ? (id) => {
-                    const task = tasks.get(id);
-                    return task ? labels[task.state] : snapshot ? "状态未知" : "";
-                  }
-                : undefined
-            }
-            names={
-              new Map(
-                (snapshot?.tasks ?? []).map((task) => [
-                  task.id,
-                  task.name || task.task || task.preview || "",
-                ]),
-              )
-            }
-            details={(id) => {
-              if (!rows.onOpen) return null;
-              if (!snapshot) return <LoadingSkeleton scene="control" label="正在读取子任务" />;
-              const task = tasks.get(id);
-              const paths = overlaps.get(id);
-              return (
-                <>
-                  {(task?.task || task?.preview) && (
-                    <p className="thread-summary-task" dir="auto">
-                      {task.task ? "委派的任务" : "会话预览"} · {task.task ?? task.preview}
-                    </p>
-                  )}
-                  {task?.result && (
-                    <p className="thread-summary-task" dir="auto">
-                      子线程最新结果 · {task.result.text}
-                      {task.result.truncated ? "…" : ""}
-                    </p>
-                  )}
-                  {task?.effects && (
-                    <p className="thread-summary-task">
-                      {task.effects.coverage === "unavailable"
-                        ? "无法核对影响"
-                        : `已记录 ${task.effects.files} 个文件 · ${task.effects.tools} 次工具执行${task.effects.coverage === "partial" ? " · 记录不完整" : ""}`}
-                    </p>
-                  )}
-                  {paths !== undefined && (
-                    <p className="thread-summary-task">
-                      线程历史中发现 {paths} 处同路径写入 · 请核对
-                    </p>
-                  )}
-                  <div className="thread-summary-child-status">
-                    {task && active.has(id) && (
-                      <button
-                        type="button"
-                        className="thread-summary-repo thread-summary-child-check-button"
-                        disabled={stopping}
-                        onClick={() => void stop([task])}
-                      >
-                        停止本轮
-                      </button>
+        {expanded && ids.length > 0 && (
+          <>
+            <div className="thread-summary-agent-stack" aria-hidden="true">
+              {ids.slice(0, 4).map((id) => (
+                <AgentAvatar key={id} id={id} />
+              ))}
+            </div>
+            <ChildThreadRows
+              {...rows}
+              ids={ids}
+              trailing={
+                rows.onOpen
+                  ? (id) => {
+                      const task = tasks.get(id);
+                      return task ? labels[task.state] : snapshot ? "状态未知" : "";
+                    }
+                  : undefined
+              }
+              names={
+                new Map(
+                  (snapshot?.tasks ?? []).map((task) => [
+                    task.id,
+                    task.name || task.task || task.preview || "",
+                  ]),
+                )
+              }
+              details={(id) => {
+                if (!rows.onOpen) return null;
+                if (!snapshot) return <LoadingSkeleton scene="control" label="正在读取子任务" />;
+                const task = tasks.get(id);
+                const paths = overlaps.get(id);
+                return (
+                  <>
+                    {(task?.task || task?.preview) && (
+                      <p className="thread-summary-task" dir="auto">
+                        {task.task ? "委派的任务" : "会话预览"} · {task.task ?? task.preview}
+                      </p>
                     )}
-                  </div>
-                </>
-              );
-            }}
-          />
+                    {task?.result && (
+                      <p className="thread-summary-task" dir="auto">
+                        子线程最新结果 · {task.result.text}
+                        {task.result.truncated ? "…" : ""}
+                      </p>
+                    )}
+                    {task?.effects && (
+                      <p className="thread-summary-task">
+                        {task.effects.coverage === "unavailable"
+                          ? "无法核对影响"
+                          : `已记录 ${task.effects.files} 个文件 · ${task.effects.tools} 次工具执行${task.effects.coverage === "partial" ? " · 记录不完整" : ""}`}
+                      </p>
+                    )}
+                    {paths !== undefined && (
+                      <p className="thread-summary-task">
+                        线程历史中发现 {paths} 处同路径写入 · 请核对
+                      </p>
+                    )}
+                    <div className="thread-summary-child-status">
+                      {task && active.has(id) && (
+                        <button
+                          type="button"
+                          className="thread-summary-repo thread-summary-child-check-button"
+                          disabled={stopping}
+                          onClick={() => void stop([task])}
+                        >
+                          停止本轮
+                        </button>
+                      )}
+                    </div>
+                  </>
+                );
+              }}
+            />
+          </>
         )}
+        {expanded && external?.content}
         {expanded && snapshot && ids.length > reviewLimit && (
           <p className="thread-summary-task">仅在前 {reviewLimit} 个子任务间合并核对同路径写入。</p>
         )}

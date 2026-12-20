@@ -1,0 +1,227 @@
+.ext-agents,
+.ext-notice {
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.ext-row,
+.ext-agents summary,
+.ext-agents footer,
+.ext-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ext-row > :first-child,
+.ext-agents summary bdi {
+  flex: 1;
+  min-width: 0;
+}
+.ext-agents .ext-row svg {
+  flex: none;
+}
+.ext-agents .settings-center-switch {
+  cursor: pointer;
+}
+.ext-agents summary {
+  cursor: pointer;
+  list-style: none;
+  min-height: 40px;
+  border-radius: 9px;
+  padding: 0 8px;
+}
+.ext-agents summary bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ext-agents summary::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1.4px 1.4px 0;
+  transform: rotate(-45deg);
+  margin-inline: 4px;
+  opacity: 0.64;
+}
+.ext-agents[open] > summary::after,
+.ext-agents details[open] > summary::after {
+  transform: rotate(45deg);
+}
+.ext-agents :is(summary span, .ext-badge),
+.ext-agents details .ext-row,
+.ext-dialog > bdi,
+.ext-notice {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.ext-agents .ext-badge {
+  background: var(--rail-selected);
+  padding: 3px 8px;
+  border-radius: 7px;
+  margin-inline-start: 5px;
+}
+.ext-agents details .ext-row {
+  padding: 4px 8px 12px;
+  flex-wrap: wrap;
+}
+.ext-agents button,
+.ext-notice button {
+  border: none;
+  border-radius: 8px;
+  background: var(--rail-selected);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ext-agents button.ext-primary {
+  background: var(--text-primary);
+  color: var(--surface-page);
+}
+.ext-agents footer {
+  margin-top: 12px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ext-agents button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.ext-agents summary:hover,
+.ext-agents button:not(.ext-primary):enabled:hover,
+.ext-notice button:hover {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.ext-agents button:enabled:hover {
+  filter: brightness(0.92);
+}
+.ext-agents :is(button:enabled, summary):active {
+  opacity: 0.7;
+}
+.ext-agents :is(button, summary, textarea, input):focus-visible,
+.ext-agents .settings-center-switch:has(:focus-visible) {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.ext-agents label:not(.settings-center-switch) {
+  display: grid;
+  gap: 6px;
+  margin-top: 16px;
+  font-size: 13px;
+}
+.ext-agents form input,
+.ext-dialog textarea {
+  box-sizing: border-box;
+  width: 100%;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  color: inherit;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  font: inherit;
+  padding: 10px 12px;
+  resize: none;
+}
+.ext-dialog {
+  margin: auto;
+  padding: 22px;
+  width: min(460px, 88vw);
+  background: var(--surface-page);
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  box-shadow: 0 18px 65px #0002;
+}
+.ext-dialog::backdrop {
+  background: #10162245;
+}
+.ext-dialog .ext-row strong {
+  flex: 1;
+  font-size: 16px;
+}
+.ext-dialog textarea {
+  height: min(28vh, 180px);
+  font-size: 14px;
+  line-height: 1.65;
+}
+.ext-notice {
+  justify-content: center;
+}
+@media (forced-colors: active) {
+  .ext-agents button {
+    border: 1px solid ButtonText;
+  }
+  .ext-agents :focus-visible {
+    outline-color: Highlight;
+  }
+}
+.ext-mode {
+  display: inline-flex;
+  gap: 3px;
+  margin-top: 16px;
+  border-radius: 10px;
+  background: var(--rail-selected);
+  padding: 3px;
+}
+.ext-mode button {
+  background: transparent;
+  color: var(--text-muted);
+}
+.ext-mode button[aria-pressed="true"] {
+  background: var(--surface-page);
+  color: var(--text-primary);
+  box-shadow: 0 1px 3px #0001;
+}
+@media (forced-colors: active) {
+  .ext-mode button[aria-pressed="true"] {
+    border-color: Highlight;
+  }
+}
+.ext-dialog > bdi {
+  display: block;
+  margin-top: 3px;
+}
+@media (forced-colors: none) {
+  .ext-dialog textarea:focus-visible,
+  .ext-agents form input:focus-visible {
+    outline: none;
+    border-color: color-mix(in srgb, var(--text-muted) 62%, transparent);
+  }
+}
+.ext-inbound-log ol {
+  max-height: 15rem;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ext-agents .ext-inbound-log li.ext-row {
+  display: grid;
+  grid-template-columns: minmax(4em, 1fr) 5em 4em 6em;
+  min-height: 44px;
+  align-items: center;
+  padding: 4px 8px;
+  gap: 6px;
+}
+@media (max-width: 560px) {
+  .ext-agents .ext-inbound-log li.ext-row {
+    grid-template-columns: 1fr auto auto;
+  }
+  .ext-inbound-log li button {
+    grid-column: 3;
+  }
+}
+.ext-inbound-log li time {
+  margin-inline-end: 6px;
+}
+
+.ext-inbound-log .ext-inbound-reason {
+  grid-column: 1/-1;
+  color: var(--text-muted);
+}

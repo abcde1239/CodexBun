@@ -1,7 +1,11 @@
-import { walkProjectFiles } from "../../platform/files/projectFiles.ts";
+import { inspectProjectPath, walkProjectFiles } from "../../platform/files/projectFiles.ts";
 import type { FileIndexResult } from "@shared/workspace/fileManagement.ts";
 
 const cacheTtlMs = 5000;
+// Beyond the hot window, reuse large snapshots only for verified visible hits.
+// Do not slide the deadline: external additions must eventually affect ranking.
+const verifiedHitTtlMs = 30_000;
+const largeSnapshotSize = 1_000;
 const maxCachedProjects = 4;
 const maxIndexedPaths = 20_000;
 const matchLimit = 12;
@@ -120,9 +124,34 @@ export function createProjectPathIndex() {
   // partial scan so typing another character never forces it to walk again.
   const cache = new Map<string, PathSnapshot>();
   const scans = new Map<string, PathScan>();
+  const expirations = new Map<string, ReturnType<typeof setTimeout>>();
+  function evict(cwd: string) {
+    clearTimeout(expirations.get(cwd));
+    expirations.delete(cwd);
+    cache.delete(cwd);
+  }
+  function remember(cwd: string, snapshot: PathSnapshot) {
+    if (cache.get(cwd) === snapshot) return;
+    evict(cwd);
+    cache.set(cwd, snapshot);
+    if (cache.size > maxCachedProjects) evict(cache.keys().next().value!);
+    // Idle projects never issue the next query that would otherwise retire the snapshot.
+    const ttl = snapshot.paths.length >= largeSnapshotSize ? verifiedHitTtlMs : cacheTtlMs;
+    const timer = setTimeout(
+      () => {
+        if (expirations.get(cwd) === timer) evict(cwd);
+      },
+      Math.max(0, ttl - (Date.now() - snapshot.updatedAt)),
+    );
+    timer.unref?.();
+    expirations.set(cwd, timer);
+  }
   return {
+    clear() {
+      for (const cwd of cache.keys()) evict(cwd);
+    },
     invalidate(cwd: string) {
-      cache.delete(cwd);
+      evict(cwd);
       const scan = scans.get(cwd);
       if (scan) scan.invalidated = true;
     },
@@ -139,11 +168,30 @@ export function createProjectPathIndex() {
         signal.throwIfAborted();
         const cached = cache.get(cwd);
         if (cached) {
-          cache.delete(cwd);
-          if (Date.now() - cached.updatedAt < cacheTtlMs) {
+          const age = Date.now() - cached.updatedAt;
+          if (age >= 0 && age < cacheTtlMs) {
+            cache.delete(cwd);
             cache.set(cwd, cached);
             return rankPaths(cached, needle);
           }
+          if (
+            age >= cacheTtlMs &&
+            age < verifiedHitTtlMs &&
+            cached.paths.length >= largeSnapshotSize
+          ) {
+            const result = rankPaths(cached, needle);
+            if (result.matches.length) {
+              const checks = await Promise.allSettled(
+                result.matches.map(({ path }) =>
+                  inspectProjectPath(cwd, path.split("/"), false, signal),
+                ),
+              );
+              signal.throwIfAborted();
+              if (cache.get(cwd) !== cached) continue;
+              if (checks.every((check) => check.status === "fulfilled")) return result;
+            }
+          }
+          evict(cwd);
         }
         let scan = scans.get(cwd);
         if (!scan) {
@@ -158,8 +206,7 @@ export function createProjectPathIndex() {
             if (scans.get(cwd) === scan) scans.delete(cwd);
             continue;
           }
-          cache.set(cwd, snapshot);
-          if (cache.size > maxCachedProjects) cache.delete(cache.keys().next().value!);
+          remember(cwd, snapshot);
           return rankPaths(snapshot, needle);
         } catch (error) {
           // A still-open window can replace an aborted scan after it has settled.

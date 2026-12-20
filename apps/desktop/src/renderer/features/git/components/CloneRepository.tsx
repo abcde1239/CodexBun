@@ -1,3 +1,4 @@
+import { gitMessages as copy } from "../locale";
 import { useState } from "react";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
 export function CloneRepository() {
@@ -7,7 +8,7 @@ export function CloneRepository() {
     [message, setMessage] = useState("");
   return (
     <details className="environment-editor">
-      <summary>克隆远端仓库</summary>
+      <summary>{copy.cloneRepository}</summary>
       <form
         onSubmit={async (e) => {
           e.preventDefault();
@@ -18,23 +19,23 @@ export function CloneRepository() {
             const result = await (
               await getDesktopRpc()
             ).request.cloneRepository({ url, name }, { maxRequestTime: 300000 });
-            setMessage(result ? `已克隆并登记：${result.path}。从侧栏打开项目。` : "已取消克隆。");
+            setMessage(result ? copy.cloneDone(result.path) : copy.cloneCancelled);
           } catch (error) {
-            setMessage(error instanceof Error ? error.message : "克隆失败。");
+            setMessage(error instanceof Error ? error.message : copy.cloneFailed);
           } finally {
             setBusy(false);
           }
         }}
       >
         <label>
-          HTTPS／SSH 地址
+          {copy.repositoryAddress}
           <input required disabled={busy} value={url} onChange={(e) => setUrl(e.target.value)} />
         </label>
         <label>
-          新文件夹名称
+          {copy.newFolder}
           <input required disabled={busy} value={name} onChange={(e) => setName(e.target.value)} />
         </label>
-        <button disabled={busy}>{busy ? "正在克隆…" : "选择父目录并克隆"}</button>
+        <button disabled={busy}>{busy ? copy.cloning : copy.selectParentAndClone}</button>
         {busy && (
           <button
             type="button"
@@ -42,12 +43,12 @@ export function CloneRepository() {
               void getDesktopRpc()
                 .then((rpc) => rpc.request.cancelRepositoryClone())
                 .then(
-                  () => setMessage("已请求停止；已下载的文件会保留，请核对目标目录。"),
-                  () => setMessage("停止请求失败，请核对克隆状态。"),
+                  () => setMessage(copy.cloneStopRequested),
+                  () => setMessage(copy.cloneStopFailed),
                 )
             }
           >
-            停止克隆
+            {copy.stopClone}
           </button>
         )}
       </form>

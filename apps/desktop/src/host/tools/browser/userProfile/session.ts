@@ -21,7 +21,7 @@ import {
 import type { ComputerTarget } from "../../../platform/computer/target.ts";
 import type { DailyLaunchPlan } from "./launchPlan.ts";
 import { stopped } from "../errors.ts";
-import type { DailyVisualPage } from "../router.ts";
+import type { DailyVisualPage } from "../sessionContract.ts";
 import {
   currentDocumentUrl,
   openUrl,

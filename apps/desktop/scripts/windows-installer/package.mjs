@@ -1,9 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertBundledPets, assertPublicAssets } from "../../../../scripts/package-environment.mjs";
 import { prunePackages } from "../../../../scripts/prune-packages.mjs";
+import { portableHost } from "./portable-host.mjs";
 import { stageInstallerNotices } from "./notices.mjs";
 
 const desktop = fileURLToPath(new URL("../../", import.meta.url));
@@ -26,6 +35,11 @@ try {
   });
   assertPublicAssets(join(temp, "CodexBun"));
   assertBundledPets(join(temp, "CodexBun/Resources/app/pets"));
+  const host = join(temp, "CodexBun/Resources/app/bun/index.js");
+  writeFileSync(
+    host,
+    portableHost(readFileSync(host, "utf8"), [join(desktop, "../.."), process.env.USERPROFILE]),
+  );
   stageInstallerNotices(join(temp, "CodexBun"));
   const chromeIntegrationFiles = {
     "chromium-extension": [

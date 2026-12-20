@@ -11,48 +11,34 @@ import { publishResourceChange } from "@renderer/services/composer/resourceEvent
 import { useManagedCatalog } from "../../hooks/usePluginRead";
 import { SettingsIconButton } from "../controls/SettingsIconButton";
 import { resourceListName } from "./resourcePresentation";
+import { toolsMessages } from "./toolsLocale";
 import "./resource-settings.css";
 
 const toolGroups = [
   {
     value: "tools",
-    label: "内置工具",
-    scope: "本机 CodexBun",
-    effect: "关闭后，已有聊天的后续调用也会被拒绝。开启不代表当前聊天已注册或获准调用。",
+    label: toolsMessages.builtInTools,
+    scope: toolsMessages.localAppScope,
+    effect: toolsMessages.builtInEffect,
   },
   {
     value: "mcpServers",
-    label: "MCP 服务",
-    scope: "当前 Codex 用户配置",
-    effect: "控制此服务提供的整组工具。配置已开启不代表服务已连接。",
+    label: toolsMessages.mcpServers,
+    scope: toolsMessages.userConfigScope,
+    effect: toolsMessages.mcpServerEffect,
   },
   {
     value: "mcpTools",
-    label: "MCP 工具",
-    scope: "当前 Codex 用户配置",
-    effect: "控制发现的单项工具。目录可用状态不代表本回合获准调用。",
+    label: toolsMessages.mcpTools,
+    scope: toolsMessages.userConfigScope,
+    effect: toolsMessages.mcpToolEffect,
   },
 ] as const;
 const fallbackGroups = [
-  { value: "plugins", label: "我的插件", scope: "当前 Codex 用户配置" },
-  { value: "market", label: "搜索插件市场", scope: "当前 Codex 用户配置" },
-  { value: "skills", label: "技能", scope: "当前工作区目录" },
+  { value: "plugins", label: toolsMessages.plugins, scope: toolsMessages.userConfigScope },
+  { value: "market", label: toolsMessages.market, scope: toolsMessages.userConfigScope },
+  { value: "skills", label: toolsMessages.skills, scope: toolsMessages.workspaceScope },
 ] as const;
-const availabilityLabels = {
-  available: "来源报告可用",
-  unavailable: "来源报告不可用",
-  unknown: "未确认",
-  blocked: "受限制",
-};
-const sources = {
-  configured: "配置目录",
-  discovered: "发现目录",
-  "host-registry": "CodexBun 内置目录",
-  "local-marketplace": "本地市场",
-  "remote-marketplace": "远端市场",
-  "git-marketplace": "Git 市场",
-};
-
 type ResourceSettingsProps = { workspacePath?: string; toolsOnly?: boolean };
 export function ResourceSettings({ workspacePath, toolsOnly }: ResourceSettingsProps) {
   const [panel, setPanel] = useState<"initial" | "open" | "closed">("initial");
@@ -79,7 +65,7 @@ export function ResourceSettings({ workspacePath, toolsOnly }: ResourceSettingsP
   return (
     <section className="settings-center-section resource-settings">
       <div className="resource-settings-header">
-        <h3>{toolsOnly ? "内置工具与 MCP" : "插件、技能与工具"}</h3>
+        <h3>{toolsOnly ? toolsMessages.toolsHeading : toolsMessages.resourcesHeading}</h3>
         <button
           type="button"
           className="settings-center-action"
@@ -87,7 +73,7 @@ export function ResourceSettings({ workspacePath, toolsOnly }: ResourceSettingsP
           aria-controls={id}
           onClick={() => setPanel(open ? "closed" : "open")}
         >
-          {open ? "收起资源管理" : "管理资源"}
+          {open ? toolsMessages.collapseManagement : toolsMessages.manage}
         </button>
       </div>
       {/* Keep selection and write feedback on collapse; stop reads while hidden. */}
@@ -128,7 +114,7 @@ function ResourceCatalog({
   return (
     <>
       <fieldset className="resource-segments">
-        <legend className="chat-sr-only">资源类别</legend>
+        <legend className="chat-sr-only">{toolsMessages.category}</legend>
         {groups.map(({ value, label }) => (
           <label key={value}>
             <input
@@ -185,7 +171,7 @@ function ResourceRows({
   const rows = catalog?.entries
     .map((row, index) => ({
       row,
-      label: resourceListName(row.title, `${group.label} ${index + 1}`),
+      label: resourceListName(row.title, toolsMessages.fallbackName(group.label, index + 1)),
     }))
     .filter(({ row, label }) =>
       [label, row.title, row.description, row.source, row.provider]
@@ -198,12 +184,12 @@ function ResourceRows({
   const canWrite = open && !busy && !loading && !error;
   async function change(row: ManagedResource, action: ResourceAction) {
     if (!canWrite || unique.get(row.key) !== 1) return;
-    setNotice({ text: action === "install" ? "正在安装…" : "正在保存…" });
+    setNotice({ text: action === "install" ? toolsMessages.installing : toolsMessages.saving });
     try {
       if (!(await write(group.value, row.key, action))) return;
-      setNotice({ text: "已保存。" });
+      setNotice({ text: toolsMessages.saved });
     } catch {
-      setNotice({ text: "未能保存，请重试。", error: true });
+      setNotice({ text: toolsMessages.saveError, error: true });
     }
   }
 
@@ -214,8 +200,8 @@ function ResourceRows({
           <input
             ref={search}
             type="search"
-            aria-label="搜索资源"
-            placeholder="搜索资源"
+            aria-label={toolsMessages.search}
+            placeholder={toolsMessages.search}
             value={query}
             maxLength={256}
             onChange={(event) => setQuery(event.currentTarget.value)}
@@ -229,7 +215,7 @@ function ResourceRows({
           {query && (
             <button
               type="button"
-              aria-label="清空资源搜索"
+              aria-label={toolsMessages.clearSearch}
               onClick={() => {
                 setQuery("");
                 search.current?.focus();
@@ -245,7 +231,7 @@ function ResourceRows({
             setNotice(undefined);
             reload((n) => n + 1);
           }}
-          label="刷新目录"
+          label={toolsMessages.refresh}
           icon="refresh"
         />
       </div>
@@ -254,25 +240,25 @@ function ResourceRows({
           {notice.text}
         </p>
       )}
-      {loading && catalog && <LoadingIndicator label="正在刷新目录" />}
+      {loading && catalog && <LoadingIndicator label={toolsMessages.refreshing} />}
       {error && (
         <p className="resource-feedback" role="alert">
-          {catalog ? "刷新失败，仍显示上次读取的目录。" : "无法读取此目录，请刷新重试。"}
+          {catalog ? toolsMessages.refreshError : toolsMessages.readError}
         </p>
       )}
       {!catalog && !error && (
-        <div role="status" aria-label="正在读取目录">
-          <LoadingSkeleton scene="settings-list" label="正在读取目录" />
+        <div role="status" aria-label={toolsMessages.loading}>
+          <LoadingSkeleton scene="settings-list" label={toolsMessages.loading} />
         </div>
       )}
       {catalog?.partial && !error && (
         <p className="resource-feedback" role="status">
-          部分来源暂不可用。
+          {toolsMessages.partial}
         </p>
       )}
       {catalog && !rows?.length && (
         <p className="resource-feedback" role="status">
-          {needle ? "没有匹配的资源。" : "此目录暂无资源。"}
+          {needle ? toolsMessages.noMatches : toolsMessages.empty}
         </p>
       )}
       {rows?.length ? (
@@ -323,7 +309,9 @@ function ResourceRow({
   const blocked = row.state === "blocked" || row.availability === "blocked" || !writable;
   const toggleable = !blocked && (row.state === "enabled" || row.state === "disabled");
   const enabled = row.enabled ?? (toggleable ? row.state === "enabled" : undefined);
-  const availability = row.availability ? availabilityLabels[row.availability] : "未确认";
+  const availability = row.availability
+    ? toolsMessages.availability[row.availability]
+    : toolsMessages.availability.unknown;
   const technical = row.kind === "host-tool" && row.owner === "host" ? row.description : undefined;
   return (
     <li className="resource-entry" data-expanded={expanded}>
@@ -345,14 +333,14 @@ function ResourceRow({
         <div className="resource-entry-action">
           {toggleable ? (
             <>
-              {row.availability === "unavailable" && <small>暂不可用</small>}
+              {row.availability === "unavailable" && <small>{toolsMessages.unavailable}</small>}
               <label className="settings-center-switch-row resource-switch">
                 <span className="settings-center-switch">
                   <input
                     type="checkbox"
                     role="switch"
                     aria-label={label}
-                    aria-description={`设置范围：${group.scope}。`}
+                    aria-description={toolsMessages.scopeDescription(group.scope)}
                     checked={Boolean(enabled)}
                     disabled={disabled}
                     onChange={(event) => change(event.currentTarget.checked ? "enable" : "disable")}
@@ -362,7 +350,7 @@ function ResourceRow({
               </label>
             </>
           ) : blocked ? (
-            <small>不可更改</small>
+            <small>{toolsMessages.readOnly}</small>
           ) : (group.value === "market" || group.value === "plugins") &&
             row.state === "available" ? (
             <button
@@ -370,12 +358,12 @@ function ResourceRow({
               className="settings-center-action"
               disabled={disabled}
               onClick={() => change("install")}
-              aria-label={`安装并启用 ${label}`}
+              aria-label={toolsMessages.installResource(label)}
             >
-              安装并启用
+              {toolsMessages.install}
             </button>
           ) : row.availability === "unavailable" ? (
-            <small>暂不可用</small>
+            <small>{toolsMessages.unavailable}</small>
           ) : null}
         </div>
       </div>
@@ -384,7 +372,7 @@ function ResourceRow({
           <dl>
             {label !== row.title && row.title && (
               <div>
-                <dt>目录名称</dt>
+                <dt>{toolsMessages.catalogName}</dt>
                 <dd>
                   <bdi>{row.title}</bdi>
                 </dd>
@@ -392,50 +380,50 @@ function ResourceRow({
             )}
             {row.source && (
               <div>
-                <dt>来源</dt>
+                <dt>{toolsMessages.source}</dt>
                 <dd>
                   {row.source}
-                  {row.sourceType ? ` · ${sources[row.sourceType]}` : ""}
+                  {row.sourceType ? ` · ${toolsMessages.sources[row.sourceType]}` : ""}
                 </dd>
               </div>
             )}
             {row.provider && (
               <div>
-                <dt>提供者</dt>
+                <dt>{toolsMessages.provider}</dt>
                 <dd>{row.provider}</dd>
               </div>
             )}
             {technical && (
               <div>
-                <dt>技术名称</dt>
+                <dt>{toolsMessages.technicalName}</dt>
                 <dd>
                   <code>{technical}</code>
                 </dd>
               </div>
             )}
             <div>
-              <dt>设置范围</dt>
+              <dt>{toolsMessages.scope}</dt>
               <dd>{group.scope}</dd>
             </div>
             {!toggleable && enabled !== undefined && (
               <div>
-                <dt>配置状态</dt>
-                <dd>{enabled ? "已开启" : "已关闭"}</dd>
+                <dt>{toolsMessages.configuredState}</dt>
+                <dd>{enabled ? toolsMessages.enabled : toolsMessages.disabled}</dd>
               </div>
             )}
             <div>
-              <dt>可用状态</dt>
+              <dt>{toolsMessages.availabilityState}</dt>
               <dd>{availability}</dd>
             </div>
             {row.description && row.description !== technical && (
               <div>
-                <dt>说明</dt>
+                <dt>{toolsMessages.description}</dt>
                 <dd>{row.description}</dd>
               </div>
             )}
             {"effect" in group && (
               <div>
-                <dt>生效说明</dt>
+                <dt>{toolsMessages.effect}</dt>
                 <dd>{group.effect}</dd>
               </div>
             )}

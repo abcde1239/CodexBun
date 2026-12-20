@@ -2,6 +2,8 @@ import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkelet
 import { useEffect, useState } from "react";
 import {
   engineChoices,
+  enginePreferences,
+  type PreferenceKey,
   type EffectivePolicy,
   type EngineKey,
   type PolicyKey,
@@ -81,8 +83,8 @@ function PolicyPanel({ workspacePath, onRevealUserConfig }: Props) {
     setError(false);
     reload((n) => n + 1);
   }
-  async function choose(key: EngineKey, value: string) {
-    if (saving || (value && !engineChoices[key].some((choice) => choice === value))) return;
+  async function choose(key: PreferenceKey, value: string) {
+    if (saving || (value && !enginePreferences[key].some((choice) => choice === value))) return;
     setSaving(true);
     setSaveError(false);
     try {
@@ -149,6 +151,18 @@ function PolicyPanel({ workspacePath, onRevealUserConfig }: Props) {
             设置用于下次连接的 CodexBun 主聊天。选择「跟随
             Codex」可恢复继承。模型、供应商和组织策略决定可用能力。
           </p>
+          <SettingsSelectRow
+            title="跨会话记忆"
+            name="native_memory"
+            description="用于非完全访问的项目主聊天。记忆由 Codex 管理，可能跨项目共享。"
+            value={report.overrides?.native_memory ?? ""}
+            disabled={saving}
+            options={[
+              { value: "", label: "跟随 Codex" },
+              { value: "offer", label: "尝试启用" },
+            ]}
+            onChange={(value) => void choose("native_memory", value)}
+          />
           {(Object.keys(engineChoices) as EngineKey[]).map((key) => {
             const row = report.rows.find((entry) => entry.key === key);
             const selected = report.overrides?.[key] ?? "";

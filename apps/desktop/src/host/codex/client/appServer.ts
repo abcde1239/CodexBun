@@ -178,8 +178,9 @@ export type CommandApprovalDecision =
 export type FileApprovalReply = (decision: "accept" | "decline") => void;
 export type UserInputReply = (answers?: Record<string, { answers: string[] }>) => boolean;
 type AppServer = {
+  configuredTextModel?: unknown;
   configuredReviewModel?: unknown;
-  reviewIsolationConfig?: { mcp_servers: object; plugins: object };
+  textIsolationConfig?: { mcp_servers: object; plugins: object };
   revalidateComputerReviewer?(): Promise<boolean>;
   resumeSummary?: EngineOverrides["model_reasoning_summary"];
   toolRoutingInstructions?: string;
@@ -271,6 +272,7 @@ type AppServerOptions = {
   defaultModeQuestions?: boolean;
   reviewProviderId?: string;
   purpose?:
+    | "a2a-inbound"
     | "computer-action-review"
     | "cli-update-probe"
     | "mobile-thread-creation"
@@ -327,6 +329,7 @@ async function startAppServer(
   const { binary, workspace, onNotification, onDisconnect, signal } = options;
   const diagnostic = options.purpose === "auto-review-prerequisites";
   const computerReview = options.purpose === "computer-action-review";
+  const isolatedText = computerReview || options.purpose === "a2a-inbound";
   const updateProbe = options.purpose === "cli-update-probe";
   const mobileCreation = options.purpose === "mobile-thread-creation";
   const resourceDiscovery = options.purpose === "resource-discovery";
@@ -364,10 +367,7 @@ async function startAppServer(
   }
 
   const store =
-    options.conversation ||
-    computerReview ||
-    mobileCreation ||
-    options.purpose === "effective-policy"
+    options.conversation || isolatedText || mobileCreation || options.purpose === "effective-policy"
       ? desktopProviderStore()
       : undefined;
   const profile = store?.active();
@@ -493,7 +493,7 @@ async function startAppServer(
     if (stopped) throw stopped;
     responseSignal?.throwIfAborted();
     if (
-      computerReview &&
+      isolatedText &&
       ![
         "initialize",
         "config/read",
@@ -503,7 +503,7 @@ async function startAppServer(
         "thread/unsubscribe",
       ].includes(method)
     )
-      throw new Error("Unsupported computer action reviewer method");
+      throw new Error("Unsupported isolated text method");
     if (
       mobileCreation &&
       !["initialize", "config/read", "thread/start", "thread/name/set"].includes(method)
@@ -611,7 +611,7 @@ async function startAppServer(
     disconnect(new Error(`Codex App Server exited (${signal ?? code})`));
   });
   child.stdin.on("error", disconnect);
-  if (computerReview || threadPreview || bodySearch || pluginBrowse) {
+  if (isolatedText || threadPreview || bodySearch || pluginBrowse) {
     let outputBytes = 0;
     const outputLimit = (bodySearch || pluginBrowse ? 16 : 8) * 1024 * 1024;
     child.stdout.prependListener("data", (chunk: Buffer) => {
@@ -635,9 +635,9 @@ async function startAppServer(
     try {
       const packet: Packet = JSON.parse(line);
       if (packet.method) {
-        if (computerReview) {
+        if (isolatedText) {
           if (packet.id !== undefined)
-            disconnect(new Error("Computer action reviewer requested a tool"));
+            disconnect(new Error("Isolated text session requested a tool"));
           else onNotification(packet);
           return;
         }
@@ -888,12 +888,12 @@ async function startAppServer(
     write(JSON.stringify({ method: "initialized" }));
     if (stopped) throw stopped;
     const configRead =
-      launch || computerReview || options.planDefaults || options.conversation
+      launch || isolatedText || options.planDefaults || options.conversation
         ? await request("config/read", { cwd, includeLayers: false })
         : undefined;
     const config = configRead?.config;
-    const reviewIsolationConfig =
-      computerReview && config
+    const textIsolationConfig =
+      isolatedText && config
         ? {
             mcp_servers: Object.fromEntries(
               Object.keys(config.mcp_servers ?? {}).map((name) => [name, { enabled: false }]),
@@ -919,7 +919,7 @@ async function startAppServer(
     const reviewLaunchSnapshot = computerReview ? snapshot(providerConfig) : undefined;
     const reviewEnvironment = computerReview ? snapshot(engineEnvironment(!launch)) : undefined;
     async function revalidateComputerReviewer() {
-      if (!computerReview || !reviewIsolationConfig) return false;
+      if (!computerReview || !textIsolationConfig) return false;
       const currentStore = desktopProviderStore();
       const currentProfile = currentStore?.active();
       if (currentProfile?.id !== profile?.id) return false;
@@ -935,7 +935,9 @@ async function startAppServer(
       return snapshot(current?.config) === reviewConfigSnapshot;
     }
     const configuredProviderId =
-      options.conversation && store && config && Object.hasOwn(config, "model_provider")
+      ((options.conversation && store) || options.purpose === "a2a-inbound") &&
+      config &&
+      Object.hasOwn(config, "model_provider")
         ? (typeof config.model_provider === "string" && config.model_provider) || "openai"
         : undefined;
     // The engine restores a saved summary ahead of child config unless the
@@ -1052,6 +1054,7 @@ async function startAppServer(
         ? config?.model_providers?.[configuredProviderId]
         : undefined;
     const defaults = {
+      ...(options.purpose === "a2a-inbound" && { configuredTextModel: config?.model }),
       ...(provider?.base_url &&
       typeof provider.base_url === "string" &&
       provider.stream_idle_timeout_ms == null
@@ -1084,7 +1087,7 @@ async function startAppServer(
         resumeSummary,
         configuredProviderId,
         configuredReviewModel: config?.review_model,
-        reviewIsolationConfig,
+        textIsolationConfig,
         revalidateComputerReviewer,
         privateProvider: {
           profileId: profile.id,
@@ -1112,7 +1115,7 @@ async function startAppServer(
       resumeSummary,
       configuredProviderId,
       configuredReviewModel: config?.review_model,
-      reviewIsolationConfig,
+      textIsolationConfig,
       revalidateComputerReviewer,
       computerProvider(id) {
         if (

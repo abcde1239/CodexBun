@@ -1755,6 +1755,16 @@ export function Chat({
               (registeredProject || projectless) && foreground && isDesktop && !navigationPending
             }
             placeholder="问问 CodexBun"
+            externalParent={
+              isDesktop &&
+              registeredProject &&
+              foreground &&
+              !navigationPending &&
+              !childRoute &&
+              expectedThreadId
+                ? expectedThreadId
+                : undefined
+            }
             workspacePath={workspacePath}
             newChat={expectedThreadId === undefined ? projectHome : expectedThreadId === null}
             draft={state.draft}

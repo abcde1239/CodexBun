@@ -1,3 +1,4 @@
+import { uiText } from "@renderer/features/settings/menuLocale";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -45,7 +46,7 @@ export function PetSettingsMenu({
         if (current && !received) setPet(state);
       },
       () => {
-        if (current && !received) setError("无法读取宠物状态，请重新打开菜单。");
+        if (current && !received) setError(uiText.readFailed);
       },
     );
     return () => {
@@ -91,13 +92,13 @@ export function PetSettingsMenu({
   const items: MenuAction[] = [
     {
       action: "pet",
-      label: !pet ? "桌面宠物" : pet.enabled ? "隐藏宠物" : "显示宠物",
+      label: !pet ? uiText.pet : pet.enabled ? uiText.hide : uiText.show,
       blocked: busy
-        ? "正在切换…"
+        ? uiText.switching
         : !pet
-          ? error || "正在读取…"
+          ? error || uiText.loading
           : !pet.selectedKey
-            ? "没有可用的宠物"
+            ? uiText.none
             : undefined,
       run: async () => {
         if (!pet?.selectedKey || busy) return;
@@ -106,7 +107,7 @@ export function PetSettingsMenu({
           await setDesktopPetSettings({ selectedKey: pet.selectedKey, enabled: !pet.enabled });
           dismiss();
         } catch {
-          setError("无法切换宠物，请重试。");
+          setError(uiText.failed);
           setBusy(false);
         }
       },
@@ -114,7 +115,7 @@ export function PetSettingsMenu({
     {
       action: "settings",
       glyph: "edit",
-      label: "设置",
+      label: uiText.settings,
       ...(shortcut && { shortcut }),
       run: () => {
         dismiss();
@@ -127,7 +128,7 @@ export function PetSettingsMenu({
       ref={panel}
       id={id}
       role="menu"
-      aria-label="设置菜单"
+      aria-label={uiText.menu}
       className="sidebar-thread-menu pet-settings-menu"
       onKeyDown={(event) => {
         if (event.key === "Escape" || event.key === "Tab") {

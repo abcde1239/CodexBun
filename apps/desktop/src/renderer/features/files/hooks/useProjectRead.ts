@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { projectFileErrors } from "@shared/workspace/projectFiles";
+import { fileReadErrors, localizedFileReadError } from "../readErrors";
 export type FileLocation = { workspacePath: string; relativePath: string };
 type Read<T> =
   | { phase: "loading" }
@@ -22,11 +22,7 @@ export function useProjectRead<T>(
       },
       (cause) => {
         if (!current) return;
-        const detail =
-          cause instanceof Error ? cause.message : typeof cause === "string" ? cause : "";
-        const message =
-          Object.values(projectFileErrors).find((s) => detail.includes(s)) ??
-          projectFileErrors.unavailable;
+        const message = localizedFileReadError(cause) ?? fileReadErrors.unavailable;
         setResult({ phase: "error", message });
       },
     );

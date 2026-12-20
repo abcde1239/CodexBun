@@ -6,6 +6,7 @@ import { policyLayers, policyWarning, projectPolicy } from "@host/codex/turns/ef
 import {
   createEngineOverrideStore,
   engineOverrideArgs,
+  mainChatEngineKey,
 } from "@host/codex/runtime/engineOverrides.ts";
 
 test("projects only known policy fields and their per-key origins", () => {
@@ -46,6 +47,12 @@ test("independent app instances patch only the selected allowlisted child flag a
   try {
     const first = createEngineOverrideStore(dir);
     const second = createEngineOverrideStore(dir);
+    expect(first.read()).toEqual({});
+    first.set({ key: "native_memory", value: "offer" });
+    expect(second.read()).toEqual({ native_memory: "offer" });
+    expect(engineOverrideArgs(second.read())).toEqual([]);
+    expect(mainChatEngineKey(second.read())).not.toBe(mainChatEngineKey({}));
+    second.set({ key: "native_memory", value: null });
     expect(first.read()).toEqual({});
     first.set({ key: "model_verbosity", value: "low" });
     second.set({ key: "web_search", value: "disabled" });

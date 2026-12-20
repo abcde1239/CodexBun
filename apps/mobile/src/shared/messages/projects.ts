@@ -1,6 +1,204 @@
 import { selectMessages } from "@codexbun/presentation/locale";
 
 export const projectsMessages = selectMessages({
+  "en-US": {
+    queueDraft: "Queue for sending",
+    recoverDraft: "Edit queued draft",
+    removeDraft: "Remove queued draft",
+    pendingDrafts: (count: number) => `Queued (${count})`,
+    verifyStatus: "Verify status",
+    verifying: "Verifying…",
+    stopTracking: "Stop tracking",
+    permissionReadFailed:
+      "Couldn't load the saved permission setting. Using read-only mode for now.",
+    permissionSaveFailed: "Couldn't save the permission setting. Try again.",
+    invalidProjectName:
+      "Project names can contain letters, numbers, spaces, underscores, and hyphens. Avoid names reserved by Windows.",
+    projectExists:
+      "A folder with this name already exists on the computer. Choose a different project name.",
+    creationNotStarted:
+      "Creation hasn't started. Check the project and service on the computer, then try again.",
+    projectCreationDenied: "The computer doesn't allow project creation.",
+    creationUnconfirmed:
+      "Couldn't confirm creation. Refresh the list and check the name before trying again.",
+    firstMessageTooLong: "The first message must be 2,000 characters or fewer.",
+    newThread: "New thread",
+    threadCreationDenied:
+      "The computer doesn't allow thread creation. Your first message was kept.",
+    threadCreationUnconfirmed:
+      "Couldn't confirm that the thread was created. Your first message was kept, and you can try again.",
+    modelCatalogRetry: "Couldn't update the model list. Tap to retry.",
+    sharingUnavailable: "Sharing is paused or pairing is no longer valid. Check on the computer.",
+    projectNotShared: "This project is no longer on the shared list.",
+    sharingPaused:
+      "The computer paused project sharing. This view will update automatically when sharing resumes.",
+    createThreadHint: "Select “New thread” and send your first message to get started.",
+    openDesktopThreadHint:
+      "Open a thread on the computer, or enable permission to create threads there.",
+    createProjectHint:
+      "Select “New project” or register the project you want to use on the computer first.",
+    shareProjectHint:
+      "Register a project and enable sharing across devices on the computer, then come back and refresh.",
+    thread: "Thread",
+    project: "Project",
+    createThread: "New thread",
+    createProject: "New project",
+    projectName: "Project name",
+    projectNameHint: "Use letters, numbers, spaces, underscores, or hyphens",
+    cancel: "Cancel",
+    creating: "Creating…",
+    confirmCreation: "Confirm creation",
+    newThreadPrompt: "What would you like to do here?",
+    previousMessageNotSent: "The previous message wasn't sent. Your current draft was kept.",
+    checkThreadPermission:
+      "Message not sent. Your draft was kept. Check the thread permissions on the computer.",
+    desktopRejectedMessage:
+      "The computer didn't accept the message. Your draft was kept. Check the model, message content, and references before sending again.",
+    replyStartUnconfirmed:
+      "Sending has ended, but it's not clear whether the computer started a response.",
+    stopTrackingTitle: "Stop tracking this message?",
+    stopTrackingExplanation:
+      "The app will refresh the thread history and check the send receipt first. If the outcome is still unknown, you can keep editing and send new messages. The original message may already have arrived, so sending the same content again could run the same task twice.",
+    stopTrackingAndContinue: "Stop tracking and continue",
+    receiptClearFailed: "Couldn't clear the receipt on this device. Try again.",
+    receiptVerificationFailed: "Couldn't verify the history or receipt. Try again.",
+    sendPermissionDenied:
+      "The computer doesn't allow the selected send permission. Your draft was kept.",
+    checkThreadSharing:
+      "Message not sent. Your draft was kept. Check the thread's sharing settings.",
+    checkMessageAndSettings:
+      "Message not sent. Your draft was kept. Check the message content and send settings.",
+    messageNotSent: "Message not sent. Your draft was kept.",
+    earlierMessagesFailed: "Couldn't load earlier messages. Refresh the thread and try again.",
+    steerDelivered: "Follow-up instructions delivered.",
+    stopRequested: "Stop requested. Waiting for confirmation from the computer.",
+    actionUnconfirmed:
+      "Couldn't confirm the action. Check the current turn and sharing permissions.",
+    closeDirectory: "Close thread list",
+    noVisibleThreads: "There are no threads you can view in this project right now.",
+    allProjects: "All projects",
+    settings: "Settings",
+    collapseDirectory: "Collapse thread list",
+    loadingEarlierMessages: "Loading earlier messages",
+    showEarlierMessages: "Show earlier messages",
+    syncingHistory: "Syncing thread history…",
+    noHistory: "No messages in this thread yet.",
+    threadInaccessible:
+      "Can't access this thread. Check sharing permissions on the computer and refresh.",
+    historySyncFailed: "Couldn't sync the history. Refresh to try again.",
+    sending: "Sending…",
+    editMessage: "Edit message",
+    resendExplanation:
+      "Resending will replace this message and remove all responses and messages that follow it.",
+    editMessageContent: "Edit message content",
+    saveAndResend: "Save and resend",
+    replyUnverified: "Response status unconfirmed",
+    deliveryUnverified: "Delivery unconfirmed",
+    receiptUnreadable: "Couldn't read the send receipt.",
+    finishedReceiptNotCleared:
+      "The action was confirmed to have ended, but the receipt couldn't be cleared from this device.",
+    threadCount: (count: number) => `${count} ${count === 1 ? "thread" : "threads"}`,
+    projectCount: (count: number) => `${count} ${count === 1 ? "project" : "projects"}`,
+  },
+  "ja-JP": {
+    queueDraft: "送信待ちに追加",
+    recoverDraft: "送信待ちの下書きを編集",
+    removeDraft: "送信待ちの下書きを削除",
+    pendingDrafts: (count: number) => `送信待ち（${count}件）`,
+    verifyStatus: "状態を確認",
+    verifying: "確認中…",
+    stopTracking: "追跡を終了",
+    permissionReadFailed: "保存済みの権限設定を読み込めなかったため、現在は読み取り専用です。",
+    permissionSaveFailed: "権限設定を保存できませんでした。もう一度お試しください。",
+    invalidProjectName:
+      "プロジェクト名には文字、数字、スペース、アンダースコア、ハイフンが使えます。Windows の予約名は使用できません。",
+    projectExists:
+      "PC に同じ名前のフォルダーがすでにあります。別のプロジェクト名を指定してください。",
+    creationNotStarted:
+      "作成はまだ始まっていません。PC 側のプロジェクトとサービスを確認してから、もう一度お試しください。",
+    projectCreationDenied: "PC 側でプロジェクトの作成が許可されていません。",
+    creationUnconfirmed:
+      "作成できたか確認できませんでした。再試行する前に、一覧を更新して名前を確認してください。",
+    firstMessageTooLong: "最初のメッセージは2,000文字以内にしてください。",
+    newThread: "新規スレッド",
+    threadCreationDenied:
+      "PC 側でスレッドの作成が許可されていません。最初のメッセージは保持されています。",
+    threadCreationUnconfirmed:
+      "スレッドが作成されたか確認できませんでした。最初のメッセージは保持されているので、もう一度お試しいただけます。",
+    modelCatalogRetry: "モデル一覧を更新できませんでした。タップして再試行してください。",
+    sharingUnavailable:
+      "共有が一時停止中か、ペアリングが無効になっています。PC 側で確認してください。",
+    projectNotShared: "このプロジェクトは共有一覧にありません。",
+    sharingPaused:
+      "PC 側でプロジェクトの共有が一時停止されています。共有が再開されると、この画面は自動で更新されます。",
+    createThreadHint: "「新規スレッド」を選び、最初のメッセージを送信してください。",
+    openDesktopThreadHint: "PC でスレッドを開くか、PC 側でスレッドの新規作成を許可してください。",
+    createProjectHint:
+      "「新規プロジェクト」を選ぶか、使いたいプロジェクトを先に PC で登録してください。",
+    shareProjectHint:
+      "PC でプロジェクトを登録し、デバイス間の共有を有効にしてから、この画面に戻って更新してください。",
+    thread: "スレッド",
+    project: "プロジェクト",
+    createThread: "新規スレッド",
+    createProject: "新規プロジェクト",
+    projectName: "プロジェクト名",
+    projectNameHint: "文字、数字、スペース、アンダースコア、ハイフンが使えます",
+    cancel: "キャンセル",
+    creating: "作成中…",
+    confirmCreation: "作成を確定",
+    newThreadPrompt: "ここで何をしたいですか？",
+    previousMessageNotSent:
+      "前のメッセージは送信されませんでした。現在の下書きは保持されています。",
+    checkThreadPermission:
+      "送信されませんでした。下書きは保持されています。PC 側でスレッドの権限を確認してください。",
+    desktopRejectedMessage:
+      "PC がメッセージを受け付けませんでした。下書きは保持されています。モデル、メッセージの内容、参照を確認してから再送信してください。",
+    replyStartUnconfirmed:
+      "送信処理は終了しましたが、PC 側で回答が始まったかは確認できませんでした。",
+    stopTrackingTitle: "このメッセージの追跡を終了しますか？",
+    stopTrackingExplanation:
+      "まず、アプリがスレッドの履歴を更新し、送信記録を確認します。それでも結果がわからない場合は、編集を続けたり、新しいメッセージを送信したりできます。元のメッセージがすでに届いている可能性があるため、同じ内容を再送信すると処理が重複することがあります。",
+    stopTrackingAndContinue: "追跡を終了して続行",
+    receiptClearFailed: "この端末の送信記録を消去できませんでした。もう一度お試しください。",
+    receiptVerificationFailed: "履歴または送信記録を確認できませんでした。もう一度お試しください。",
+    sendPermissionDenied:
+      "選択した送信権限は PC 側で許可されていません。下書きは保持されています。",
+    checkThreadSharing:
+      "送信されませんでした。下書きは保持されています。スレッドの共有設定を確認してください。",
+    checkMessageAndSettings:
+      "送信されませんでした。下書きは保持されています。メッセージの内容と送信設定を確認してください。",
+    messageNotSent: "送信されませんでした。下書きは保持されています。",
+    earlierMessagesFailed:
+      "以前のメッセージを読み込めませんでした。スレッドを更新してから、もう一度お試しください。",
+    steerDelivered: "追加の指示が届きました。",
+    stopRequested: "停止をリクエストしました。PC 側の確認を待っています。",
+    actionUnconfirmed: "操作結果を確認できませんでした。現在のターンと共有権限を確認してください。",
+    closeDirectory: "スレッド一覧を閉じる",
+    noVisibleThreads: "このプロジェクトには、現在表示できるスレッドがありません。",
+    allProjects: "すべてのプロジェクト",
+    settings: "設定",
+    collapseDirectory: "スレッド一覧を折りたたむ",
+    loadingEarlierMessages: "以前のメッセージを読み込み中",
+    showEarlierMessages: "以前のメッセージを表示",
+    syncingHistory: "スレッドの履歴を同期中…",
+    noHistory: "このスレッドにはまだメッセージがありません。",
+    threadInaccessible:
+      "このスレッドにアクセスできません。PC 側の共有権限を確認してから更新してください。",
+    historySyncFailed: "履歴を同期できませんでした。画面を更新してください。",
+    sending: "送信中…",
+    editMessage: "メッセージを編集",
+    resendExplanation:
+      "再送信すると、このメッセージが置き換わり、それ以降の回答とメッセージが削除されます。",
+    editMessageContent: "メッセージの内容を編集",
+    saveAndResend: "保存して再送信",
+    replyUnverified: "回答の状態は未確認",
+    deliveryUnverified: "送信先への到達は未確認",
+    receiptUnreadable: "送信記録を読み込めませんでした。",
+    finishedReceiptNotCleared:
+      "操作の終了は確認できましたが、この端末の送信記録は消去できませんでした。",
+    threadCount: (count: number) => `スレッド ${count} 件`,
+    projectCount: (count: number) => `プロジェクト ${count} 件`,
+  },
   "zh-CN": {
     queueDraft: "加入待发送",
     recoverDraft: "取回编辑",

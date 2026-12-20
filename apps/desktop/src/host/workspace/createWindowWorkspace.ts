@@ -1,3 +1,4 @@
+import { bindExternalChildren } from "./resources/bindExternalChildren.ts";
 import { createWorkspaceRuntime } from "./lanes/runtime.ts";
 import { createMainChatExecution } from "./turns/mainChatExecution.ts";
 import { createTurnCommands } from "./turns/turnCommands.ts";
@@ -11,6 +12,8 @@ export function createWindowWorkspace(...args: Parameters<typeof createWorkspace
   const runtime = createWorkspaceRuntime(...args);
   const turns = createMainChatExecution(runtime);
   return {
+    bindExternalChildren: (path: string, parent: string, signal: AbortSignal) =>
+      bindExternalChildren(runtime, path, parent, signal),
     ...createTurnCommands(runtime, turns),
     ...createWorkspaceNavigation(runtime),
     ...createResourceCommands(runtime),

@@ -458,6 +458,7 @@ export function createConcurrentWindowWorkspace(
       return host.peekWorkspaceThread(request);
     },
     getWorkspaceThreadSnapshot: forward((host) => host.getWorkspaceThreadSnapshot),
+    bindExternalChildren: forward((host) => host.bindExternalChildren),
     getChildTasks: forward((host) => host.getChildTasks),
     stopChildTask: (request) => foregroundEffect((host) => host.stopChildTask(request)),
     listWorkspaceThreads: forward((host) => host.listWorkspaceThreads),
@@ -584,7 +585,7 @@ export function createConcurrentWindowWorkspace(
           () => historyConnections.close(),
           () => sideChat.close(),
           () => reviews.close(),
-          lanes.close,
+          () => lanes.close(),
         );
       } finally {
         if (!conversationOptions.requestIds) requestIds.close();

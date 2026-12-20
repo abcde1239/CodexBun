@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { composerAttachmentOwner } from "./attachmentOwner.ts";
 import { lstat, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { limitText } from "../../platform/files/documentPreview.ts";
 import { projectFileErrors, type DocumentRange } from "@shared/workspace/projectFiles.ts";
@@ -154,12 +154,6 @@ function inlineFileText(bytes: Buffer, remaining: number) {
   } catch {
     // A binary file is presented as a local copy.
   }
-}
-
-export function composerAttachmentOwner(cwd: string, threadId: string) {
-  return createHash("sha256")
-    .update(JSON.stringify([cwd, threadId]))
-    .digest("hex");
 }
 
 async function createBatch(directory: string, cwd: string, threadId: string) {

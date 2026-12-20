@@ -3,6 +3,7 @@ import {
   takeMobileExecutionTrace,
 } from "../../orchestration/execution/observation.ts";
 import type { WorkspaceRuntime } from "../lanes/runtime.ts";
+import { submissionAttachmentDisplay } from "./mainChatSubmission.ts";
 import type { createMainChatExecution } from "./mainChatExecution.ts";
 import { computerInstruction } from "../../tools/computer/windowRequest.ts";
 import { isAgentsConcurrencyLimit } from "@shared/settings/agentsConcurrency.ts";
@@ -371,19 +372,5 @@ export function createTurnCommands(
       );
       return { requestId };
     },
-  };
-}
-
-export function submissionAttachmentDisplay(
-  images: string[],
-  attachments: readonly import("@shared/composer/attachmentInput.ts").ComposerFileAttachment[],
-) {
-  return {
-    ...(images.length && {
-      imageAttachments: images.map((url, index) => ({ name: `附件 ${index + 1}`, index, url })),
-    }),
-    ...(attachments.length && {
-      fileAttachments: attachments.map(({ name }, index) => ({ name, index })),
-    }),
   };
 }

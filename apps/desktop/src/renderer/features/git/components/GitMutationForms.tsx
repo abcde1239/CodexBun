@@ -1,3 +1,4 @@
+import { gitMessages as copy } from "../locale";
 import { WorktreeCreationOptions } from "@renderer/features/workspaces/components/WorktreeCreationOptions";
 import { selectedWorktreeSteps, type WorktreeCreationSteps } from "@shared/git/localChatWorktree";
 import { useState } from "react";
@@ -34,7 +35,7 @@ export function GitMutationForms({
     <div className="git-mutation-forms">
       {staged.length > 0 && (
         <details>
-          <summary>提交暂存内容</summary>
+          <summary>{copy.commitStaged}</summary>
           {canCommit ? (
             <form
               onSubmit={(event) => {
@@ -47,12 +48,9 @@ export function GitMutationForms({
                   );
               }}
             >
-              <p>
-                仅提交当前暂存区的 {paths.length} 个文件；需要在仓库中设置 Git 用户名和邮箱；配置了
-                Git 钩子的仓库不支持此操作。
-              </p>
+              <p>{copy.commitStagedHint(paths.length)}</p>
               <label>
-                提交说明
+                {copy.commitMessage}
                 <input
                   required
                   maxLength={100}
@@ -67,7 +65,7 @@ export function GitMutationForms({
                 onClick={() => {
                   const instructions = readCommitInstructions();
                   if (instructions === null) {
-                    setDraftNotice("无法读取提交说明指令，请在 Git 设置中检查。");
+                    setDraftNotice(copy.commitInstructionsError);
                     return;
                   }
                   const text = [
@@ -88,27 +86,23 @@ export function GitMutationForms({
                       },
                     }),
                   );
-                  setDraftNotice(
-                    applied
-                      ? "已加入聊天草稿。发送后可将回复填入提交说明。"
-                      : "请打开此项目可编辑的普通聊天，再起草提交说明。",
-                  );
+                  setDraftNotice(applied ? copy.commitDraftAdded : copy.commitOpenChat);
                 }}
               >
-                在聊天中起草提交说明
+                {copy.draftCommitInChat}
               </button>
               {draftNotice && <p role="status">{draftNotice}</p>}
               <button type="submit" aria-disabled={busy} disabled={!message.trim()}>
-                确认提交…
+                {copy.confirmCommit}
               </button>
             </form>
           ) : (
-            <p>此处仅支持最多 12 个常规文件的新增、修改或删除。</p>
+            <p>{copy.commitLimit}</p>
           )}
         </details>
       )}
       <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-        <summary>创建工作树</summary>
+        <summary>{copy.createWorktree}</summary>
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -123,9 +117,9 @@ export function GitMutationForms({
               );
           }}
         >
-          <p>从当前分支的提交创建分离工作树。父目录取自工作树设置，确认时显示完整路径。</p>
+          <p>{copy.createWorktreeHint}</p>
           <label>
-            工作树名称
+            {copy.worktreeName}
             <input
               required
               maxLength={32}
@@ -148,7 +142,7 @@ export function GitMutationForms({
             aria-disabled={busy}
             disabled={!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,31}$/.test(name)}
           >
-            确认创建…
+            {copy.confirmCreateWorktree}
           </button>
         </form>
       </details>

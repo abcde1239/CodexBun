@@ -1,3 +1,4 @@
+import { gitMessages as copy } from "../locale";
 import { usePageVisible } from "@renderer/services/platform/usePageVisible";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GitDiffSelection, GitWorktreeDiff, GitWorktreeStatus } from "@shared/git/gitWorktree";
@@ -11,7 +12,7 @@ import { workspaceError } from "@renderer/features/workspaces/utils/workspaceErr
 function gitReadError(hint: string, cause: unknown) {
   const message = cause instanceof Error ? cause.message : typeof cause === "string" ? cause : "";
   if (message.includes("Git was not found on the trusted executable path.")) {
-    return "未在受信任的路径中找到 Git，请检查 Git 安装后重试。";
+    return copy.gitNotFound;
   }
   return workspaceError(hint, cause);
 }
@@ -49,6 +50,7 @@ export function useGitWorktree(workspacePath: string, preloadFirstDiff = false, 
   const shown = useRef(false);
   const warmed = useRef<{ status: typeof status; ignoreWhitespace: boolean }>(null);
   const preloadedDiff = useRef<PreloadedDiff>(null);
+  const preloadExpiry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const request = useMemo(
     () => selection && { workspacePath, selection, ignoreWhitespace },
     [workspacePath, selection, ignoreWhitespace],
@@ -75,7 +77,7 @@ export function useGitWorktree(workspacePath: string, preloadFirstDiff = false, 
     } catch (cause) {
       if (version === statusVersion.current) {
         statusReadAt.current = Date.now();
-        setStatus({ phase: "error", message: gitReadError("无法读取 Git 工作树", cause) });
+        setStatus({ phase: "error", message: gitReadError(copy.readWorktreeFailed, cause) });
       }
     } finally {
       if (version === statusVersion.current) setRefreshing(false);
@@ -133,9 +135,13 @@ export function useGitWorktree(workspacePath: string, preloadFirstDiff = false, 
       read: getGitWorktreeDiff(workspacePath, selection, ignoreWhitespace).catch(() => undefined),
     };
     preloadedDiff.current = cached;
+    preloadExpiry.current = setTimeout(() => {
+      preloadedDiff.current = null;
+    }, preloadFreshForMs + 1);
   }, [pageVisible, ignoreWhitespace, preloadFirstDiff, status, workspacePath]);
   useEffect(
     () => () => {
+      clearTimeout(preloadExpiry.current);
       warmed.current = null;
       preloadedDiff.current = null;
     },
@@ -170,7 +176,7 @@ export function useGitWorktree(workspacePath: string, preloadFirstDiff = false, 
         if (active)
           setResult({
             request,
-            read: { phase: "error", message: gitReadError("无法读取文件差异", cause) },
+            read: { phase: "error", message: gitReadError(copy.readDiffFailed, cause) },
           });
       }
     })();

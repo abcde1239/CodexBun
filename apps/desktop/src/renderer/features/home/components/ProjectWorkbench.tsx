@@ -672,6 +672,11 @@ export function ProjectWorkbench({
                                     )
                                 : undefined
                             }
+                            onOpenExternalTask={
+                              !projectless && !projectSelectionPending && !childParent
+                                ? (task, opener) => openTools({ tool: "a2a-task", task }, opener)
+                                : undefined
+                            }
                             onOpenChild={projectless ? undefined : openChild}
                             childNavigationBlocked={busy || projectSelectionPending}
                             restoreChildFocus={

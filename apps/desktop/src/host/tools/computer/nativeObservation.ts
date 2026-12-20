@@ -1,6 +1,6 @@
 import { MAX_COMPUTER_TEXT_BYTES } from "../../platform/toolContract.ts";
 import { type SyntheticPenGeometry } from "../../platform/windows/input/syntheticPointer.ts";
-import { type DailyVisualPage, type DailyVisualLookup } from "../browser/router.ts";
+import { type DailyVisualPage, type DailyVisualLookup } from "../browser/sessionContract.ts";
 import { type ComputerTarget } from "../../platform/computer/target.ts";
 import { type NativeToolReply } from "../../platform/windows/cua/nativeReply.ts";
 import { maxNativeReply } from "../../platform/windows/cua/nativeTransport.ts";

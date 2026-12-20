@@ -1,6 +1,114 @@
 import { selectMessages } from "@codexbun/presentation/locale";
 
 export const pairingMessages = selectMessages({
+  "en-US": {
+    secureStorageUnavailable: "Couldn't read this device's secure storage.",
+    bindingConfirmed: "Pairing confirmed",
+    verifyDesktopCode: "Check the confirmation code on your computer.",
+    realtimeRecovering: "Restoring the live connection",
+    checkingBindingStatus: "Checking pairing status…",
+    invitationExpired:
+      "The invitation is no longer valid or the device was revoked. Scan a new code.",
+    retryingConnection: "The connection or secure storage is unavailable. Retrying.",
+    invalidInvitation:
+      "This invitation is invalid or has already been used. Generate a new one on your computer.",
+    actionFailed: "Couldn't complete the action. Check the connection or permissions.",
+    cameraPermissionRequired: "Allow camera access in system settings to scan the code.",
+    connected: "Connected",
+    waitingForDesktop: "Waiting for your computer to connect",
+    pairingHint:
+      "On your computer, go to Settings → Cross-device chats and generate a pairing code.",
+    checkingBinding: "Checking pairing",
+    connectDesktop: "Connect your computer",
+    scanToConnect: "Scan to connect",
+    boundDesktop: "Paired computer",
+    noBoundDesktop: "No computer paired yet",
+    scanPairingCode: "Scan pairing code",
+    confirmThisDesktop: "Confirm this computer",
+    confirmOnDesktop: "Confirm on your computer",
+    connectionAddress: "Connection address",
+    scanDesktopPairingCode: "Scan the computer's pairing code",
+    openSystemSettings: "Open system settings",
+    scanHint: "Position the QR code shown on your computer inside the frame.",
+    cameraUnavailable: "Couldn't open the camera. Check your permissions.",
+    lanUpgradeRequired:
+      "This version doesn't support local network connections. Update the mobile app.",
+    invalidPairingCode: "This isn't a CodexBun pairing code. Don't scan an Expo development code.",
+    cancelScan: "Cancel scan",
+    bindingScope:
+      "Check the address below. Once paired, your phone can view registered projects, unarchived conversations, and command output. Full access requires separate approval on your computer.",
+    requestBinding: "Request pairing",
+    cancel: "Cancel",
+    verifyShortCodeHint:
+      "On your computer, go to Settings → Cross-device chats, enter these six digits, and select Confirm pairing.",
+    exitPairing: "Exit pairing",
+    pairingExited: "Pairing canceled.",
+    unbind: "Unpair",
+    forgetLocalBinding: "Forget pairing on this phone",
+    forgetDesktopQuestion: "Forget this computer?",
+    forgetBindingExplanation:
+      "Your phone will remove the pairing credentials. Scan a new code to connect again.",
+    forgetBinding: "Forget pairing",
+    bindingCleared: "Pairing cleared on this phone.",
+    retryAfter: (seconds: number) => `Too many requests. Try again in ${seconds} sec.`,
+    desktopStatus: (host: string, status: string) => `${host} · ${status}`,
+    phonePairingCode: (code: string) => `Phone pairing code: ${code}`,
+  },
+  "ja-JP": {
+    secureStorageUnavailable: "この端末のセキュアストレージを読み取れませんでした。",
+    bindingConfirmed: "ペアリングを確認しました",
+    verifyDesktopCode: "PC で確認コードを照合してください。",
+    realtimeRecovering: "リアルタイム接続を復旧中",
+    checkingBindingStatus: "ペアリングの状態を確認中…",
+    invitationExpired:
+      "招待が無効になったか、端末の認証が取り消されました。もう一度コードを読み取ってください。",
+    retryingConnection: "接続またはセキュアストレージを利用できません。再試行しています。",
+    invalidInvitation:
+      "招待が無効か、すでに使用されています。PC で新しいコードを発行してください。",
+    actionFailed: "操作を完了できませんでした。接続や権限を確認してください。",
+    cameraPermissionRequired:
+      "コードを読み取るには、システム設定でカメラへのアクセスを許可してください。",
+    connected: "接続済み",
+    waitingForDesktop: "PC の接続待ち",
+    pairingHint: "PC の「設定 → デバイス間チャット」でペアリングコードを発行してください。",
+    checkingBinding: "ペアリングを確認中",
+    connectDesktop: "PC に接続",
+    scanToConnect: "コードを読み取って接続",
+    boundDesktop: "ペアリング済みの PC",
+    noBoundDesktop: "ペアリング済みの PC はありません",
+    scanPairingCode: "ペアリングコードを読み取る",
+    confirmThisDesktop: "この PC を確認",
+    confirmOnDesktop: "PC で確認",
+    connectionAddress: "接続先アドレス",
+    scanDesktopPairingCode: "PC のペアリングコードを読み取る",
+    openSystemSettings: "システム設定を開く",
+    scanHint: "PC に表示された QR コードを枠内に合わせてください。",
+    cameraUnavailable: "カメラを起動できませんでした。アクセス権限を確認してください。",
+    lanUpgradeRequired:
+      "このバージョンはローカルネットワーク接続に対応していません。モバイルアプリを更新してください。",
+    invalidPairingCode:
+      "CodexBun のペアリングコードではありません。Expo の開発用コードは読み取らないでください。",
+    cancelScan: "読み取りをキャンセル",
+    bindingScope:
+      "下のアドレスを確認してください。ペアリングすると、PC に登録されたプロジェクト、未アーカイブの会話、コマンドの出力をスマートフォンで確認できます。フルアクセスには PC 側で別途許可が必要です。",
+    requestBinding: "ペアリングをリクエスト",
+    cancel: "キャンセル",
+    verifyShortCodeHint:
+      "PC の「設定 → デバイス間チャット」でこの 6 桁の数字を入力し、「ペアリングを確認」を選択してください。",
+    exitPairing: "ペアリングを中止",
+    pairingExited: "ペアリングを中止しました。",
+    unbind: "ペアリングを解除",
+    forgetLocalBinding: "この端末のペアリング情報を削除",
+    forgetDesktopQuestion: "この PC のペアリング情報を削除しますか？",
+    forgetBindingExplanation:
+      "この端末のペアリング認証情報を削除します。再び接続するにはコードの読み取りが必要です。",
+    forgetBinding: "ペアリング情報を削除",
+    bindingCleared: "この端末のペアリング情報を削除しました。",
+    retryAfter: (seconds: number) =>
+      `リクエストが一時的に制限されています。${seconds} 秒後に再試行してください。`,
+    desktopStatus: (host: string, status: string) => `${host} · ${status}`,
+    phonePairingCode: (code: string) => `スマートフォンのペアリングコード：${code}`,
+  },
   "zh-CN": {
     secureStorageUnavailable: "无法读取本机安全存储。",
     bindingConfirmed: "已确认绑定",

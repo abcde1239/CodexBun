@@ -4,7 +4,7 @@ import type {
   ComputerApprovalRequest,
 } from "@codexbun/mobile-protocol/computerApproval";
 import type { DailyBrowserRequest } from "../browser/userProfile/protocol.ts";
-import type { BrowserAction } from "../browser/createBrowserAutomation.ts";
+import type { BrowserAction } from "../browser/protocol.ts";
 
 const nativeActions: Record<string, ComputerApprovalCapability[]> = {
   list_apps: ["discover-apps"],

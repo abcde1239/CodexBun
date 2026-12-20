@@ -1,3 +1,4 @@
+import { extensionMessages as labels } from "./extensionLocale";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { ResourceChange } from "@shared/resources/resourceManagement";
 import { ResourceIcon } from "@renderer/features/composer/components/resources/ResourceMention";
@@ -14,10 +15,10 @@ import { useManagedCatalog } from "../../hooks/usePluginRead";
 import "./manage-extensions.css";
 
 const tabs = [
-  { group: "plugins", label: "插件", search: "搜索插件" },
-  { group: "mcpServers", label: "MCP", search: "搜索 MCP 服务" },
-  { group: "skills", label: "技能", search: "搜索技能" },
-  { group: "marketplaces", label: "市场", search: "搜索市场" },
+  { group: "plugins", label: labels.plugins, search: labels.searchPlugins },
+  { group: "mcpServers", label: "MCP", search: labels.searchMcp },
+  { group: "skills", label: labels.skills, search: labels.searchSkills },
+  { group: "marketplaces", label: labels.markets, search: labels.searchMarkets },
 ] as const;
 type Group = (typeof tabs)[number]["group"];
 type ManagementWrite = { request: ResourceChange; workspacePath?: string };
@@ -287,13 +288,13 @@ export function ManageExtensions({
       <header className="manage-extensions-header">
         <div>
           <h1 id={`${id}-title`} tabIndex={-1} data-settings-heading>
-            插件
+            {labels.plugins}
           </h1>
-          <p>管理插件、技能和 MCP</p>
+          <p>{labels.manage}</p>
         </div>
         <div className="manage-extensions-actions">
           <button type="button" onClick={onBrowseDirectory}>
-            浏览目录
+            {labels.browse}
           </button>
           <details
             ref={add}
@@ -310,7 +311,7 @@ export function ManageExtensions({
             }}
           >
             <summary>
-              添加 <span className="manage-extensions-chevron" aria-hidden="true" />
+              {labels.add} <span className="manage-extensions-chevron" aria-hidden="true" />
             </summary>
             <div>
               <button
@@ -323,7 +324,7 @@ export function ManageExtensions({
                   setAdding(true);
                 }}
               >
-                添加市场
+                {labels.addMarket}
               </button>
             </div>
           </details>
@@ -332,7 +333,7 @@ export function ManageExtensions({
       <div className="manage-extensions-toolbar">
         <div
           role="tablist"
-          aria-label="扩展类别"
+          aria-label={labels.categories}
           onBlur={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget)) {
               setFocusIndex(tabs.indexOf(active));
@@ -409,11 +410,11 @@ export function ManageExtensions({
           if (event.key === "Escape") event.stopPropagation();
         }}
       >
-        <h2 id={`${id}-remove-title`}>移除市场？</h2>
-        <p id={`${id}-remove-description`}>将从已配置的市场中移除 {removeTarget?.title}。</p>
+        <h2 id={`${id}-remove-title`}>{labels.confirm}</h2>
+        <p id={`${id}-remove-description`}>{labels.removeDescription(removeTarget?.title ?? "")}</p>
         <div className="manage-extensions-actions">
           <button type="button" autoFocus onClick={() => removeDialog.current?.close()}>
-            取消
+            {labels.cancel}
           </button>
           <button
             type="button"
@@ -425,15 +426,15 @@ export function ManageExtensions({
               void change({ group: "marketplaces", key: removeTarget.key, action: "remove" });
             }}
           >
-            移除市场
+            {labels.remove}
           </button>
         </div>
       </dialog>
-      {appliesHere(failedWrite) && <p role="alert">更改未完成，请重试。</p>}
+      {appliesHere(failedWrite) && <p role="alert">{labels.failed}</p>}
       <div role="tabpanel" aria-labelledby={`${id}-tab-${group}`} tabIndex={0}>
         {current.error && (
           <p role="alert">
-            {current.catalog ? "刷新失败，当前显示上次读取的数据。" : "无法读取目录。"}{" "}
+            {current.catalog ? labels.stale : labels.unavailable}{" "}
             <button
               type="button"
               onClick={() => {
@@ -441,31 +442,27 @@ export function ManageExtensions({
                 setRefresh({ ...refresh, [group]: (refresh[group] ?? 0) + 1 });
               }}
             >
-              重试
+              {labels.retry}
             </button>
           </p>
         )}
         {current.loading && !current.catalog && (
-          <div role="status" aria-label="正在读取目录">
+          <div role="status" aria-label={labels.loading}>
             <LoadingSkeleton
               scene={group === "mcpServers" ? "settings-list" : "extension-list"}
-              label="正在读取目录"
+              label={labels.loading}
             />
           </div>
         )}
         {current.loading && current.catalog && (
           <span className="manage-extensions-refresh">
-            <LoadingIndicator label="正在刷新目录" />
+            <LoadingIndicator label={labels.refreshing} />
           </span>
         )}
-        {current.catalog?.partial && <p role="status">部分来源暂不可用。</p>}
+        {current.catalog?.partial && <p role="status">{labels.partial}</p>}
         {rows?.length === 0 && (
           <p role="status" className="manage-extensions-empty">
-            {group === "marketplaces"
-              ? "未找到市场。"
-              : needle
-                ? "没有匹配的结果。"
-                : "此目录为空。"}
+            {group === "marketplaces" ? labels.noMarkets : needle ? labels.noMatches : labels.empty}
           </p>
         )}
         {!!rows?.length && (
@@ -500,11 +497,11 @@ export function ManageExtensions({
                   <div className="manage-extensions-copy">
                     <strong>{row.title}</strong>
                     {marketplace && row.pluginCount !== undefined && (
-                      <span>{row.pluginCount} 个插件</span>
+                      <span>{labels.count(row.pluginCount)}</span>
                     )}
                     <span>{row.description || row.source}</span>
                   </div>
-                  {saving && <LoadingIndicator label="正在保存" />}
+                  {saving && <LoadingIndicator label={labels.saving} />}
                   {toggle && (
                     <label className="settings-center-switch settings-center-switch-row manage-extensions-switch">
                       <input
@@ -527,13 +524,13 @@ export function ManageExtensions({
                     </label>
                   )}
                   {row.state === "blocked" && (
-                    <span className="manage-extensions-status">受策略限制</span>
+                    <span className="manage-extensions-status">{labels.policy}</span>
                   )}
                   {open && (
                     <button
                       type="button"
                       className="manage-extensions-drill"
-                      aria-label={`查看 ${row.title} 详情`}
+                      aria-label={labels.details(row.title)}
                       aria-disabled={!current.fresh}
                       onClick={() => {
                         if (current.fresh && resourceRevision() === revision)
@@ -547,20 +544,20 @@ export function ManageExtensions({
                     <button
                       type="button"
                       className="manage-extensions-upgrade"
-                      aria-label={`升级 ${row.title}`}
+                      aria-label={labels.upgradeName(row.title)}
                       aria-disabled={writeDisabled}
                       onClick={() => {
                         if (!writeDisabled)
                           void change({ group: "marketplaces", key: row.key, action: "update" });
                       }}
                     >
-                      升级
+                      {labels.upgrade}
                     </button>
                   )}
                   {marketplace && row.canRemove && (
                     <button
                       type="button"
-                      aria-label={`移除 ${row.title}`}
+                      aria-label={labels.removeName(row.title)}
                       aria-disabled={writeDisabled}
                       onClick={(event) => {
                         if (writeDisabled || resourceRevision() !== revision) return;

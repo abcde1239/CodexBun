@@ -1,4 +1,5 @@
 import { ProviderUsage } from "./ProviderUsage";
+import { providerMessages as messages } from "./locale";
 import { SettingsIconButton } from "../controls/SettingsIconButton";
 import { SettingsSelect } from "../controls/SettingsSelect";
 import { useRef, useState } from "react";
@@ -37,7 +38,7 @@ export function ProviderSettingsPanel({
     try {
       await action();
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "未能更新供应商设置。");
+      setNotice(err instanceof Error ? err.message : messages.updateFailed);
     } finally {
       lock.current = false;
       setBusy(false);
@@ -66,7 +67,7 @@ export function ProviderSettingsPanel({
   return (
     <div className="settings-providers">
       <div className="provider-heading">
-        <h3 id={headingId}>模型供应商</h3>
+        <h3 id={headingId}>{messages.heading}</h3>
         <div className="provider-heading-actions">
           {!adding && (
             <button
@@ -78,7 +79,7 @@ export function ProviderSettingsPanel({
               <svg viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M2 13V8m5 5V3m5 10V6" />
               </svg>
-              用量
+              {messages.usage}
             </button>
           )}
           <button
@@ -99,7 +100,7 @@ export function ProviderSettingsPanel({
                 <path d="M8 2v12M2 8h12" />
               </svg>
             )}
-            {adding ? "取消" : "新增供应商"}
+            {adding ? messages.cancel : messages.addProvider}
           </button>
         </div>
       </div>
@@ -123,17 +124,17 @@ export function ProviderSettingsPanel({
               <span>
                 {managed
                   ? following
-                    ? "供应商跟随 Codex，在 CC Switch 中切换"
-                    : "当前项目需跟随 Codex"
+                    ? messages.managedFollowing
+                    : messages.managedMustFollow
                   : detected
-                    ? "本机有 CC Switch 数据，当前项目未检测到标记"
+                    ? messages.detectedUnmanaged
                     : following
-                      ? "供应商跟随 Codex"
-                      : "使用本机 Codex 配置"}
+                      ? messages.followingCodex
+                      : messages.useLocalCodex}
               </span>
             </div>
             {following ? (
-              <span className="provider-current">使用中</span>
+              <span className="provider-current">{messages.active}</span>
             ) : (
               <button
                 type="button"
@@ -141,7 +142,7 @@ export function ProviderSettingsPanel({
                 disabled={busy}
                 onClick={() => select(null)}
               >
-                跟随 Codex
+                {messages.followCodex}
               </button>
             )}
           </div>
@@ -163,12 +164,12 @@ export function ProviderSettingsPanel({
               </div>
               <div className="provider-tools">
                 <SettingsSelect
-                  aria-label={p.name + " 默认模型"}
+                  aria-label={messages.providerDefaultModel(p.name)}
                   value={editing === p.id && !found.includes(p.model) ? "" : p.model}
                   disabled={busy}
                   options={[
                     ...(editing === p.id && !found.includes(p.model)
-                      ? [{ value: "", label: "请选择", disabled: true }]
+                      ? [{ value: "", label: messages.selectModel, disabled: true }]
                       : []),
                     ...(editing === p.id ? found : p.models).map((model) => ({
                       value: model,
@@ -199,21 +200,21 @@ export function ProviderSettingsPanel({
                       }
                     })
                   }
-                  label={`刷新 ${p.name} 的模型列表`}
+                  label={messages.refreshModels(p.name)}
                   icon="refresh"
                 />
                 {!managed &&
                   (settings.activeId === p.id ? (
-                    <span className="provider-current">使用中</span>
+                    <span className="provider-current">{messages.active}</span>
                   ) : (
                     <button
                       className="settings-center-action"
                       type="button"
                       disabled={busy}
-                      title="只影响新连接"
+                      title={messages.newConnectionsOnly}
                       onClick={() => select(p.id)}
                     >
-                      启用
+                      {messages.enable}
                     </button>
                   ))}
               </div>
@@ -259,18 +260,15 @@ export function ProviderSettingsPanel({
               onUpdate(updated);
               setAdding(false);
               setFound([]);
-              if (managed)
-                setNotice(
-                  "已保存。请先在 CC Switch 中解除当前项目的供应商管理，再启用独立供应商。",
-                );
+              if (managed) setNotice(messages.savedWhileManaged);
             });
           }}
         >
           {(
             [
-              ["name", "显示名称", "text", 80],
-              ["baseUrl", "API 基础地址", "url", 512],
-              ["apiKey", "API Key", "password", 2048],
+              ["name", messages.displayName, "text", 80],
+              ["baseUrl", messages.apiBaseUrl, "url", 512],
+              ["apiKey", messages.apiKey, "password", 2048],
             ] as const
           ).map(([name, label, type, maxLength]) => (
             <label key={name} className="settings-text-field">
@@ -280,8 +278,8 @@ export function ProviderSettingsPanel({
                   name === "baseUrl"
                     ? "https://api.example.com/v1"
                     : name === "name"
-                      ? "供应商名称"
-                      : "输入 API Key"
+                      ? messages.providerName
+                      : messages.enterApiKey
                 }
                 readOnly={busy}
                 onChange={() => {
@@ -302,7 +300,7 @@ export function ProviderSettingsPanel({
             </label>
           ))}
           <label className="settings-text-field">
-            <strong>API 协议</strong>
+            <strong>{messages.apiProtocol}</strong>
             <SettingsSelect
               name="protocol"
               defaultValue="responses"
@@ -315,7 +313,7 @@ export function ProviderSettingsPanel({
           </label>
           {found.length > 0 && (
             <label className="settings-text-field">
-              <strong>默认模型</strong>
+              <strong>{messages.defaultModel}</strong>
               <SettingsSelect
                 name="model"
                 required
@@ -331,7 +329,7 @@ export function ProviderSettingsPanel({
               disabled={busy}
               aria-busy={busy}
             >
-              {found.length ? "保存供应商" : "获取模型列表"}
+              {found.length ? messages.saveProvider : messages.fetchModels}
             </button>
           </div>
         </form>

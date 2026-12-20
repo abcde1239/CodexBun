@@ -1,3 +1,4 @@
+import { gitMessages as copy } from "../locale";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useEffect, useId, useState } from "react";
 import type {
@@ -22,7 +23,7 @@ import "./git-history-comparison.css";
 type Read<T> = { phase: "loading" | "error" } | { phase: "ready"; value: T };
 const endpoint = (tip: GitComparisonTip): GitComparisonEndpoint => ({ tip, commitOid: tip.oid });
 const refLabel = (tip: GitComparisonTip) =>
-  tip.ref === "HEAD" ? "当前提交（HEAD）" : tip.ref.slice("refs/heads/".length);
+  tip.ref === "HEAD" ? copy.compareHead : tip.ref.slice("refs/heads/".length);
 
 export function GitHistoryComparison(props: { id: string; workspacePath: string }) {
   return <ProjectHistoryComparison key={props.workspacePath} {...props} />;
@@ -52,9 +53,9 @@ function ProjectHistoryComparison({ id, workspacePath }: { id: string; workspace
       ? [...(refs.value.head ? [refs.value.head] : []), ...refs.value.refs]
       : [];
   return (
-    <section id={id} aria-label="Git 历史比较" className="git-history-comparison">
+    <section id={id} aria-label={copy.compareRegion} className="git-history-comparison">
       <div className="git-history-heading">
-        <h3>比较提交</h3>
+        <h3>{copy.compareCommits}</h3>
         <button
           type="button"
           className="git-history-action"
@@ -64,15 +65,15 @@ function ProjectHistoryComparison({ id, workspacePath }: { id: string; workspace
             setRevision((value) => value + 1);
           }}
         >
-          刷新比较范围
+          {copy.refreshRefs}
         </button>
       </div>
       {refs.phase === "loading" && (
-        <LoadingSkeleton scene="resource-list" label="正在读取本地分支" />
+        <LoadingSkeleton scene="resource-list" label={copy.loadingRefs} />
       )}
-      {refs.phase === "error" && <p role="alert">无法读取本地分支，请刷新比较范围后重试。</p>}
-      {refs.phase === "ready" && refs.value.truncated && <p role="status">仅显示部分本地分支。</p>}
-      {refs.phase === "ready" && !tips.length && <p role="status">没有可比较的本地提交。</p>}
+      {refs.phase === "error" && <p role="alert">{copy.refsError}</p>}
+      {refs.phase === "ready" && refs.value.truncated && <p role="status">{copy.refsTruncated}</p>}
+      {refs.phase === "ready" && !tips.length && <p role="status">{copy.noComparable}</p>}
       {tips[0] && (
         <ComparisonChoices
           key={revision + ":" + ignoreWhitespace}
@@ -117,7 +118,7 @@ function ComparisonChoices({
     <>
       <div className="git-history-endpoints">
         <EndpointPicker
-          label="基准"
+          label={copy.base}
           workspacePath={workspacePath}
           tips={tips}
           value={base}
@@ -128,7 +129,7 @@ function ComparisonChoices({
           }}
         />
         <EndpointPicker
-          label="目标"
+          label={copy.compareTarget}
           workspacePath={workspacePath}
           tips={tips}
           value={head}
@@ -140,26 +141,22 @@ function ComparisonChoices({
         />
       </div>
       <div className="git-history-actions">
-        <p className="git-history-note">
-          从基准到目标比较提交内容，不含工作树变更或子模块。重命名按删除和新增显示。
-        </p>
+        <p className="git-history-note">{copy.compareHint}</p>
         <button
           type="button"
           className="git-history-action"
           disabled={busy}
           onClick={() => void compare()}
         >
-          比较文件
+          {copy.compareFiles}
         </button>
       </div>
-      {busy && <p role="status">正在比较提交…</p>}
-      {result?.phase === "error" && (
-        <p role="alert">无法比较所选提交。分支可能已移动，请刷新比较范围后重试。</p>
-      )}
+      {busy && <p role="status">{copy.comparing}</p>}
+      {result?.phase === "error" && <p role="alert">{copy.compareError}</p>}
       {result?.phase === "ready" && (
         <>
           <p className="git-history-note">
-            提交范围：
+            {copy.commitRange}
             <bdi>
               {refLabel(base.tip)} @ {base.commitOid.slice(0, 12)}
             </bdi>{" "}
@@ -168,9 +165,9 @@ function ComparisonChoices({
               {refLabel(head.tip)} @ {head.commitOid.slice(0, 12)}
             </bdi>
           </p>
-          {result.value.truncated && <p role="status">仅显示部分变更文件。</p>}
+          {result.value.truncated && <p role="status">{copy.compareTruncated}</p>}
           {!result.value.files.length ? (
-            <p role="status">所选提交之间没有可显示的文件变更。</p>
+            <p role="status">{copy.compareEmpty}</p>
           ) : (
             <ComparisonFiles
               workspacePath={workspacePath}
@@ -214,10 +211,10 @@ function ComparisonFiles({
   }
 
   return (
-    <ul className="git-history-files" role="list" aria-label="文件变更统计">
+    <ul className="git-history-files" role="list" aria-label={copy.fileStats}>
       {files.map(({ path, lines }, index) => {
         const open = preview?.path === path ? preview : null;
-        const action = open ? "收起补丁" : "查看补丁";
+        const action = open ? copy.collapsePatch : copy.viewPatch;
         const statsId = `${fileStatsId}-${index}`;
         return (
           <li key={path}>
@@ -232,25 +229,25 @@ function ComparisonFiles({
               <span className="git-history-file-summary">
                 <bdi className="git-history-path">{path}</bdi>
                 <span id={statsId} className="git-history-file-stats">
-                  {lines ? `新增 ${lines.added} 行，删除 ${lines.removed} 行` : "无文本行数统计"}
+                  {lines ? copy.lineStats(lines.added, lines.removed) : copy.noLineStats}
                 </span>
               </span>
               <span className="git-history-file-action">{action}</span>
             </button>
-            {open?.phase === "loading" && <LoadingSkeleton scene="diff" label="正在读取补丁" />}
-            {open?.phase === "error" && (
-              <p role="alert">无法读取补丁。请重新展开重试，或刷新比较范围。</p>
+            {open?.phase === "loading" && (
+              <LoadingSkeleton scene="diff" label={copy.loadingPatch} />
             )}
+            {open?.phase === "error" && <p role="alert">{copy.patchError}</p>}
             {open?.phase === "ready" &&
               (open.value.truncated ? (
-                <p role="status">补丁超过显示上限，未显示内容。</p>
+                <p role="status">{copy.patchTooLarge}</p>
               ) : !open.value.patch ? (
-                <p role="status">忽略空白后没有可显示的补丁。</p>
+                <p role="status">{copy.noPatchAfterWhitespace}</p>
               ) : (
                 <div
                   className="git-history-patch"
                   role="region"
-                  aria-label={`提交补丁：${path}`}
+                  aria-label={copy.commitPatch(path)}
                   tabIndex={0}
                 >
                   <GitPatchPreview text={open.value.patch} truncated={open.value.truncated} />
@@ -283,7 +280,7 @@ function EndpointPicker({
       <legend>{label}</legend>
       {tips.length > 1 ? (
         <label>
-          引用
+          {copy.ref}
           <select
             value={value.tip.ref}
             onChange={(event) => {
@@ -344,11 +341,11 @@ function CommitPicker({
           disabled={history?.phase === "loading"}
           onClick={() => void loadHistory()}
         >
-          {history?.phase === "ready" ? "重新读取提交历史" : "读取提交历史"}
+          {history?.phase === "ready" ? copy.reloadCommitHistory : copy.loadCommitHistory}
         </button>
         {history?.phase === "ready" && history.value.commits.length > 1 ? (
           <label>
-            提交
+            {copy.commit}
             <select
               value={value.commitOid}
               onChange={(event) =>
@@ -360,23 +357,24 @@ function CommitPicker({
             >
               {history.value.commits.map(({ oid, subject }) => (
                 <option value={oid} key={oid}>
-                  {oid.slice(0, 12)} · {subject || "无提交摘要"}
+                  {oid.slice(0, 12)} · {subject || copy.noSubject}
                 </option>
               ))}
             </select>
           </label>
         ) : (
           <p className="git-history-tip">
-            所选提交：<bdi>{value.commitOid.slice(0, 12)}</bdi>
+            {copy.selectedCommit}
+            <bdi>{value.commitOid.slice(0, 12)}</bdi>
           </p>
         )}
       </div>
       {history?.phase === "loading" && (
-        <LoadingSkeleton scene="resource-list" label="正在读取提交历史" />
+        <LoadingSkeleton scene="resource-list" label={copy.loadingCommitHistory} />
       )}
-      {history?.phase === "error" && <p role="alert">无法读取提交历史，请重试或刷新比较范围。</p>}
+      {history?.phase === "error" && <p role="alert">{copy.commitHistoryError}</p>}
       {history?.phase === "ready" && history.value.truncated && (
-        <p role="status">仅显示最近的部分提交。</p>
+        <p role="status">{copy.commitHistoryTruncated}</p>
       )}
     </>
   );

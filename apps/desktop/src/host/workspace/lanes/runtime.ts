@@ -1,5 +1,6 @@
 import { createConversationLease } from "./conversationLease.ts";
 import type { VerifiedChildScope } from "../../codex/threads/projectThreads.ts";
+import { readHistoryChildCompletion } from "../../codex/threads/history.ts";
 import { createExecutionHistory } from "../../orchestration/execution/executionHistory.ts";
 import {
   emitExecutionObservation,
@@ -80,7 +81,7 @@ import {
   type TakeSupplementalTurnTerminal,
 } from "../../codex/client/conversation.ts";
 import { ComputerSelectionUnavailable } from "../../codex/turns/turnFailure.ts";
-import { engineOverrideArgs } from "../../codex/runtime/engineOverrides.ts";
+import { mainChatEngineKey } from "../../codex/runtime/engineOverrides.ts";
 import { assertFullAccessAvailable, type SendPolicy } from "../../codex/turns/permissionAdapter.ts";
 import type { ThreadStore } from "../threads/store/threadStore.ts";
 import { discoverMcpDirectory } from "../../codex/resources/mcpDirectory.ts";
@@ -412,7 +413,7 @@ export function createWorkspaceRuntime(
     options.pausedQueueBackups,
   );
 
-  const executionHistory = createExecutionHistory();
+  const executionHistory = createExecutionHistory(readHistoryChildCompletion);
   const historyOwner = new AbortController();
 
   const previews = createThreadPreviews({
@@ -832,7 +833,7 @@ export function createWorkspaceRuntime(
         ? store.savedProjectSettings?.(workspace.path)?.codexLink
         : undefined;
     const engineOverrides = options.readEngineOverrides?.();
-    const engineOverridesKey = JSON.stringify(engineOverrideArgs(engineOverrides));
+    const engineOverridesKey = mainChatEngineKey(engineOverrides);
     const deadline = setTimeout(() => owner.abort(), 45_000);
     const projectChecks =
       workspace.kind !== "projectless"

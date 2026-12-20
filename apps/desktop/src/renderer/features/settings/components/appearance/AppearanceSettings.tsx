@@ -11,7 +11,39 @@ import { SettingsSelectRow } from "../controls/SettingsSelectRow";
 import { SettingsSwitchRow } from "../controls/SettingsSwitchRow";
 import { ThemeModePicker } from "./ThemeModePicker";
 import { WorkbenchThemeSetting } from "./WorkbenchThemeSetting";
+import { appearanceMessages } from "./appearanceLocale";
 import "./appearance-settings.css";
+
+const { display } = appearanceMessages;
+const localizedMotionOptions = motionOptions.map((option) => ({
+  ...option,
+  label: display[option.value],
+}));
+const localizedUiFontOptions = uiFontOptions.map((option) => ({
+  ...option,
+  label:
+    option.value === "system"
+      ? display.systemUiFont
+      : option.value === "default"
+        ? display.appDefault
+        : option.label,
+}));
+const localizedCodeFontOptions = codeFontOptions.map((option) => ({
+  ...option,
+  label:
+    option.value === "system"
+      ? display.systemCodeFont
+      : option.value === "default"
+        ? display.appDefault
+        : option.label,
+}));
+const localizeSizeOptions = (options: typeof codeFontSizeOptions) =>
+  options.map((option) => ({
+    ...option,
+    label: option.value === "default" ? display.appDefault : option.label,
+  }));
+const localizedBodySizeOptions = localizeSizeOptions(conversationBodySizeOptions);
+const localizedCodeFontSizeOptions = localizeSizeOptions(codeFontSizeOptions);
 
 export function AppearanceSettings({
   appearance,
@@ -26,82 +58,82 @@ export function AppearanceSettings({
   return (
     <div className="appearance-page">
       <section className="settings-center-section appearance-section">
-        <h3>显示</h3>
+        <h3>{appearanceMessages.display.title}</h3>
         <ThemeModePicker preference={appearance.preference} onChange={appearance.choose} />
         {appearance.saveError && (
           <p className="settings-center-error" role="status">
-            已应用到此窗口，但未能保存外观偏好。
+            {appearanceMessages.display.appearanceSaveError}
           </p>
         )}
         <SettingsSwitchRow
-          title="降低透明度"
-          description="使用实色卡片和输入框，关闭主题的半透明效果。"
+          title={appearanceMessages.display.reduceTransparency}
+          description={appearanceMessages.display.reduceTransparencyDescription}
           checked={reduceTransparency.value === "on"}
           onChange={(checked) => reduceTransparency.choose(checked ? "on" : "off")}
         />
         <SettingsSelectRow
-          title="界面动效"
-          description="控制侧栏和面板过渡、工具卡片展开及运行指示动画。"
+          title={appearanceMessages.display.motion}
+          description={appearanceMessages.display.motionDescription}
           value={motion.value}
-          options={motionOptions}
+          options={localizedMotionOptions}
           onChange={motion.choose}
         />
         {(reduceTransparency.saveError || motion.saveError) && (
           <p className="settings-center-error" role="status">
-            已应用到此窗口，但未能保存显示偏好。
+            {appearanceMessages.display.displaySaveError}
           </p>
         )}
       </section>
       <section className="settings-center-section appearance-section">
-        <h3>字体</h3>
+        <h3>{appearanceMessages.display.fonts}</h3>
         <SettingsSelectRow
-          title="界面字体"
+          title={appearanceMessages.display.uiFont}
           sample={
             <span className="appearance-font-ui" aria-hidden="true">
-              工作台 · Aa
+              {appearanceMessages.display.uiSample}
             </span>
           }
           value={ui.value}
-          options={uiFontOptions}
+          options={localizedUiFontOptions}
           onChange={ui.choose}
         />
         <SettingsSelectRow
-          title="对话正文字号"
-          description="用于主聊天的消息正文。"
+          title={appearanceMessages.display.bodySize}
+          description={appearanceMessages.display.bodySizeDescription}
           sample={
             <span className="appearance-font-body" aria-hidden="true">
-              准备好开始一段新对话。
+              {appearanceMessages.display.bodySample}
             </span>
           }
           value={bodySize.value}
-          options={conversationBodySizeOptions}
+          options={localizedBodySizeOptions}
           onChange={bodySize.choose}
         />
         <SettingsSelectRow
-          title="代码字体"
+          title={appearanceMessages.display.codeFont}
           sample={
             <span className="appearance-font-code" aria-hidden="true">
               const theme = "system";
             </span>
           }
           value={code.value}
-          options={codeFontOptions}
+          options={localizedCodeFontOptions}
           onChange={code.choose}
         />
         <SettingsSelectRow
-          title="代码字号"
+          title={appearanceMessages.display.codeSize}
           sample={
             <span className="appearance-font-code" aria-hidden="true">
               0123456789 · Aa
             </span>
           }
           value={codeSize.value}
-          options={codeFontSizeOptions}
+          options={localizedCodeFontSizeOptions}
           onChange={codeSize.choose}
         />
         {(ui.saveError || code.saveError || codeSize.saveError || bodySize.saveError) && (
           <p className="settings-center-error" role="status">
-            已应用到此窗口，但未能保存字体偏好。
+            {appearanceMessages.display.fontSaveError}
           </p>
         )}
       </section>

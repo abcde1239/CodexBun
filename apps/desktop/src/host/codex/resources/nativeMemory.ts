@@ -9,15 +9,26 @@ function record(value: unknown): Record<string, unknown> | undefined {
     return value as Record<string, unknown>;
 }
 
-async function bounded<T>(read: () => Promise<T>): Promise<T> {
+async function bounded<T>(
+  request: Request,
+  owner: AbortSignal | undefined,
+  read: (rpc: Request) => Promise<T>,
+): Promise<T> {
+  const lifetime = new AbortController();
+  const signal = owner ? AbortSignal.any([owner, lifetime.signal]) : lifetime.signal;
+  const rpc: Request = async (method, params) => {
+    signal.throwIfAborted();
+    return request(method, params, signal);
+  };
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error("Memory preflight timed out")), 5000);
     });
-    return await Promise.race([read(), timeout]);
+    return await Promise.race([read(rpc), timeout]);
   } finally {
     clearTimeout(timer);
+    lifetime.abort();
   }
 }
 
@@ -29,6 +40,7 @@ async function canOfferDefault(request: Request, cwd: string, resumeThreadId?: s
     if (
       thread?.id !== resumeThreadId ||
       thread.ephemeral !== false ||
+      thread.archived === true ||
       thread.parentThreadId !== null ||
       thread.attachedToThreadId != null ||
       (thread.source !== "appServer" && thread.source !== "cli" && thread.source !== "vscode") ||
@@ -69,7 +81,7 @@ async function canOfferDefault(request: Request, cwd: string, resumeThreadId?: s
   );
 }
 
-// The launch environment is the opt-in. This never edits TOML or a thread's
+// The local preference or launch environment opts in. This never edits TOML or a thread's
 // durable memory mode. The engine retains authority over memory eligibility,
 // its native data store, and automatic compaction.
 export async function optInToNativeMemory(
@@ -77,20 +89,21 @@ export async function optInToNativeMemory(
   cwd: string,
   resumeThreadId?: string,
   signal?: AbortSignal,
+  offer = false,
 ) {
-  if (process.env.CODEXBUN_NATIVE_MEMORY !== "1") return;
+  if (!offer && process.env.CODEXBUN_NATIVE_MEMORY !== "1") return;
   signal?.throwIfAborted();
-  const eligible = await bounded(() => canOfferDefault(request, cwd, resumeThreadId)).catch(
-    () => false,
-  );
+  const eligible = await bounded(request, signal, (rpc) =>
+    canOfferDefault(rpc, cwd, resumeThreadId),
+  ).catch(() => false);
   signal?.throwIfAborted();
   if (!eligible) return;
 
   // This is a default for this owned app-server process, not config/value/write.
   // If the mutation's outcome is ambiguous, the caller closes the process
   // rather than sending a turn on a connection with unknown enablement.
-  const response = await bounded(() =>
-    request("experimentalFeature/enablement/set", { enablement: { memories: true } }),
+  const response = await bounded(request, signal, (rpc) =>
+    rpc("experimentalFeature/enablement/set", { enablement: { memories: true } }),
   ).catch(() => undefined);
   signal?.throwIfAborted();
   if (record(response?.enablement)?.memories !== true)

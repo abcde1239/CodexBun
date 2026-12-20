@@ -91,7 +91,7 @@ vi.mock("expo-background-task", () => ({
 vi.mock("expo-notifications", () => ({
   requestPermissionsAsync: ask,
   getPermissionsAsync: async () => ({ granted: true }),
-  getNotificationChannelAsync: async () => ({ importance: 3 }),
+  getNotificationChannelAsync: async () => ({ name: "Desktop responses", importance: 3 }),
   AndroidImportance: { HIGH: 4, NONE: 0 },
   AndroidNotificationVisibility: { PRIVATE: 0 },
   registerTaskAsync: pushRegister,
@@ -190,7 +190,13 @@ it("resumes a paused notification feed and stops only after a verified binding r
     .mockResolvedValueOnce(Response.json({}, { status: 403 }))
     .mockResolvedValueOnce(Response.json({ host: "PC", permissions: { readProjects: false } }));
   expect(await syncNotifications()).toBe(true);
+  const { setNotificationChannelAsync } = await import("expo-notifications");
+  vi.mocked(setNotificationChannelAsync).mockRejectedValueOnce(new Error("Unable to rename"));
   expect(await notificationsEnabled(owner)).toBe(true);
+  expect(setNotificationChannelAsync).toHaveBeenLastCalledWith("desktop-responses", {
+    name: "桌面端响应",
+    importance: 3,
+  });
   expect(unregister).not.toHaveBeenCalled();
   latest = 5;
   schedule.mockResolvedValueOnce("resumed");

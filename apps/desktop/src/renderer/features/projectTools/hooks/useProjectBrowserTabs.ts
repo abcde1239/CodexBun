@@ -1,3 +1,4 @@
+import { messages } from "../locale";
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import type { ContextActionMenuAnchor } from "@renderer/features/app/components/menus/ContextActionMenu";
 import type { MenuAction } from "@renderer/features/app/components/menus/ActionMenuItems";
@@ -87,46 +88,46 @@ export function useProjectBrowserTabs({ visible, openTab, newBlank }: Options) {
         setBrowserFeedback({ error: failure }),
       );
     }
-    const unavailable = browser.session ? undefined : "网页尚未打开";
+    const unavailable = browser.session ? undefined : messages.pageNotOpen;
     return [
-      { action: "add", label: "在右侧新建标签页", run: () => newBlank(tab) },
+      { action: "add", label: messages.newTabRight, run: () => newBlank(tab) },
       {
         action: "duplicate",
         glyph: "copy",
-        label: "复制标签页",
+        label: messages.duplicateTab,
         run: () => openBrowser(browser.url, rememberSites, undefined, tab),
       },
       {
         action: "reload",
         separator: true,
-        label: "重新加载",
+        label: messages.reload,
         blocked: unavailable,
-        run: () => command("reload", "无法重新加载网页。"),
+        run: () => command("reload", messages.reloadFailed),
       },
       {
         action: "link",
-        label: "复制网址",
+        label: messages.copyUrl,
         run: () => {
           setBrowserFeedback(undefined);
           void Promise.resolve()
             .then(() => navigator.clipboard.writeText(browser.url))
             .then(
               () => setBrowserFeedback({ copied: true }),
-              () => setBrowserFeedback({ error: "无法复制网址。" }),
+              () => setBrowserFeedback({ error: messages.copyUrlFailed }),
             );
         },
       },
       {
         action: "external",
         glyph: "window",
-        label: "在默认浏览器中打开",
+        label: messages.openInDefaultBrowser,
         blocked: unavailable,
-        run: () => command("external", "无法在默认浏览器中打开网页。"),
+        run: () => command("external", messages.externalOpenFailed),
       },
       {
         action: "rename",
         separator: true,
-        label: "重命名标签页",
+        label: messages.renameTab,
         run: () => setRenameBrowser({ tab, anchor }),
       },
     ];

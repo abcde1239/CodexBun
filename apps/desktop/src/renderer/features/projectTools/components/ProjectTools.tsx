@@ -1,3 +1,4 @@
+import { messages } from "../locale";
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { GitWorktreePanel } from "@renderer/features/git/components/GitWorktreePanel";
 import type { OpenRegisteredWorktree } from "@renderer/features/git/components/RegisteredGitWorktreeNavigator";
@@ -39,6 +40,8 @@ import {
 } from "./TabStrip";
 import type { Workspace } from "@shared/workspace/workspace";
 import type { SkillFile } from "../skillFileNavigation";
+import type { ExternalTaskRoute } from "@renderer/features/externalAgents/ExternalChildren";
+import { ExternalTaskPanel } from "@renderer/features/sidechat/components/ExternalTaskPanel";
 import "./project-tools.css";
 
 export type ProjectToolRequest =
@@ -48,7 +51,8 @@ export type ProjectToolRequest =
   | { tool: "sidechat"; parentThreadId: string; thread: { id: string; title: string } }
   | { tool: "files"; path: string; line?: number; endLine?: number }
   | { tool: "skill-file"; file: SkillFile }
-  | { tool: "turn-review"; route: string };
+  | { tool: "turn-review"; route: string }
+  | { tool: "a2a-task"; task: ExternalTaskRoute };
 
 type SideChatRoute = {
   parentThreadId?: string;
@@ -56,10 +60,14 @@ type SideChatRoute = {
   attachedThreadId?: string;
   threadId?: string;
   label: string;
+  externalTask?: ExternalTaskRoute;
 };
 
 type SkillTab = `file:skill:${string}`;
 type BlankTab = `blank-${number}`;
+const externalTaskTabPrefix = "sidechat:a2a:";
+const isConversationTab = (tab: ToolTab): tab is SideChatTab =>
+  isSideChatTab(tab) && !tab.startsWith(externalTaskTabPrefix);
 const projectPanels = ["changes", "terminal", "files", "turn-review"] as const;
 
 function isSkillTab(tab: ToolTab | null): tab is SkillTab {
@@ -127,7 +135,7 @@ function WorkspaceTools({
   const bindSideChat = useCallback((tab: SideChatTab, threadId?: string) => {
     setSideChats((routes) => {
       const route = routes.get(tab);
-      if (!route) return routes;
+      if (!route || route.externalTask) return routes;
       if (threadId === undefined) {
         if (!route.attachedThreadId && !route.threadId) return routes;
         return new Map(routes).set(tab, {
@@ -179,7 +187,7 @@ function WorkspaceTools({
   const select = useCallback((tool: ToolTab) => {
     setActive(tool);
     setFocusSearch(null);
-    if (isSideChatTab(tool)) setLastSideChat(tool);
+    if (isConversationTab(tool)) setLastSideChat(tool);
   }, []);
   const openTab = useCallback(
     (tab: ToolTab, replaceBlank?: BlankTab, after?: ToolTab) => {
@@ -204,13 +212,13 @@ function WorkspaceTools({
       thread?: { id: string; title: string },
     ) => {
       if (projectless || projectSelectionPending) return;
-      const sideTabs = opened.filter(isSideChatTab);
+      const sideTabs = opened.filter(isConversationTab);
       let existing: SideChatTab | undefined;
       if (thread) existing = sideTabs.find((tab) => sideChats.get(tab)?.threadId === thread.id);
       else if (!replaceBlank) {
         const owner = lastSideChat && sideChats.get(lastSideChat);
         existing =
-          owner && owner.parentThreadId === parent
+          owner && !owner.externalTask && owner.parentThreadId === parent
             ? lastSideChat
             : sideTabs.findLast((tab) => sideChats.get(tab)?.parentThreadId === parent);
       }
@@ -240,6 +248,28 @@ function WorkspaceTools({
       openTab(tab, replaceBlank);
     },
     [lastSideChat, openTab, opened, projectSelectionPending, projectless, sideChats],
+  );
+  const openExternalTask = useCallback(
+    (task: ExternalTaskRoute) => {
+      if (
+        projectless ||
+        projectSelectionPending ||
+        task.scope.workspacePath !== workspace.path ||
+        task.scope.parentThreadId !== parentThreadId
+      )
+        return;
+      const tab: SideChatTab = `${externalTaskTabPrefix}${encodeURIComponent(
+        JSON.stringify([task.scope.workspacePath, task.scope.parentThreadId, task.delegationId]),
+      )}`;
+      const label = `A2A · ${task.name}`;
+      setSideChats((routes) =>
+        routes.get(tab)?.label === label
+          ? routes
+          : new Map(routes).set(tab, { externalTask: task, label }),
+      );
+      openTab(tab);
+    },
+    [openTab, parentThreadId, projectSelectionPending, projectless, workspace.path],
   );
   const open = useCallback(
     (tool: Tool, replaceBlank?: BlankTab) => {
@@ -312,6 +342,7 @@ function WorkspaceTools({
       } else if (request.tool === "browser") openBrowser(request.url, request.remember);
       else if (request.tool === "sidechat")
         openSideChat(request.parentThreadId, undefined, request.thread);
+      else if (request.tool === "a2a-task") openExternalTask(request.task);
       else open(request.tool);
       return;
     }
@@ -338,6 +369,7 @@ function WorkspaceTools({
     openFile,
     openBrowser,
     openSideChat,
+    openExternalTask,
     openTab,
     turnReview,
     onClose,
@@ -366,13 +398,14 @@ function WorkspaceTools({
       });
     if (tool === "terminal") setTerminalDirectory(undefined);
     if (isSideChatTab(tool)) {
-      forgetSideChat(workspace.path, tool.slice("sidechat:".length), sideDrafts);
+      if (!sideChats.get(tool)?.externalTask)
+        forgetSideChat(workspace.path, tool.slice("sidechat:".length), sideDrafts);
       setSideChats((routes) => {
         const next = new Map(routes);
         next.delete(tool);
         return next;
       });
-      if (tool === lastSideChat) setLastSideChat(next.findLast(isSideChatTab));
+      if (tool === lastSideChat) setLastSideChat(next.findLast(isConversationTab));
     }
     if (tool === active) {
       const neighbor = next[index] ?? next[index - 1];
@@ -382,8 +415,8 @@ function WorkspaceTools({
     if (tool === "turn-review") turnReview?.close(!next.length);
     else if (!next.length) onClose();
   }
-  const expandLabel = expanded ? "退出完整视图" : "进入完整视图";
-  const closeLabel = changesActive && expanded ? "返回聊天" : "关闭右侧栏";
+  const expandLabel = expanded ? messages.exitFullView : messages.enterFullView;
+  const closeLabel = changesActive && expanded ? messages.returnToChat : messages.closeRightSidebar;
   function launcher(tab: BlankTab) {
     return (
       <ToolLauncher
@@ -404,7 +437,7 @@ function WorkspaceTools({
       inert={!visible}
       hidden={!visible}
       className="project-tools"
-      aria-label="项目工具"
+      aria-label={messages.projectTools}
       onKeyDown={(e) => {
         if (
           e.key === "Escape" &&
@@ -452,8 +485,8 @@ function WorkspaceTools({
         <button
           type="button"
           className="tools-add"
-          aria-label="新建空白标签页"
-          data-hover-tag="新建空白标签页"
+          aria-label={messages.newBlankTab}
+          data-hover-tag={messages.newBlankTab}
           onClick={() => newBlank()}
         >
           <ToolIcon name="add" />
@@ -478,7 +511,7 @@ function WorkspaceTools({
         </button>
       </header>
       <span className="chat-sr-only" role="status">
-        {browserFeedback && "copied" in browserFeedback ? "已复制网址。" : null}
+        {browserFeedback && "copied" in browserFeedback ? messages.urlCopied : null}
       </span>
       {browserFeedback && "error" in browserFeedback && (
         <p className="browser-tab-feedback" role="alert">
@@ -487,7 +520,7 @@ function WorkspaceTools({
       )}
       {visible && browserMenu && browsers[browserMenu.tab] && (
         <ContextActionMenu
-          label="浏览器标签操作"
+          label={messages.browserTabActions}
           key={browserMenu.tab}
           anchor={browserMenu.anchor}
           items={browserMenuItems(browserMenu.tab, browserMenu.anchor)}
@@ -574,34 +607,52 @@ function WorkspaceTools({
           </div>
         );
       })}
-      {tabs.filter(isSideChatTab).map((tab) => (
-        <div
-          key={tab}
-          role="tabpanel"
-          id={`${id}-panel-${tab}`}
-          aria-labelledby={`${id}-tab-${tab}`}
-          className="project-tool-body"
-          data-tool-panel="sidechat"
-          hidden={active !== tab}
-          inert={!visible || active !== tab}
-        >
-          <SideChatTool
-            tab={tab}
-            active={visible && active === tab}
-            workspacePath={workspace.path}
-            drafts={sideDrafts}
-            parentThreadId={sideChats.get(tab)?.parentThreadId}
-            attachedThreadId={sideChats.get(tab)?.attachedThreadId}
-            bindThread={bindSideChat}
-            projectSelectionPending={projectSelectionPending}
-            workspaceName={workspace.name}
-            onOpenChanges={
-              !projectless && !projectSelectionPending ? () => open("changes") : undefined
-            }
-            reportLock={reportSideChatLock}
-          />
-        </div>
-      ))}
+      {tabs.filter(isSideChatTab).map((tab) => {
+        const route = sideChats.get(tab);
+        const task = route?.externalTask;
+        return (
+          <div
+            key={tab}
+            role="tabpanel"
+            id={`${id}-panel-${tab}`}
+            aria-labelledby={`${id}-tab-${tab}`}
+            className="project-tool-body"
+            data-tool-panel={task ? "a2a-task" : "sidechat"}
+            hidden={active !== tab}
+            inert={!visible || active !== tab}
+          >
+            {task ? (
+              task.scope.parentThreadId === parentThreadId ? (
+                <ExternalTaskPanel
+                  task={task}
+                  active={visible && active === tab}
+                  blocked={projectSelectionPending}
+                />
+              ) : (
+                <p role="status" className="a2a-task-unavailable">
+                  请返回发起委派的会话查看任务。
+                </p>
+              )
+            ) : (
+              <SideChatTool
+                tab={tab}
+                active={visible && active === tab}
+                workspacePath={workspace.path}
+                drafts={sideDrafts}
+                parentThreadId={route?.parentThreadId}
+                attachedThreadId={route?.attachedThreadId}
+                bindThread={bindSideChat}
+                projectSelectionPending={projectSelectionPending}
+                workspaceName={workspace.name}
+                onOpenChanges={
+                  !projectless && !projectSelectionPending ? () => open("changes") : undefined
+                }
+                reportLock={reportSideChatLock}
+              />
+            )}
+          </div>
+        );
+      })}
       {projectPanels.map((tool) => {
         const opened = tabs.includes(tool);
         const panelVisible = opened && tool === active;

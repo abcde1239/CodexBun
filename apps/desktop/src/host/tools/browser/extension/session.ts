@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { ComputerObservation, DesktopToolError } from "../../../platform/toolContract.ts";
-import type { ComputerPermission } from "../router.ts";
+import type { ComputerPermission } from "../sessionContract.ts";
 import { changed, notAllowed, stopped } from "../errors.ts";
 import {
   projectBrowserStyles,

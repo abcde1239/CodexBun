@@ -18,6 +18,7 @@ import {
 } from "@renderer/services/platform/electrobun";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { SettingsSwitchRow } from "../controls/SettingsSwitchRow";
+import { appearanceMessages } from "./appearanceLocale";
 
 export function DesktopPetSettings() {
   const group = useId();
@@ -47,10 +48,10 @@ export function DesktopPetSettings() {
       if (inFlight.current === flight) {
         setError(
           change === "import"
-            ? "导入失败。请选择有效的宠物清单或符合尺寸要求的 PNG、WebP 图集后重试。"
+            ? appearanceMessages.pet.importError
             : change && change !== "refresh"
-              ? "无法确认宠物设置已更新，请刷新后重试。"
-              : "无法读取宠物设置，请重试。",
+              ? appearanceMessages.pet.updateError
+              : appearanceMessages.pet.readError,
         );
       }
     } finally {
@@ -78,7 +79,7 @@ export function DesktopPetSettings() {
   const locked = busy || Boolean(error);
   return (
     <section className="settings-center-section">
-      <h3>桌面宠物</h3>
+      <h3>{appearanceMessages.pet.title}</h3>
       {settings && (
         <>
           {selected && (
@@ -99,8 +100,8 @@ export function DesktopPetSettings() {
             }}
           />
           <SettingsSwitchRow
-            title="显示宠物"
-            description="拖动宠物可移动位置。点击下方徽标查看会话动态，点击卡片可返回会话。"
+            title={appearanceMessages.pet.show}
+            description={appearanceMessages.pet.showDescription}
             checked={Boolean(selected && settings.enabled)}
             disabled={locked || !selected}
             onChange={(enabled) => {
@@ -112,8 +113,8 @@ export function DesktopPetSettings() {
       )}
       {!settings && busy && (
         <>
-          <LoadingSkeleton scene="pet-preview" label="正在读取宠物预览" />
-          <LoadingSkeleton scene="settings-pair" label="正在读取宠物设置" />
+          <LoadingSkeleton scene="pet-preview" label={appearanceMessages.pet.loadingPetPreview} />
+          <LoadingSkeleton scene="settings-pair" label={appearanceMessages.pet.loadingSettings} />
         </>
       )}
       {error && (
@@ -122,48 +123,54 @@ export function DesktopPetSettings() {
         </p>
       )}
       <div className="settings-heading-actions">
-        <h3 id={group}>已安装宠物</h3>
-        {settings && busy && <LoadingSkeleton scene="control" label="正在同步宠物设置" />}
+        <h3 id={group}>{appearanceMessages.pet.installed}</h3>
+        {settings && busy && (
+          <LoadingSkeleton scene="control" label={appearanceMessages.pet.syncing} />
+        )}
         <SettingsIconButton
           aria-disabled={busy}
           onClick={() => {
             if (!inFlight.current) void update("refresh");
           }}
-          label="刷新宠物列表"
+          label={appearanceMessages.pet.refresh}
           icon="refresh"
         />
       </div>
-      {!settings && busy && <LoadingSkeleton scene="pet-library" label="正在读取宠物列表" />}
+      {!settings && busy && (
+        <LoadingSkeleton scene="pet-library" label={appearanceMessages.pet.loadingPets} />
+      )}
       {pets.length > 0 && settings && (
         <div className="settings-pet-library" role="radiogroup" aria-labelledby={group}>
-          {pets.map((pet) => (
-            <label key={pet.key}>
-              <input
-                type="radio"
-                name={group}
-                value={pet.key}
-                checked={pet.key === selected?.key}
-                disabled={locked}
-                onChange={() => {
-                  if (!inFlight.current)
-                    void update({ selectedKey: pet.key, enabled: settings.enabled });
-                }}
-              />
-              <span>
-                <strong>{pet.name}</strong>
-                {pet.description && <small>{pet.description}</small>}
-              </span>
-            </label>
-          ))}
+          {pets.map((pet) => {
+            const description =
+              pet.key === "builtin:bun" ? appearanceMessages.pet.bunDescription : pet.description;
+            return (
+              <label key={pet.key}>
+                <input
+                  type="radio"
+                  name={group}
+                  value={pet.key}
+                  checked={pet.key === selected?.key}
+                  disabled={locked}
+                  onChange={() => {
+                    if (!inFlight.current)
+                      void update({ selectedKey: pet.key, enabled: settings.enabled });
+                  }}
+                />
+                <span>
+                  <strong>{pet.name}</strong>
+                  {description && <small>{description}</small>}
+                </span>
+              </label>
+            );
+          })}
         </div>
       )}
-      {settings && pets.length === 0 && <p role="status">未找到已安装宠物。</p>}
+      {settings && pets.length === 0 && <p role="status">{appearanceMessages.pet.empty}</p>}
       <div className="settings-center-form-row">
         <span>
-          <strong>自定义宠物</strong>
-          <span id="pet-import-formats">
-            选择 pet.json 或 PNG、WebP 动画图集。支持 1536 × 1872 和 1536 × 2288 像素，最大 20 MiB。
-          </span>
+          <strong>{appearanceMessages.pet.custom}</strong>
+          <span id="pet-import-formats">{appearanceMessages.pet.importFormats}</span>
         </span>
         <button
           type="button"
@@ -174,7 +181,7 @@ export function DesktopPetSettings() {
             if (!inFlight.current) void update("import");
           }}
         >
-          导入宠物
+          {appearanceMessages.pet.import}
         </button>
       </div>
     </section>
@@ -217,8 +224,8 @@ function PetScaleRow({
   return (
     <div className="settings-center-form-row">
       <label htmlFor={id} className="settings-pet-scale-label">
-        <strong>宠物大小</strong>
-        <span id={id + "-description"}>调整桌面上宠物的显示比例。</span>
+        <strong>{appearanceMessages.pet.scale}</strong>
+        <span id={id + "-description"}>{appearanceMessages.pet.scaleDescription}</span>
       </label>
       <span className="settings-pet-scale">
         <input
@@ -229,7 +236,7 @@ function PetScaleRow({
           max={petScales.length - 1}
           value={petScales.indexOf(value)}
           aria-valuetext={value + "%"}
-          aria-label="宠物大小"
+          aria-label={appearanceMessages.pet.scale}
           aria-describedby={id + "-description"}
           aria-disabled={busy || undefined}
           disabled={disabled}
@@ -271,10 +278,10 @@ function PetPreview({ petKey, name }: { petKey: string; name: string }) {
         </span>
       ) : sprite === undefined ? (
         <div className="settings-pet-preview-art">
-          <LoadingSkeleton scene="pet-preview" label="正在读取预览" />
+          <LoadingSkeleton scene="pet-preview" label={appearanceMessages.pet.loadingPreview} />
         </div>
       ) : (
-        <small role="status">预览暂不可用</small>
+        <small role="status">{appearanceMessages.pet.previewUnavailable}</small>
       )}
       <figcaption>{name}</figcaption>
     </figure>

@@ -1,4 +1,4 @@
-import type { Pixel, PixelRect, PenFrame, WindowsPen } from "./syntheticPointer";
+import type { Pixel, PixelRect, PenFrame, WindowsPen } from "./penContract";
 
 const ptPen = 3;
 const perMonitorV2 = -4;

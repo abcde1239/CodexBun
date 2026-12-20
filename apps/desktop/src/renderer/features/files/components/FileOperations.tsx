@@ -1,3 +1,4 @@
+import { messages } from "../locale";
 import { ToolIcon } from "@renderer/features/projectTools/components/ToolIcon";
 import { useState } from "react";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
@@ -19,11 +20,11 @@ export function FileOperations({
   const [busy, setBusy] = useState(false);
   return (
     <details className="file-operations">
-      <summary aria-label="管理文件" title="管理文件">
+      <summary aria-label={messages.manageFiles} title={messages.manageFiles}>
         <ToolIcon name="more" />
       </summary>
       <form
-        aria-label="管理项目文件"
+        aria-label={messages.manageProjectFiles}
         onSubmit={async (event) => {
           event.preventDefault();
           if (busy) return;
@@ -31,7 +32,7 @@ export function FileOperations({
             (kind === "rename" || kind === "delete") &&
             (!selected || hasFileDraft(workspacePath, selected))
           ) {
-            setMessage("请先保存或放弃该文件的草稿，再执行此操作。");
+            setMessage(messages.saveOrDiscardFirst);
             return;
           }
           setBusy(true);
@@ -56,48 +57,51 @@ export function FileOperations({
               { maxRequestTime: 90000 },
             );
             if (result) {
-              setMessage("文件操作已完成。");
+              setMessage(messages.operationDone);
               changed(kind === "directory" ? undefined : result.path);
               setPath("");
-            } else setMessage("已取消文件操作。");
+            } else setMessage(messages.operationCanceled);
           } catch (error) {
-            setMessage(error instanceof Error ? error.message : "文件操作失败。");
+            setMessage(error instanceof Error ? error.message : messages.operationFailed);
           } finally {
             setBusy(false);
           }
         }}
       >
         <fieldset disabled={busy}>
-          <legend>文件操作</legend>
+          <legend>{messages.fileOperations}</legend>
           <label>
-            操作
+            {messages.operation}
             <select
               value={kind}
               onChange={(event) => setKind(event.target.value as FileMutation["kind"])}
             >
-              <option value="create">新建文件</option>
-              <option value="directory">新建文件夹</option>
-              <option value="rename">重命名所选文件</option>
-              <option value="delete">删除所选文件</option>
+              <option value="create">{messages.createFile}</option>
+              <option value="directory">{messages.createDirectory}</option>
+              <option value="rename">{messages.renameSelected}</option>
+              <option value="delete">{messages.deleteSelected}</option>
             </select>
           </label>
           {(kind === "rename" || kind === "delete") && (
-            <p>所选文件：{selected ?? "请先选择文件"}</p>
+            <p>
+              {messages.selectedFilePrefix}
+              {selected ?? messages.chooseFileFirst}
+            </p>
           )}
           {kind !== "delete" && (
             <label>
-              {kind === "rename" ? "新的项目相对路径" : "项目相对路径"}
+              {kind === "rename" ? messages.newRelativePath : messages.relativePath}
               <input
                 required
                 maxLength={2048}
                 value={path}
                 onChange={(event) => setPath(event.target.value)}
-                placeholder="例如 src/example.ts"
+                placeholder={messages.pathExample}
               />
             </label>
           )}
           <button type="submit" disabled={(kind === "rename" || kind === "delete") && !selected}>
-            {busy ? "正在处理…" : "执行文件操作"}
+            {busy ? messages.working : messages.runOperation}
           </button>
         </fieldset>
         {message && <p role="status">{message}</p>}

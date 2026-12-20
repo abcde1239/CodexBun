@@ -1,8 +1,5 @@
-import type { ComputerApprovalCapability } from "@codexbun/mobile-protocol/computerApproval";
 import type { DesktopToolSpec } from "../../platform/toolContract.ts";
-import type { ComputerTarget } from "../../platform/computer/target.ts";
 import { dailyApproval, dedicatedCapabilities } from "../computer/actionPolicy.ts";
-import type { AuthorizeComputerAction, ComputerActionRequest } from "../computer/windowRequest.ts";
 import { createDailyBrowser } from "./userProfile/session.ts";
 import type { DailyBrowserRequest, DailyWindowId } from "./userProfile/protocol.ts";
 import { prepareDailyLaunch } from "./userProfile/launchPlan.ts";
@@ -25,34 +22,11 @@ export const browserSpec: DesktopToolSpec = {
 
 export { parseBrowserToolArguments } from "./protocol.ts";
 
-export type ComputerPermission = (
-  target: string,
-  capabilities: ComputerApprovalCapability[],
-  command: string,
-  signal: AbortSignal,
-  options?: {
-    binding?: { target: ComputerTarget; revalidate?: () => Promise<void> };
-    scope?: string;
-    purpose?: string;
-    sessionBinding?: ComputerActionRequest["sessionBinding"];
-  },
-) => ReturnType<AuthorizeComputerAction>;
-
+import type { ComputerPermission, DailyVisualLookup } from "./sessionContract.ts";
+export type { ComputerPermission, DailyVisualLookup, DailyVisualPage } from "./sessionContract.ts";
 export type BrowserRuntime = Parameters<typeof createDailyBrowser>[0] & {
   extensionRelay?: ExtensionRelay;
 };
-
-export type DailyVisualPage = {
-  state: "confirmed";
-  generation: string;
-  instance: string;
-  url: string;
-  revalidate: (signal: AbortSignal, guard: () => void) => Promise<void>;
-  matchesCapture?: (state: Record<string, unknown>) => boolean;
-};
-export type DailyVisualLookup = (
-  window: DailyWindowId,
-) => DailyVisualPage | { state: "unverified" } | undefined;
 
 function dedicatedApprovals(permission: ComputerPermission): BrowserApprovals {
   const chromeLabel = ({ profile, headed, session }: Parameters<BrowserApprovals["launch"]>[0]) =>

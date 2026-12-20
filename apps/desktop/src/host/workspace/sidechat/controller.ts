@@ -48,6 +48,7 @@ import {
   observeExecutionEvent,
   type MutableExecutionObservation,
 } from "../../orchestration/execution/observeExecutionEvent.ts";
+import { readHistoryChildCompletion } from "../../codex/threads/history.ts";
 import { createExecutionHistory } from "../../orchestration/execution/executionHistory.ts";
 import {
   beginApprovalChoice,
@@ -88,7 +89,7 @@ function createSession(
   let session: ReturnType<typeof startSession> | undefined;
   let threadId = restoredThreadId;
   const summary = collectSideChatSummary();
-  const executionHistory = createExecutionHistory(16);
+  const executionHistory = createExecutionHistory(readHistoryChildCompletion, 16);
   const approvals = new Map<string, SideChatApproval>();
   let active:
     | {

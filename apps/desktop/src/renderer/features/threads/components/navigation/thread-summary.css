@@ -334,17 +334,13 @@ button.thread-summary-trigger:enabled:is([aria-expanded="true"], :active) {
   gap: 0.3rem;
 }
 .thread-summary-agent-overview > .thread-summary-agent-chevron {
-  margin-inline-start: auto;
   color: currentColor;
+}
+.thread-summary-agent-overview > .thread-summary-child-meta {
+  margin-inline-start: auto;
 }
 .thread-summary-agent-overview[aria-expanded="true"] > .thread-summary-agent-chevron {
   rotate: 90deg;
-}
-@media (hover: hover) and (pointer: fine) and (forced-colors: none) {
-  .thread-summary-agent-overview:not([aria-expanded="true"], :hover, :focus-visible)
-    > .thread-summary-agent-chevron {
-    opacity: 0;
-  }
 }
 .thread-summary-child-meta {
   flex: none;
@@ -366,8 +362,14 @@ button.thread-summary-trigger:enabled:is([aria-expanded="true"], :active) {
 }
 @media (forced-colors: active) {
   .thread-summary
-    :is(.thread-summary-child, .thread-summary-child-check-button)[aria-disabled="true"] {
+    :is(.thread-summary-child, .thread-summary-child-check-button):is(
+      :disabled,
+      [aria-disabled="true"]
+    ) {
     color: GrayText;
+  }
+  .thread-summary :focus-visible .thread-summary-child-meta {
+    color: inherit;
   }
 }
 

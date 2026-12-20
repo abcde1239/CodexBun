@@ -432,8 +432,7 @@ test("session sources survive Git errors but never follow navigation to another 
     const section = panel.querySelector<HTMLButtonElement>(".thread-summary-sources button")!;
     const rows = document.getElementById(section.getAttribute("aria-controls")!)!;
     const children = panel.querySelector<HTMLButtonElement>(".thread-summary-child-group button")!;
-    expect(children.getAttribute("aria-label")).toContain("子智能体");
-    expect(children.querySelectorAll(".child-agent-avatar")).toHaveLength(1);
+    expect(children.textContent).toContain("子智能体 · 1");
     expect(children.getAttribute("aria-expanded")).toBe("false");
     expect(document.getElementById(children.getAttribute("aria-controls")!)?.hidden).toBe(true);
     expect(section.getAttribute("aria-expanded")).toBe("true");

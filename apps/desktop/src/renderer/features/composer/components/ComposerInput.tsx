@@ -1,3 +1,4 @@
+import { uiText } from "@renderer/features/composer/locale";
 import { useComposerControlShortcuts } from "@renderer/features/settings/preferences/composerMarkdownPreference";
 import {
   Fragment,
@@ -53,7 +54,7 @@ export function ComposerInput({
   toolMention,
   projectPaths,
   onOpenProjectFile,
-  placeholder = "问问 CodexBun",
+  placeholder = uiText.placeholder,
   actionsBlocked,
   allowSubmitWhileBlocked = false,
   hintId,
@@ -152,7 +153,7 @@ export function ComposerInput({
         {attachments}
         <div className="composer-input-row">
           <label className="chat-sr-only" htmlFor={id}>
-            消息
+            {uiText.message}
           </label>
           <div className="composer-text-field" data-inline={hasInline || undefined}>
             {hasInline && (
@@ -171,7 +172,7 @@ export function ComposerInput({
                       type="button"
                       className="composer-inline-mention"
                       data-kind={theme ? "theme-create" : "computer"}
-                      aria-label={theme ? "查看主题与壁纸" : "查看 Computer 电脑操控"}
+                      aria-label={theme ? uiText.theme : uiText.computer}
                       onClick={() => navigate(theme ? "theme" : "computer")}
                     >
                       <span className="composer-mention-icon">

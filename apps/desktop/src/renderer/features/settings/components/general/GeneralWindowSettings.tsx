@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
+import { generalSettings } from "../../locale";
 import { useDefaultFullView } from "../../preferences/fullViewPreference";
 import { SettingsSelectRow } from "../controls/SettingsSelectRow";
 import { SettingsSwitchRow } from "../controls/SettingsSwitchRow";
@@ -19,7 +20,7 @@ export function GeneralWindowSettings() {
           if (current) setConfirm(value);
         },
         () => {
-          if (current) setError("无法读取窗口关闭设置。");
+          if (current) setError(generalSettings.confirmCloseReadError);
         },
       );
     return () => {
@@ -34,7 +35,7 @@ export function GeneralWindowSettings() {
     try {
       setConfirm(await (await getDesktopRpc()).request.setConfirmWindowClose({ enabled }));
     } catch {
-      setError("未能保存窗口关闭设置，请重试。");
+      setError(generalSettings.confirmCloseSaveError);
     } finally {
       setBusy(false);
     }
@@ -42,13 +43,13 @@ export function GeneralWindowSettings() {
   return (
     <>
       <SettingsSelectRow
-        title="关闭窗口前确认"
-        description="使用关闭按钮、关闭窗口菜单或系统关闭快捷键时显示确认提示。"
+        title={generalSettings.confirmClose}
+        description={generalSettings.confirmCloseDescription}
         disabled={busy || confirm === undefined}
         options={[
-          ...(confirm === undefined ? [{ value: "", label: "待读取" }] : []),
-          { value: "never", label: "从不" },
-          { value: "always", label: "始终" },
+          ...(confirm === undefined ? [{ value: "", label: generalSettings.pending }] : []),
+          { value: "never", label: generalSettings.never },
+          { value: "always", label: generalSettings.always },
         ]}
         value={confirm === undefined ? "" : confirm ? "always" : "never"}
         onChange={(value) => void save(value === "always")}
@@ -65,20 +66,20 @@ export function GeneralWindowSettings() {
                 retry((value) => value + 1);
               }}
             >
-              重试
+              {generalSettings.retry}
             </button>
           )}
         </p>
       )}
       <SettingsSwitchRow
-        title="默认使用完整视图"
-        description="在新聊天中以完整视图打开项目工具标签页。"
+        title={generalSettings.defaultFullView}
+        description={generalSettings.defaultFullViewDescription}
         checked={fullView.value === "on"}
         onChange={(enabled) => fullView.choose(enabled ? "on" : "off")}
       />
       {fullView.saveError && (
         <p className="settings-center-error" role="status">
-          已应用到此窗口，但未能保存完整视图偏好。
+          {generalSettings.defaultFullViewSaveError}
         </p>
       )}
     </>

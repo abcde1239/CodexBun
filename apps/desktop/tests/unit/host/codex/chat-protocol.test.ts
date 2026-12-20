@@ -150,3 +150,69 @@ it("propagates reader cancellation while awaiting the next chunk", async () => {
   expect((await pending).done).toBe(true);
   expect(abort).toHaveBeenCalledOnce();
 });
+it("keeps confirmed output when optional token metadata is malformed", async () => {
+  const events = await read(
+    frame({ content: "ok" }, "stop") +
+      'data: {"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":3,"prompt_tokens_details":[]}}\n\ndata: [DONE]\n\n',
+  );
+  expect(events.at(-1)).toMatchObject({
+    type: "response.completed",
+    response: { usage: { total_tokens: 8 } },
+  });
+});
+it("accepts empty tool lists in text-only replies but rejects non-array tool payloads", async () => {
+  const draft = (tool_calls: unknown) =>
+    chatTextResponse(
+      Response.json({
+        choices: [{ message: { content: "ok", tool_calls }, finish_reason: "stop" }],
+      }).body!,
+    );
+  await expect(draft([])).resolves.toBeInstanceOf(Response);
+  await expect(draft(false)).rejects.toThrow();
+});
+it("rejects a single oversized SSE event even if the delimiter arrives in the same read", async () => {
+  const raw = frame({ content: "界".repeat(710000) }, "stop") + "data: [DONE]\n\n";
+  const abort = vi.fn();
+  const result = await chatStream(new Response(raw).body!, new Map(), abort).text();
+  expect(result.includes("response.failed")).toBe(true);
+  expect(result.includes("output_text.delta")).toBe(false);
+  expect(abort).toHaveBeenCalledOnce();
+});
+it("handles CR-only SSE boundaries and ignores keepalives without losing UTF-8", async () => {
+  const result = await read(
+    ":ping\r\r" + frame({ content: "你好" }, "stop").replaceAll("\r\n", "\r") + "data: [DONE]\r\r",
+  );
+  expect(result.at(-1).type).toBe("response.completed");
+  expect(result[2].delta).toBe("你好");
+});
+it("rejects partial tool streams and never turns an error into an executable call", async () => {
+  const rows = await read(
+    frame({ tool_calls: [call(0, "read", "{}")] }, "tool_calls") +
+      'data: {"error":{"message":"private provider error"}}\n\ndata: [DONE]\n\n',
+  );
+  expect(rows.map((row) => row.type)).toEqual(["response.created", "response.failed"]);
+  expect(JSON.stringify(rows)).not.toContain("private provider error");
+});
+
+it.each([
+  [
+    { parallel_tool_calls: false },
+    frame({ tool_calls: [call(0, "read", "{}"), call(1, "read", "{}")] }, "tool_calls"),
+  ],
+  [{ tool_choice: "required" }, frame({ content: "not a call" }, "stop")],
+  [{ tool_choice: tool }, frame({ content: "not a call" }, "stop")],
+] as const)(
+  "enforces upstream tool constraints %j before releasing executable output",
+  async (limits, raw) => {
+    const { request, registry } = chatRequest({ ...base, ...limits });
+    const output = await chatStream(
+      new Response(raw + "data: [DONE]\n\n").body!,
+      registry,
+      () => {},
+      request,
+    ).text();
+    expect(output).toContain("response.failed");
+    expect(output).not.toContain("response.completed");
+    expect(output).not.toContain("function_call");
+  },
+);

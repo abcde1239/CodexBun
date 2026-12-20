@@ -1,3 +1,6 @@
+import { uiText } from "@renderer/features/composer/locale";
+import { useAgents } from "../../externalAgents/useAgents";
+import { DelegateDialog } from "../../externalAgents/DelegateDialog";
 import { replaceWithProjectPath } from "../projectPathReference";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { permissionAvailable } from "../hooks/useApprovalAvailability";
@@ -91,6 +94,7 @@ type ComposerProps = {
   themeToolEnabled?: boolean;
   resourceReferences?: ComposerResourceReference[];
   onResourceReferencesChange?: (next: ComposerResourceReference[]) => void;
+  externalParent?: string;
   workspacePath: string;
   newChat?: boolean | null;
   inheritedModel?: import("@shared/composer/composerModel").ModelDisplay;
@@ -136,6 +140,7 @@ export function Composer({
   themeToolEnabled = false,
   resourceReferences,
   onResourceReferencesChange,
+  externalParent,
   workspacePath,
   newChat = false,
   inheritedModel,
@@ -483,7 +488,28 @@ export function Composer({
         input.setSelectionRange(caret, caret);
     });
   }
+  const agents = useAgents(Boolean(externalParent));
+  const [delegation, delegate] = useState<{ id: string; text: string; original: string }>();
+  const [sent, notify] = useState(false);
+  useLayoutEffect(() => {
+    delegate(undefined);
+    notify(false);
+  }, [externalParent, workspacePath]);
+  const targetAgent = agents?.enabled && agents.profiles.find((p) => p.id === delegation?.id);
   const suggestions = useComposerSuggestions({
+    external:
+      externalParent &&
+      agents?.enabled &&
+      !disabled &&
+      !hasReferences &&
+      !marker &&
+      !attachmentBusy &&
+      !projectPaths.markers.length
+        ? {
+            profiles: agents.profiles,
+            select: (id, text) => delegate({ id, text, original: projection.value }),
+          }
+        : undefined,
     workspacePath,
     enabled: !referencesLocked && !resourceOpen && !sketchOpen,
     referencesEnabled: referenceSubmitAllowed && !referenceLimitReached,
@@ -569,31 +595,31 @@ export function Composer({
     pickerReady &&
     Boolean(onContinue);
   const submitLabel = hasReferences
-    ? "发送"
+    ? uiText.send
     : steerPrimary
-      ? "引导当前回复"
+      ? uiText.steer
       : bound
-        ? "排队发送"
-        : "发送";
+        ? uiText.queue
+        : uiText.send;
   const actionLabel = exactLocalCommand
     ? (exactModelCommand?.description ??
       exactAction?.description ??
       exactAction?.title ??
       exactCommand)
     : localPlan
-      ? "切换下条消息的计划模式"
+      ? uiText.plan
       : localReview
-        ? "选择代码审查范围"
+        ? uiText.review
         : localPet
-          ? "切换桌面宠物"
+          ? uiText.pet
           : localMcp
-            ? "查询 MCP 工具目录"
+            ? uiText.mcp
             : waiting
-              ? "等待回复开始"
+              ? uiText.waiting
               : showContinue
                 ? onContinue
-                  ? "继续回复"
-                  : "请输入消息或添加附件后发送"
+                  ? uiText.resume
+                  : uiText.empty
                 : submitLabel;
   const hintAction =
     exactLocalCommand || localPet || localReview || localPlan ? actionLabel : submitLabel;
@@ -611,9 +637,9 @@ export function Composer({
             : localMcp || hasReferences
               ? actionLabel
               : steerPrimary
-                ? "补充消息给当前回合，沿用本回合权限"
+                ? uiText.steerHint
                 : bound
-                  ? "排队发送（使用当前会话权限）"
+                  ? uiText.queueHint
                   : actionLabel;
 
   function submitInput(action: SubmitInput, options?: TurnOptions) {
@@ -699,6 +725,19 @@ export function Composer({
   if (replaced) return <div className="chat-composer approval-dock">{replacement}</div>;
   return (
     <>
+      {externalParent && delegation && targetAgent && (
+        <DelegateDialog
+          scope={{ workspacePath, parentThreadId: externalParent }}
+          profile={targetAgent}
+          initial={delegation.text}
+          onClose={(ok) => {
+            delegate(undefined);
+            if (ok && delegation.original === projection.value) editDisplay(delegation.text);
+            notify(ok);
+            focusEditor();
+          }}
+        />
+      )}
       {openReviewScope === reviewScope && canReview && onPrepareReview && (
         <ReviewLauncher
           detachedAvailable={Boolean(onStartDetachedReview)}
@@ -937,8 +976,8 @@ export function Composer({
               className="composer-action is-stop"
               disabled={stopping}
               onClick={onStop}
-              aria-label="停止回复"
-              data-hover-tag="停止回复"
+              aria-label={uiText.stop}
+              data-hover-tag={uiText.stop}
               data-hover-focus-key="Alt+3"
             >
               <span className="composer-action-stop-square" aria-hidden="true" />
@@ -991,6 +1030,14 @@ export function Composer({
                 : "当前模型没有可调整的推理档位。"}
           </p>
         )}
+        {sent && agents?.enabled && (
+          <div className="ext-notice" role="status">
+            任务已委派，可在会话摘要中查看
+            <button type="button" aria-label="关闭提示" onClick={() => notify(false)}>
+              ×
+            </button>
+          </div>
+        )}
         {petStatus && (
           <p className="composer-feedback" role={petStatus.error ? "alert" : "status"}>
             {petStatus.message}
@@ -1010,7 +1057,7 @@ export function Composer({
         )}
         {hasReferences && !hasDraft && referenceSubmitAllowed && (
           <p className="chat-sr-only" role="status">
-            添加消息或图片后发送
+            {uiText.add}
           </p>
         )}
         {plan?.selected && (
@@ -1033,7 +1080,7 @@ export function Composer({
         )}
         <span className="chat-sr-only" id={hintId}>
           {disabled && !localPet
-            ? "可继续编辑草稿，暂不能发送。"
+            ? uiText.edit
             : submitMode === "ctrl-enter"
               ? `Ctrl+Enter ${hintAction}，Enter 换行`
               : `Enter ${hintAction}，Shift+Enter 换行`}

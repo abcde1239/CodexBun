@@ -1,5 +1,5 @@
 import { isSnapshot, type Snapshot, type View } from "@codexbun/mobile-protocol";
-import { turnStatusMessages } from "./messages.ts";
+import { turnStatusMessages, webLocale as locale } from "./messages.ts";
 
 const byId = (id: string) => document.getElementById(id)!;
 const form = document.querySelector("form")!;
@@ -7,6 +7,22 @@ const input = document.querySelector("input")!;
 const card = document.querySelector("article")!;
 const leave = byId("leave");
 const connection = byId("connection");
+document.documentElement.lang = locale;
+document.title = `${turnStatusMessages.title} · CodexBun`;
+for (const key of [
+  "title",
+  "mode",
+  "intro",
+  "credential",
+  "connect",
+  "hint",
+  "updated",
+  "seen",
+  "leave",
+] as const) {
+  const element = document.querySelector<HTMLElement>(`[data-copy="${key}"]`);
+  if (element) updateText(element, turnStatusMessages[key]);
+}
 let last: Snapshot | undefined;
 let credential = "";
 let current: AbortController | undefined;
@@ -95,8 +111,8 @@ async function refresh() {
     updateText(byId("device"), s.device);
     updateText(byId("task"), s.task);
     updateText(byId("state"), turnStatusMessages.states[s.state]);
-    updateText(byId("updated"), new Date(s.updatedAt).toLocaleString());
-    updateText(byId("seen"), new Date(view.lastSeenAt).toLocaleString());
+    updateText(byId("updated"), new Date(s.updatedAt).toLocaleString(locale));
+    updateText(byId("seen"), new Date(view.lastSeenAt).toLocaleString(locale));
     card.hidden = false;
   } catch {
     if (current === ctrl)

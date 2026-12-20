@@ -21,6 +21,9 @@ test("window confirmations reject unsupported decisions, invalid labels and late
   reply.resolve("once");
   show.mockResolvedValueOnce("once");
   expect(await app.confirmBoundedGitMutation("project", "暂存", "a.txt", window.signal)).toBe(true);
+  show.mockResolvedValueOnce("once");
+  expect(await app.ask("task", "code:\n\tline", window.signal)).toBe("once");
+  expect(await app.ask("task", "code:\n\u0000line", window.signal)).toBe("deny");
   window.abort();
   expect(await app.ask("title", "details", new AbortController().signal)).toBe("deny");
 });

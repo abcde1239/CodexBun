@@ -4,6 +4,7 @@ import type { useTypographyPreferences } from "../preferences/typographyPreferen
 import type { WindowShortcutPreference } from "../preferences/windowShortcutPreference";
 import type { SettingsProjectsAdapter } from "./projects/ProjectsSettings";
 import { SettingsIcon } from "./controls/SettingsButton";
+import { settingsNavigation } from "../locale";
 import { isDesktop } from "@renderer/services/platform/electrobun";
 import {
   SettingsSection,
@@ -99,7 +100,9 @@ function SettingsContent({
   );
   const term = query.trim().toLowerCase();
   const words = term.split(/\s+/u);
-  const showPreloadScope = words.some((word) => word.includes("预载") || word === "preload");
+  const showPreloadScope = words.some(
+    (word) => word.includes("预载") || word === "preload" || word.includes("プリロード"),
+  );
   const matches = settingsSections.filter(
     ({ id, label, keywords }) =>
       isSectionAvailable(id, capabilities) &&
@@ -151,7 +154,7 @@ function SettingsContent({
   return (
     <>
       <div className="settings-center-sidebar" data-detail={narrowDetail}>
-        <h1 id={titleId}>设置</h1>
+        <h1 id={titleId}>{settingsNavigation.title}</h1>
         <div className="settings-center-search">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="10.7" cy="10.7" r="5.7" />
@@ -160,18 +163,18 @@ function SettingsContent({
           <input
             ref={search}
             type="search"
-            aria-label="搜索设置"
-            placeholder="搜索"
+            aria-label={settingsNavigation.searchLabel}
+            placeholder={settingsNavigation.searchPlaceholder}
             value={query}
             onChange={(event) => setQuery(event.currentTarget.value)}
           />
         </div>
-        <nav aria-label="设置分类">
+        <nav aria-label={settingsNavigation.categories}>
           {matches.length > 0 ? (
             [...groups].map((group) => (
               <div key={group}>
-                <p className="settings-center-group">{group}</p>
-                <ul aria-label={group}>
+                <p className="settings-center-group">{settingsNavigation.groups[group]}</p>
+                <ul aria-label={settingsNavigation.groups[group]}>
                   {matches
                     .filter((section) => section.group === group)
                     .map(({ id: section, label }) => (
@@ -193,9 +196,9 @@ function SettingsContent({
                           {label}
                           {showPreloadScope &&
                             (section === "git"
-                              ? " · 全局预载"
+                              ? ` · ${settingsNavigation.globalPreload}`
                               : section === "environments"
-                                ? " · 项目预载"
+                                ? ` · ${settingsNavigation.projectPreload}`
                                 : "")}
                           <svg
                             className="settings-center-disclosure"
@@ -212,7 +215,7 @@ function SettingsContent({
             ))
           ) : (
             <p className="settings-center-empty" role="status">
-              没有匹配的设置，试试「权限」或「主题」。
+              {settingsNavigation.noResults}
             </p>
           )}
         </nav>
@@ -229,7 +232,7 @@ function SettingsContent({
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="m14 6-6 6 6 6" />
           </svg>
-          返回设置分类
+          {settingsNavigation.back}
         </button>
         {active && (
           <div key={active.id} className="settings-center-content">

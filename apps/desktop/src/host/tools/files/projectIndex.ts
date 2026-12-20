@@ -218,7 +218,10 @@ export function projectFileIndex(base: string, owner: AbortSignal) {
       lifetime.abort();
       closing = Promise.all([Promise.allSettled(local), shared.paths.waitForOwner(signal)]).then(
         () => {
-          if (--shared.windows === 0) indexes.delete(base);
+          if (--shared.windows === 0) {
+            shared.paths.clear();
+            indexes.delete(base);
+          }
         },
       );
       return closing;

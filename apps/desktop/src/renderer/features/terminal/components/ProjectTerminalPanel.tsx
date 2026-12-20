@@ -1,3 +1,4 @@
+import { terminalMessages as copy } from "../locale";
 import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { attachProjectTerminal, type TerminalState } from "./projectTerminalSession";
@@ -148,11 +149,11 @@ function TerminalAttempt({
       ? state.message
       : state.kind === "exited"
         ? state.exitCode === null
-          ? "终端已退出。"
-          : `终端已退出（代码 ${state.exitCode}）。`
+          ? copy.exited
+          : copy.exitedWithCode(state.exitCode)
         : state.kind === "opening"
-          ? "正在启动终端…"
-          : (state.notice ?? (state.truncated ? "部分较早的终端输出已省略。" : ""));
+          ? copy.starting
+          : (state.notice ?? (state.truncated ? copy.truncated : ""));
 
   return (
     <div className="project-terminal" hidden={!visible} onKeyDownCapture={selectByShortcut}>
@@ -161,10 +162,10 @@ function TerminalAttempt({
         <div
           className="project-terminal-sources"
           role="group"
-          aria-label="终端源目录"
+          aria-label={copy.sourceRegion}
           style={{ top: `min(${promptBottom}px, calc(100% - 32px))` }}
         >
-          <div>源目录</div>
+          <div>{copy.sourceFolder}</div>
           {sources.map((path, index) => (
             <button
               key={path}
@@ -178,7 +179,7 @@ function TerminalAttempt({
               <bdi>{path.split(/[\\/]/).filter(Boolean).at(-1) ?? path}</bdi>
             </button>
           ))}
-          <div>按 Alt + 数字切换目录</div>
+          <div>{copy.switchFolder}</div>
         </div>
       )}
       <div className="project-terminal-overlay" data-running={state.kind === "running"}>
@@ -186,7 +187,7 @@ function TerminalAttempt({
           <p role="status">{message}</p>
           {mayRestart && (
             <button type="button" onClick={restart}>
-              重新启动终端
+              {copy.restart}
             </button>
           )}
         </div>

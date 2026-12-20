@@ -1,3 +1,4 @@
+import { scheduleExpiry } from "../../platform/expiry.ts";
 import type {
   ComposerResourceKind,
   ComposerResourceList,
@@ -414,6 +415,7 @@ const inventoryPending = new Map<string, InventoryTask>();
 // User configuration changes can also affect project skill inventories.
 export function invalidateUserComposerInventory() {
   inventory.clear();
+  scheduleExpiry(inventory);
   for (const task of inventoryPending.values()) task.controller.abort();
   inventoryPending.clear();
 }
@@ -450,6 +452,7 @@ export async function fetchComposerSuggestions(
         if (!value.list.partial && inventoryPending.get(key)?.controller === controller) {
           inventory.set(key, { value, expires: performance.now() + 15_000 });
           if (inventory.size > 12) inventory.delete(inventory.keys().next().value!);
+          scheduleExpiry(inventory);
         }
         return value;
       })

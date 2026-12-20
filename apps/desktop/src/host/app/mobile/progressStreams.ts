@@ -1,6 +1,7 @@
 import type { Progress } from "@codexbun/mobile-protocol/chats";
 
 export function createProgressStreams() {
+  const encoder = new TextEncoder();
   const listeners = new Map<string, Set<() => void>>();
   const streamLifetime = new AbortController();
   function subscribe(
@@ -39,14 +40,13 @@ export function createProgressStreams() {
           if (controller.desiredSize! <= 0 && isPending()) return;
           try {
             assertReadable();
+            // Enqueue may synchronously pull again when a reader is already waiting.
+            dirty = false;
+            controller.enqueue(encoder.encode(JSON.stringify(snapshot()) + "\n"));
+            if (!isPending()) finish();
           } catch {
             finish();
-            return;
           }
-          // Enqueue may synchronously pull again when a reader is already waiting.
-          dirty = false;
-          controller.enqueue(new TextEncoder().encode(JSON.stringify(snapshot()) + "\n"));
-          if (!isPending()) finish();
         };
         const schedule = () => {
           dirty = true;

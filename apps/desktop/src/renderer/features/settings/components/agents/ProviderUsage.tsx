@@ -1,31 +1,33 @@
+import { locale } from "@codexbun/presentation/locale";
 import { useEffect, useRef, useState } from "react";
 import type { AccountQuota, UsageSummary } from "@shared/app/usageStats";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
 import { SettingsIconButton } from "../controls/SettingsIconButton";
+import { providerUsageMessages as messages } from "./locale";
 import "./provider-usage.css";
 
 function duration(minutes: number | undefined, index: number) {
-  if (!minutes) return `额度 ${index + 1}`;
-  if (minutes % 10080 === 0) return `${minutes / 10080} 周`;
-  if (minutes % 1440 === 0) return `${minutes / 1440} 天`;
-  return minutes % 60 === 0 ? `${minutes / 60} 小时` : `${minutes} 分钟`;
+  if (!minutes) return messages.quotaWindow(index + 1);
+  if (minutes % 10080 === 0) return messages.weeks(minutes / 10080);
+  if (minutes % 1440 === 0) return messages.days(minutes / 1440);
+  return minutes % 60 === 0 ? messages.hours(minutes / 60) : messages.minutes(minutes);
 }
-const resetTime = new Intl.DateTimeFormat("zh-CN", {
+const resetTime = new Intl.DateTimeFormat(locale, {
   month: "numeric",
   day: "numeric",
   hour: "2-digit",
   minute: "2-digit",
   hour12: false,
 });
-const count = new Intl.NumberFormat("zh-CN");
+const count = new Intl.NumberFormat(locale);
 function LocalUsage({ days }: { days: UsageSummary["days"] }) {
   const week = days.slice(-7);
   return (
     <div className="provider-totals">
       {[
-        ["今日", days.at(-1)?.total ?? 0],
-        ["近 7 天", week.reduce((sum, d) => sum + d.total, 0)],
-        ["近 30 天", days.reduce((sum, d) => sum + d.total, 0)],
+        [messages.today, days.at(-1)?.total ?? 0],
+        [messages.last7Days, week.reduce((sum, d) => sum + d.total, 0)],
+        [messages.last30Days, days.reduce((sum, d) => sum + d.total, 0)],
       ].map(([label, value]) => (
         <div key={label}>
           {label}
@@ -77,15 +79,17 @@ export function ProviderUsage({
     void refresh();
   }, [workspacePath, localOnly]);
   return (
-    <section aria-label="用量概览" className="provider-usage" aria-busy={busy}>
+    <section aria-label={messages.overview} className="provider-usage" aria-busy={busy}>
       <div className="quota-head">
-        <strong>{quota?.status === "unsupported" ? "本机用量 · Token" : "剩余额度"}</strong>
+        <strong>
+          {quota?.status === "unsupported" ? messages.localUsage : messages.remainingQuota}
+        </strong>
         {quota?.status === "ready" && quota.plan && (
           <span className="quota-plan">{quota.plan.replaceAll("_", " ")}</span>
         )}
         <SettingsIconButton
           icon="refresh"
-          label="刷新用量"
+          label={messages.refreshUsage}
           disabled={busy}
           onClick={() => void refresh()}
         />
@@ -99,29 +103,33 @@ export function ProviderUsage({
             return (
               <div key={i} className="quota-window">
                 <span>{label}</span>
-                <progress aria-label={label + "剩余额度"} value={remaining} max={100} />
+                <progress
+                  aria-label={messages.windowRemaining(label)}
+                  value={remaining}
+                  max={100}
+                />
                 <b>{remaining}%</b>
-                {resetsAt && <span>{resetTime.format(resetsAt)} 重置</span>}
+                {resetsAt && <span>{messages.resetsAt(resetTime.format(resetsAt))}</span>}
               </div>
             );
           })}
-          {quota.credits !== undefined && <span>可用积分　{quota.credits}</span>}
-          {quota.blocked && <span role="status">当前账户已受用量限制</span>}
+          {quota.credits !== undefined && <span>{messages.availableCredits(quota.credits)}</span>}
+          {quota.blocked && <span role="status">{messages.usageLimited}</span>}
         </>
       ) : (
         quota.status !== "unsupported" && (
           <span role="status">
-            {quota.status === "signed-out" ? "登录 ChatGPT 后查看额度" : "暂时无法读取额度"}
+            {quota.status === "signed-out" ? messages.signInToSeeQuota : messages.quotaUnavailable}
           </span>
         )
       )}
-      {quota?.status !== "unsupported" && <div className="quota-local">本机用量 · Token</div>}
+      {quota?.status !== "unsupported" && <div className="quota-local">{messages.localUsage}</div>}
       {local === undefined ? (
         <div className="quota-skeleton" />
       ) : local ? (
         <LocalUsage days={local.days} />
       ) : (
-        <span>暂时无法读取本机统计</span>
+        <span>{messages.localUsageUnavailable}</span>
       )}
     </section>
   );

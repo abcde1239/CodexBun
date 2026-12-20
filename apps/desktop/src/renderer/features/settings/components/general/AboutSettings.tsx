@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { locale } from "@codexbun/presentation/locale";
 import { version } from "../../../../../../package.json";
 import { releases } from "../../../../../../../../packages/update-protocol/index";
 import type { UpdateAction, UpdateState } from "@shared/app/appUpdates";
@@ -6,33 +7,34 @@ import { getDesktopRpc, isDesktop } from "@renderer/services/platform/electrobun
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { SettingsSelectRow } from "../controls/SettingsSelectRow";
 import { AgentDiagnosticsSettings } from "./AgentDiagnosticsSettings";
+import { aboutMessages } from "./aboutLocale";
 import "./about-settings.css";
 
 const modes = [
-  { label: "自动下载", value: "download" },
-  { label: "仅提醒", value: "notify" },
-  { label: "手动检查", value: "manual" },
+  { label: aboutMessages.modeDownload, value: "download" },
+  { label: aboutMessages.modeNotify, value: "notify" },
+  { label: aboutMessages.modeManual, value: "manual" },
 ] as const;
 function status(state: UpdateState) {
   switch (state.phase) {
     case "disabled":
-      return "此构建不支持应用更新";
+      return aboutMessages.updatesUnsupported;
     case "latest":
-      return "已是最新版本";
+      return aboutMessages.latest;
     case "available":
-      return `可更新至 ${state.version}`;
+      return aboutMessages.available(state.version);
     case "installing":
-      return `准备更新至 ${state.version}`;
+      return aboutMessages.installing(state.version);
     case "ready":
-      return `版本 ${state.version} 已下载并验证`;
+      return aboutMessages.ready(state.version);
     case "downloading":
-      return `正在下载 ${state.version} · ${state.progress}%`;
+      return aboutMessages.downloading(state.version, state.progress);
     case "error":
-      return "更新未完成，请重试";
+      return aboutMessages.updateError;
     case "checking":
-      return "正在检查更新";
+      return aboutMessages.checking;
     case "idle":
-      return "应用更新";
+      return aboutMessages.updates;
   }
 }
 export function AboutSettings() {
@@ -100,27 +102,32 @@ export function AboutSettings() {
         <img alt="" width="56" height="56" src="./app.ico" />
         <div>
           <strong>CodexBun</strong>
-          <span>版本 {version} · Windows x64</span>
+          <span>{aboutMessages.versionLine(version)}</span>
         </div>
       </header>
       <div className="settings-center-form-row">
         <span aria-live="polite">
           {!state && !error ? (
-            <LoadingSkeleton scene="label" label="正在检查更新" />
+            <LoadingSkeleton scene="label" label={aboutMessages.checking} />
           ) : (
             <strong>
-              {checking ? "正在检查更新" : error ? "暂时无法获取更新状态" : state && status(state)}
+              {checking
+                ? aboutMessages.checking
+                : error
+                  ? aboutMessages.statusError
+                  : state && status(state)}
             </strong>
           )}
           {state?.phase === "downloading" ? (
-            <progress aria-label="下载进度" max={100} value={state.progress} />
+            <progress aria-label={aboutMessages.progress} max={100} value={state.progress} />
           ) : state?.checkedAt ? (
             <span>
-              上次检查：
-              {new Date(state.checkedAt).toLocaleString(undefined, {
-                dateStyle: "short",
-                timeStyle: "short",
-              })}
+              {aboutMessages.lastChecked(
+                new Date(state.checkedAt).toLocaleString(locale, {
+                  dateStyle: "short",
+                  timeStyle: "short",
+                }),
+              )}
             </span>
           ) : null}
         </span>
@@ -146,24 +153,24 @@ export function AboutSettings() {
           >
             {busy && <span className="about-update-spinner" aria-hidden="true" />}
             {checking
-              ? "检查中…"
+              ? aboutMessages.checkingAction
               : installing
-                ? "准备安装…"
+                ? aboutMessages.installingAction
                 : error
-                  ? "重试"
+                  ? aboutMessages.retry
                   : downloading
-                    ? "取消下载"
+                    ? aboutMessages.cancelDownload
                     : ready
-                      ? "重启并更新"
+                      ? aboutMessages.restartAndUpdate
                       : available
-                        ? "下载更新"
-                        : "检查更新"}
+                        ? aboutMessages.downloadUpdate
+                        : aboutMessages.checkAction}
           </button>
         )}
       </div>
       {state && state.phase !== "disabled" && (
         <SettingsSelectRow
-          title="更新方式"
+          title={aboutMessages.updateMode}
           options={modes}
           value={state.mode}
           disabled={!!pending || busy || downloading}
@@ -180,18 +187,18 @@ export function AboutSettings() {
           disabled={!!pending}
           onClick={() => void send({ action: "reveal" })}
         >
-          显示安装包
+          {aboutMessages.showInstaller}
         </button>
       )}
       <button type="button" className="about-release-link" onClick={() => void notes()}>
-        查看发行说明
+        {aboutMessages.releaseNotes}
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M6 18 18 6M7 6h11v11" />
         </svg>
       </button>
       {notesError && (
         <span role="status" className="settings-center-error">
-          无法打开发行说明。
+          {aboutMessages.releaseNotesError}
         </span>
       )}
       {isDesktop && <AgentDiagnosticsSettings />}

@@ -1,3 +1,4 @@
+import { AgentAvatar } from "../../../threads/components/activity/AgentAvatar";
 import { ThemeIcon } from "./ThemeIcon";
 import { useLayoutEffect, useRef } from "react";
 import type { ComposerSuggestion } from "../../hooks/useComposerSuggestions";
@@ -5,6 +6,7 @@ import { resourceKindLabel } from "../resources/resourceDraftTypes";
 import { ResourceIcon } from "../resources/ResourceMention";
 import { ToolIcon, fileIcon } from "@renderer/features/projectTools/components/ToolIcon";
 import { ComputerIcon } from "./ComputerIcon";
+import { composerSuggestionsMessages as messages } from "../../suggestionsLocale";
 import "./composer-suggestions.css";
 
 const paths: Record<string, string> = {
@@ -50,8 +52,9 @@ function SuggestionIcon({ name }: { name: string }) {
 
 function groupLabel(group: ComposerSuggestion["group"]) {
   if (group === "commands") return undefined;
-  if (group === "files") return "项目文件";
-  return group === "add" ? "添加" : resourceKindLabel(group);
+  if (group === "agents") return messages.agents;
+  if (group === "files") return messages.files;
+  return group === "add" ? messages.add : resourceKindLabel(group);
 }
 
 export function ComposerSuggestions({
@@ -128,7 +131,11 @@ export function ComposerSuggestions({
   return (
     <div className="composer-suggestions-panel" ref={panel}>
       {items.length > 0 && (
-        <div id={id} role="listbox" aria-label={trigger === "/" ? "会话命令" : "引用建议"}>
+        <div
+          id={id}
+          role="listbox"
+          aria-label={trigger === "/" ? messages.commands : messages.references}
+        >
           {[...groups].map(([group, rows]) => {
             const label = groupLabel(group);
             const options = rows.map(({ item, index }) => (
@@ -147,7 +154,9 @@ export function ComposerSuggestions({
                 onMouseEnter={() => highlightAt(index)}
                 onClick={() => choose(item.id)}
               >
-                {"reference" in item ? (
+                {item.group === "agents" ? (
+                  <AgentAvatar id={item.id.slice(4)} />
+                ) : "reference" in item ? (
                   <ResourceIcon {...item.reference} />
                 ) : "path" in item ? (
                   <ToolIcon file name={fileIcon(item.path)} />
@@ -159,7 +168,7 @@ export function ComposerSuggestions({
                 {"active" in item && item.active && (
                   <>
                     <SuggestionIcon name="check" />
-                    <span className="chat-sr-only">已启用</span>
+                    <span className="chat-sr-only">{messages.active}</span>
                   </>
                 )}
               </div>

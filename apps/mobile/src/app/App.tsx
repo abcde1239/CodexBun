@@ -79,6 +79,8 @@ function Companion() {
     prefError,
     saveFollow,
     saveTheme,
+    language,
+    saveLanguage,
     saveResponseNotifications,
   } = useCompanionPreferences();
   const [settings, showSettings] = useState<SettingsPage | null>(null);
@@ -345,6 +347,8 @@ function Companion() {
             error={prefError}
             follow={follow}
             theme={theme}
+            language={language}
+            setLanguage={(value) => void action(() => saveLanguage(value))}
             setFollow={(value) => void action(() => saveFollow(value))}
             setTheme={(value) => void action(() => saveTheme(value))}
             device={

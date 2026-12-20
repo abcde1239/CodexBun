@@ -1,19 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { list, object, string, type Tool, type Fields } from "./chatRequest.ts";
 
+// Accounting is optional; malformed metadata must not discard a valid answer.
+function metadata(value: unknown): value is Fields {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
 function usage(value: unknown) {
-  if (!value) return;
-  const data = object(value);
+  if (!metadata(value)) return;
+  const data = value;
   const count = (n: unknown) =>
     typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
   const input = count(data.prompt_tokens),
     output = count(data.completion_tokens);
   if (input === undefined || output === undefined) return;
   const cached = count(
-    data.prompt_tokens_details && object(data.prompt_tokens_details).cached_tokens,
+    metadata(data.prompt_tokens_details) && data.prompt_tokens_details.cached_tokens,
   );
   const reasoning = count(
-    data.completion_tokens_details && object(data.completion_tokens_details).reasoning_tokens,
+    metadata(data.completion_tokens_details) && data.completion_tokens_details.reasoning_tokens,
   );
   return {
     input_tokens: input,
@@ -27,25 +31,48 @@ function usage(value: unknown) {
 // Event boundaries are independent of UTF-8 and HTTP chunk boundaries.
 async function* dataFrames(source: ReadableStream<Uint8Array>) {
   const decoder = new TextDecoder("utf-8", { fatal: true });
-  let buffer = "";
-  for await (const chunk of source) {
-    buffer += decoder.decode(chunk, { stream: true });
-    let start = 0;
-    for (const match of buffer.matchAll(/\r?\n\r?\n/g)) {
-      const data = buffer
-        .slice(start, match.index)
-        .split(/\r?\n/)
-        .filter((line) => line.startsWith("data:"))
-        .map((line) => line.slice(5).trimStart())
-        .join("\n");
-      start = match.index + match[0].length;
-      if (data) yield data.trim();
-    }
-    buffer = buffer.slice(start);
-    if (buffer.length > 2 * 1024 * 1024) throw Error("Oversized SSE frame");
+  let line = "",
+    data = "",
+    skipLf = false,
+    frameBytes = 0;
+  function append(bytes: Uint8Array) {
+    frameBytes += bytes.byteLength;
+    if (frameBytes > 2 * 1024 * 1024) throw Error("Oversized SSE frame");
+    line += decoder.decode(bytes, { stream: true });
   }
-  decoder.decode();
-  if (/^data:\s*\[DONE\]\s*$/.test(buffer)) yield "[DONE]";
+  let totalBytes = 0;
+  for await (const chunk of source) {
+    if ((totalBytes += chunk.byteLength) > 16 * 1024 * 1024) throw Error("Oversized stream");
+    let start = 0;
+    for (let i = 0; i < chunk.length; i++) {
+      const byte = chunk[i];
+      if (skipLf) {
+        skipLf = false;
+        if (byte === 10) {
+          start = i + 1;
+          continue;
+        }
+      }
+      if (byte !== 10 && byte !== 13) continue;
+      skipLf = byte === 13;
+      append(chunk.subarray(start, i));
+      line += decoder.decode();
+      start = i + 1;
+      if (!line) {
+        frameBytes = 0;
+        if (data.trim()) yield data.trim();
+        data = "";
+      } else {
+        if (line.startsWith("data:")) data += line.slice(5).trimStart() + "\n";
+        line = "";
+      }
+    }
+    if (start < chunk.length) append(chunk.subarray(start));
+  }
+  line += decoder.decode();
+  // Only the explicit terminator may be accepted without a final blank line.
+  if ((!line && data.trim() === "[DONE]") || (!data && /^data:\s*\[DONE\]\s*$/.test(line)))
+    yield "[DONE]";
   throw Error("Incomplete stream");
 }
 
@@ -96,7 +123,7 @@ export async function chatTextResponse(body: ReadableStream<Uint8Array>) {
     data.error ||
     choices.length !== 1 ||
     choice.finish_reason !== "stop" ||
-    msg.tool_calls ||
+    list(msg.tool_calls ?? []).length ||
     msg.function_call ||
     msg.refusal
   )
@@ -108,18 +135,27 @@ export async function chatTextResponse(body: ReadableStream<Uint8Array>) {
     usage: usage(data.usage),
   });
 }
-async function* events(source: ReadableStream<Uint8Array>, registry: Map<string, Tool>) {
+async function* events(
+  source: ReadableStream<Uint8Array>,
+  registry: Map<string, Tool>,
+  constraints: Fields,
+) {
   const id = `resp_${randomUUID()}`,
     msg = `msg_${randomUUID()}`;
   const calls = new Map<number, Call>();
-  let total = 0,
-    text = "",
+  let text = "",
     finished = false,
     tokens: ReturnType<typeof usage>;
   yield { type: "response.created", response: { id, status: "in_progress" } };
   for await (const data of dataFrames(source)) {
     if (data === "[DONE]") {
       if (!finished || (!text && !calls.size)) throw Error("Missing finish reason");
+      if (
+        (constraints.parallel_tool_calls === false && calls.size > 1) ||
+        (!calls.size &&
+          (constraints.tool_choice === "required" || metadata(constraints.tool_choice)))
+      )
+        throw Error("Invalid tool selection");
       // Validate every call before exposing any executable item to Codex.
       const tools = completedCalls(calls, registry);
       let index = 0;
@@ -152,10 +188,9 @@ async function* events(source: ReadableStream<Uint8Array>, registry: Map<string,
       yield { type: "response.completed", response: { id, status: "completed", usage: tokens } };
       return;
     }
-    if ((total += data.length) > 16 * 1024 * 1024) throw Error("Oversized stream");
     const chunk = object(JSON.parse(data));
     if (chunk.error) throw Error("Upstream error");
-    if (chunk.usage) tokens = usage(chunk.usage);
+    if (chunk.usage) tokens = usage(chunk.usage) ?? tokens;
     const choices = list(chunk.choices);
     if (!choices.length) continue;
     const choice = object(choices[0]),
@@ -216,8 +251,9 @@ export function chatStream(
   source: ReadableStream<Uint8Array>,
   registry: Map<string, Tool>,
   abort: () => void,
+  constraints: Fields = {},
 ) {
-  const iterator = events(source, registry),
+  const iterator = events(source, registry, constraints),
     encoder = new TextEncoder();
   let sequence = 0,
     cancelled = false;

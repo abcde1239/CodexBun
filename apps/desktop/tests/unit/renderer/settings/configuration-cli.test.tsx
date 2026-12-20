@@ -10,6 +10,7 @@ const { diagnose, readPolicy, chooseCli, management } = vi.hoisted(() => ({
   readPolicy: vi.fn(),
   chooseCli: vi.fn(),
   management: {
+    setEngineOverride: vi.fn(),
     getCliUpdateState: vi.fn(),
     setCliAutoUpdate: vi.fn(),
     checkCliUpdate: vi.fn(),
@@ -229,4 +230,26 @@ test("CLI settings provide managed updates without a custom arguments editor", a
   management.checkCliUpdate.mockResolvedValue(idle);
   await click("检查并更新");
   expect(management.checkCliUpdate).toHaveBeenCalledOnce();
+});
+
+test("memory preference follows the host receipt and resets to inheritance", async () => {
+  const report = { rows: [], overrides: {}, warnings: [], layers: [] };
+  readPolicy
+    .mockResolvedValueOnce(report)
+    .mockResolvedValueOnce({ ...report, overrides: { native_memory: "offer" } })
+    .mockResolvedValue(report);
+  management.setEngineOverride.mockResolvedValue(true);
+  await act(async () => root.render(<EffectivePolicySettings />));
+  const select = host.querySelector<HTMLSelectElement>('select[name="native_memory"]')!;
+  for (const value of ["offer", ""]) {
+    await act(async () => {
+      select.value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(management.setEngineOverride).toHaveBeenLastCalledWith({
+      key: "native_memory",
+      value: value || null,
+    });
+    expect(select.value).toBe(value);
+  }
 });

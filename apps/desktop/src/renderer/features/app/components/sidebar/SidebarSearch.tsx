@@ -1,3 +1,4 @@
+import { navigationMessages as navLabels } from "@renderer/features/app/navigationLocale";
 import { useChatDirectory } from "@renderer/features/threads/hooks/useChatDirectory";
 import { useId, useState } from "react";
 import type { Workspace, WorkspaceThreads } from "@shared/workspace/workspace.ts";
@@ -45,14 +46,14 @@ export function SidebarSearch({
     ...directory.filter((row) => row.workspacePath !== localPath || !currentIds.has(row.id)),
   ]
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
-    .filter((row) => (row.title || "未命名会话").toLowerCase().includes(lookup));
+    .filter((row) => (row.title || navLabels.untitled).toLowerCase().includes(lookup));
   const threads = lookup ? matching : matching.slice(0, 12);
   return (
-    <section role="search" aria-label="侧栏搜索">
+    <section role="search" aria-label={navLabels.sidebarSearch}>
       <input
         type="search"
-        aria-label={body ? "搜索会话正文" : "搜索项目和会话"}
-        placeholder={body ? "搜索会话正文" : "搜索项目和会话"}
+        aria-label={body ? navLabels.searchBody : navLabels.search}
+        placeholder={body ? navLabels.searchBody : navLabels.search}
         aria-describedby={scope}
         maxLength={body ? maxChatBodyQuery : undefined}
         value={query}
@@ -60,14 +61,10 @@ export function SidebarSearch({
       />
       {onBodyHit && (
         <button type="button" aria-pressed={body} onClick={() => setBody(!body)}>
-          搜索会话正文
+          {navLabels.searchBody}
         </button>
       )}
-      <p id={scope}>
-        {body
-          ? "搜索项目和无项目会话中已保存的消息。归档会话恢复后可搜索。"
-          : "按项目名称或会话标题搜索。"}
-      </p>
+      <p id={scope}>{body ? navLabels.bodyHint : navLabels.searchHint}</p>
       {body && onBodyHit && (
         <SidebarBodySearch
           key={query.trim()}
@@ -80,10 +77,12 @@ export function SidebarSearch({
       )}
       {!body && (
         <>
-          {lookup && !folders.length && !threads.length && <p role="status">没有匹配结果</p>}
+          {lookup && !folders.length && !threads.length && (
+            <p role="status">{navLabels.noResults}</p>
+          )}
           {folders.length > 0 && (
-            <div role="group" aria-label="匹配的项目">
-              <h3>项目</h3>
+            <div role="group" aria-label={navLabels.matchingProjects}>
+              <h3>{navLabels.projects}</h3>
               {folders.map(({ path, name }) => (
                 <button
                   type="button"
@@ -93,14 +92,14 @@ export function SidebarSearch({
                   onClick={() => onProject(path)}
                 >
                   <span dir="auto">{name}</span>
-                  {workspace?.path === path && "（当前项目）"}
+                  {workspace?.path === path && navLabels.currentProject}
                 </button>
               ))}
             </div>
           )}
           {threads.length > 0 && (
-            <div role="group" aria-label="匹配的会话">
-              <h3>会话</h3>
+            <div role="group" aria-label={navLabels.matchingThreads}>
+              <h3>{navLabels.chats}</h3>
               {threads.map(({ id, title, workspacePath, projectName }) => (
                 <button
                   type="button"
@@ -112,13 +111,13 @@ export function SidebarSearch({
                   }
                   onClick={() => onThread(workspacePath, id)}
                 >
-                  <span dir="auto">{title.trim() || "未命名会话"}</span>
+                  <span dir="auto">{title.trim() || navLabels.untitled}</span>
                   {workspacePath !== workspace?.path && projectName && (
                     <small> · {projectName}</small>
                   )}
                   {workspacePath === workspace?.path &&
                     id === navigation?.activeThreadId &&
-                    "（当前会话）"}
+                    navLabels.currentChat}
                 </button>
               ))}
             </div>

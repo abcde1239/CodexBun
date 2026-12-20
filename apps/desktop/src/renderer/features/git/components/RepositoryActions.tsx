@@ -1,3 +1,4 @@
+import { gitMessages as copy } from "../locale";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import {
   newBranchName,
@@ -63,7 +64,7 @@ export function RepositoryActions({
       ).request.startRepositoryAction({ workspacePath, action }, { maxRequestTime: 90000 });
       if (result) setOperation(result);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "操作失败。");
+      setError(e instanceof Error ? e.message : copy.operationFailed);
     } finally {
       setBusy(false);
     }
@@ -74,7 +75,7 @@ export function RepositoryActions({
   const locked = busy || operation?.status === "running";
   return (
     <div className="repository-actions">
-      <h4>分支与远端</h4>
+      <h4>{copy.branchAndRemote}</h4>
       {readError && <p role="alert">{readError}</p>}
       {error && <p role="alert">{error}</p>}
       <button
@@ -86,13 +87,13 @@ export function RepositoryActions({
           setRefresh((r) => r + 1);
         }}
       >
-        刷新分支与远端
+        {copy.refreshBranchRemote}
       </button>
       {state && (
         <>
-          <p>当前分支：{state.branch || "分离 HEAD"}</p>
+          <p>{copy.currentBranchValue(state.branch || copy.detachedHead)}</p>
           <label>
-            分支
+            {copy.branch}
             <input
               list={`branches-${workspacePath.replace(/\W/g, "")}`}
               value={branch}
@@ -109,21 +110,21 @@ export function RepositoryActions({
               disabled={locked || !branch}
               onClick={() => void run({ kind: "checkout", branch })}
             >
-              切换分支
+              {copy.switchBranch}
             </button>
             <button
               disabled={locked || !branch || state.branches.includes(createName)}
               onClick={() => void run({ kind: "create-branch", branch: createName })}
             >
               {prefix && createName && createName !== branch
-                ? "创建并切换到 " + createName
-                : "创建并切换"}
+                ? copy.createAndSwitchTo(createName)
+                : copy.createAndSwitch}
             </button>
           </div>
           <label>
-            远端
+            {copy.remote}
             <select value={remote} onChange={(e) => setRemote(e.target.value)}>
-              <option value="">选择远端</option>
+              <option value="">{copy.chooseRemote}</option>
               {state.remotes.map((item) => (
                 <option key={item.name} value={item.name}>
                   {item.name} · {item.url}
@@ -134,9 +135,9 @@ export function RepositoryActions({
           <div>
             {(
               [
-                ["fetch", "获取"],
-                ["pull", "拉取（仅快进）"],
-                ["push", "推送"],
+                ["fetch", copy.fetch],
+                ["pull", copy.pull],
+                ["push", copy.push],
               ] as const
             ).map(([kind, label]) => (
               <button
@@ -152,7 +153,7 @@ export function RepositoryActions({
                 disabled={locked || !remote || !branch || branch !== state.branch}
                 onClick={() => void run({ kind: "push-with-lease", remote, branch })}
               >
-                租约推送
+                {copy.pushWithLease}
               </button>
             )}
           </div>
@@ -215,7 +216,7 @@ function GitHubBrowser({
         );
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "GitHub 读取失败。");
+      setError(e instanceof Error ? e.message : copy.loadGitHubFailed);
     } finally {
       setBusy(false);
     }
@@ -224,7 +225,7 @@ function GitHubBrowser({
     <details>
       <summary>GitHub</summary>
       <label>
-        类型
+        {copy.githubType}
         <select
           disabled={busy}
           value={kind}
@@ -234,12 +235,12 @@ function GitHubBrowser({
             setDetail(undefined);
           }}
         >
-          <option value="pr">Pull Requests</option>
-          <option value="issue">Issues</option>
+          <option value="pr">{copy.pullRequests}</option>
+          <option value="issue">{copy.issues}</option>
         </select>
       </label>
       <button disabled={busy} onClick={() => void load()}>
-        读取列表
+        {copy.loadGitHubList}
       </button>
       {kind === "pr" && state && (
         <CreateGitHubPullRequest
@@ -250,7 +251,7 @@ function GitHubBrowser({
           disabled={busy || disabled}
         />
       )}
-      {busy && <LoadingSkeleton scene="resource-list" label="正在读取 GitHub" />}
+      {busy && <LoadingSkeleton scene="resource-list" label={copy.loadingGitHub} />}
       {error && <p role="alert">{error}</p>}
       {rows && (
         <ul>
@@ -283,15 +284,15 @@ function GitHubBrowser({
                   },
                   { maxRequestTime: 120000 },
                 );
-                setError(`已创建独立只读会话：${result.threadId}，可从侧栏打开。`);
+                setError(copy.threadCreated(result.threadId));
               } catch (e) {
-                setError(e instanceof Error ? e.message : "无法创建会话。");
+                setError(e instanceof Error ? e.message : copy.createThreadFailed);
               } finally {
                 setBusy(false);
               }
             }}
           >
-            Ask {kind === "pr" ? "PR" : "Issue"} · 新会话
+            {kind === "pr" ? copy.askPr : copy.askIssue}
           </button>
           <h4>
             #{detail.number} {detail.title}
@@ -305,7 +306,7 @@ function GitHubBrowser({
           ))}
           {detail.diff !== undefined && (
             <details>
-              <summary>PR 差异</summary>
+              <summary>{copy.prDiff}</summary>
               <pre tabIndex={0}>{detail.diff}</pre>
             </details>
           )}
@@ -315,7 +316,7 @@ function GitHubBrowser({
                 disabled={disabled || busy}
                 onClick={() => void run({ kind: "checkout-pr", number: detail.number })}
               >
-                检出 PR
+                {copy.checkoutPr}
               </button>
               <MergeGitHubPullRequest detail={detail} run={run} disabled={busy || disabled} />
             </>
@@ -332,7 +333,7 @@ function GitHubBrowser({
               )
             }
           >
-            在聊天中提问
+            {copy.askInChat}
           </button>
         </article>
       )}

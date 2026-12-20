@@ -1,3 +1,4 @@
+import { messages } from "../locale";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useRememberSites } from "@renderer/features/settings/preferences/browserPreferences";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
@@ -39,7 +40,7 @@ export function ToolLauncher({
   const query = value.trim();
   const urlInput = /^(?:[a-z][a-z\d+.-]*:|\/\/|www\.)/i.test(query);
   const url = browserAddressInput(query);
-  const label = workspacePath ? "搜索文件或输入网址" : "输入网址";
+  const label = workspacePath ? messages.searchOrUrl : messages.enterUrl;
 
   useLayoutEffect(() => {
     if (visible && focusSearch) input.current?.focus({ preventScroll: true });
@@ -74,15 +75,15 @@ export function ToolLauncher({
       return;
     }
     if (urlInput) {
-      setError("请输入 HTTPS 网址或本机开发地址。");
+      setError(messages.httpsOrLocal);
       return;
     }
     if (!scoped || !workspacePath) {
-      setError(workspacePath ? "项目切换完成后可搜索文件。" : "请输入 HTTPS 网址。");
+      setError(workspacePath ? messages.waitForProject : messages.httpsOnly);
       return;
     }
     if (query.length > 200) {
-      setError("文件搜索最多支持 200 个字符。");
+      setError(messages.queryLimit);
       return;
     }
     const id = ++request.current;
@@ -106,7 +107,7 @@ export function ToolLauncher({
         });
       }
     } catch {
-      if (id === request.current) setError("无法搜索项目文件。请重试。");
+      if (id === request.current) setError(messages.searchFailed);
     } finally {
       if (id === request.current) setSearching(false);
     }
@@ -134,7 +135,7 @@ export function ToolLauncher({
   }
 
   return (
-    <section className="tools-start" aria-label="工具选择器">
+    <section className="tools-start" aria-label={messages.toolLauncher}>
       <div className="tools-launcher-body">
         <form
           className="tools-search"
@@ -166,19 +167,19 @@ export function ToolLauncher({
             }}
           />
           {query && (
-            <button type="submit" aria-label="提交搜索或网址" disabled={searching}>
+            <button type="submit" aria-label={messages.submitSearchOrUrl} disabled={searching}>
               <ToolIcon name="return-key" />
             </button>
           )}
         </form>
         {(searching || error || (scoped && result && !result.matches.length)) && (
           <p className="tools-search-status" role="status">
-            {searching ? "正在搜索项目文件…" : error || "没有匹配的文件。"}
+            {searching ? messages.searching : error || messages.noMatches}
           </p>
         )}
         {scoped && result && result.matches.length > 0 && (
-          <nav aria-label="搜索结果">
-            <h3>搜索结果</h3>
+          <nav aria-label={messages.searchResults}>
+            <h3>{messages.searchResults}</h3>
             <ul>
               {fileRows(
                 result.matches.map(({ path }) => path),
@@ -191,14 +192,14 @@ export function ToolLauncher({
                 disabled={searching}
                 onClick={() => void submit(result.nextCursor)}
               >
-                加载更多文件
+                {messages.loadMoreFiles}
               </button>
             )}
           </nav>
         )}
         {workspacePath && (
           <>
-            <h3>打开</h3>
+            <h3>{messages.open}</h3>
             <div className="tools-cards">
               {launcherTools.map((tool) => (
                 <button
@@ -214,8 +215,8 @@ export function ToolLauncher({
               ))}
             </div>
             {scoped && !query && suggested.length > 0 && (
-              <nav aria-label="建议">
-                <h3>建议</h3>
+              <nav aria-label={messages.suggestions}>
+                <h3>{messages.suggestions}</h3>
                 <ul>{fileRows(suggested, false)}</ul>
               </nav>
             )}
@@ -227,8 +228,8 @@ export function ToolLauncher({
 }
 
 function suggestedFileDetail(path: string) {
-  if (/\.xlsx$/i.test(path)) return "电子表格";
-  if (/\.docx$/i.test(path)) return "文档";
-  if (/\.pptx$/i.test(path)) return "演示文稿";
+  if (/\.xlsx$/i.test(path)) return messages.spreadsheet;
+  if (/\.docx$/i.test(path)) return messages.document;
+  if (/\.pptx$/i.test(path)) return messages.presentation;
   return path.includes("/") ? path : undefined;
 }

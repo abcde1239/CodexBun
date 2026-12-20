@@ -1,5 +1,7 @@
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { GeneralWindowSettings } from "./general/GeneralWindowSettings";
+import { LanguageSetting } from "./general/LanguageSetting";
+import { generalSettings, settingsNavigation } from "../locale";
 import { ProjectlessDirectorySetting } from "./projects/ProjectlessDirectorySetting";
 import type { ChooseProjectlessDirectory } from "@shared/workspace/projectlessDirectory";
 import { FullAccessAvailabilitySetting } from "./permissions/FullAccessAvailabilitySetting";
@@ -45,36 +47,36 @@ const chooseWorktreeLocation = async (params: ChooseWorktreeLocation) =>
 export const settingsSections = [
   {
     id: "general",
-    group: "应用",
-    label: "常规",
+    group: "app",
+    label: settingsNavigation.sections.general,
     keywords:
-      "权限 许可 只读 帮我批准 完全访问 文件 写入 工具 沙箱 网络 项目外聊天文件夹 关闭窗口 确认 默认完整视图 工具标签页 默认编辑器 集成终端 shell 编辑器 项目文件链接 文件预览 打开方式 general permissions approval",
+      "权限 许可 只读 帮我批准 完全访问 文件 写入 工具 沙箱 网络 项目外聊天文件夹 关闭窗口 确认 默认完整视图 工具标签页 默认编辑器 集成终端 shell 编辑器 项目文件链接 文件预览 打开方式 general permissions approval 语言 言語 language 権限",
   },
   {
     id: "appearance",
-    group: "应用",
-    label: "外观",
+    group: "app",
+    label: settingsNavigation.sections.appearance,
     keywords:
-      "工作台 主题 管理主题 删除主题 导入主题 壁纸 颜色 深色 浅色 跟随系统 字体 排版 代码 等宽 字号 透明度 界面动效 动画 减少动态效果 过渡 motion animation appearance color theme font dark light",
+      "工作台 主题 管理主题 删除主题 导入主题 壁纸 颜色 深色 浅色 跟随系统 字体 排版 代码 等宽 字号 透明度 界面动效 动画 减少动态效果 过渡 motion animation appearance color theme font dark light テーマ",
   },
   {
     id: "notifications",
-    group: "应用",
-    label: "通知",
+    group: "app",
+    label: settingsNavigation.sections.notifications,
     keywords:
       "侧栏 铃铛 未读 角标 红点 尾标 notifications bell unread badge" +
       (isDesktop ? " 审批 回复完成 后台 提问 子代理 异常 声音 提示音 系统通知" : ""),
   },
   {
     id: "extensions",
-    group: "应用",
-    label: "插件",
+    group: "app",
+    label: settingsNavigation.sections.extensions,
     keywords: "管理扩展 插件市场 技能 安装 plugins extensions skills mcp marketplace",
   },
   {
     id: "configuration",
-    group: "应用",
-    label: "配置",
+    group: "app",
+    label: settingsNavigation.sections.configuration,
     keywords:
       "codex 供应商 API provider CLI 路径 警告 网页搜索 输出详略 推理摘要 默认模型 模型 默认 参数 推理强度 推理 强度 configuration default model effort reasoning" +
       (isDesktop
@@ -83,106 +85,106 @@ export const settingsSections = [
   },
   {
     id: "pets",
-    group: "应用",
-    label: "宠物",
+    group: "app",
+    label: settingsNavigation.sections.pets,
     keywords: "桌面宠物 大小 缩放 导入 上传 自定义 显示 隐藏 pet pets petdex",
   },
   {
     id: "shortcuts",
-    group: "应用",
-    label: "键盘快捷键",
+    group: "app",
+    label: settingsNavigation.sections.shortcuts,
     keywords:
       "键盘 搜索 按用途 筛选 录制 替代按键 冲突 发送 换行 关闭 enter shift escape shortcuts keyboard",
   },
   {
     id: "composer",
-    group: "应用",
-    label: "输入区",
+    group: "app",
+    label: settingsNavigation.sections.composer,
     keywords:
       "列表 围栏 Markdown 辅助 编辑器 输入区 撰写 回车 发送 换行 回复进行时的发送方式 引导当前回复 排队发送 审查投递 独立会话 代码审查 review delivery steer queue follow-up enter ctrl composer send editor",
   },
   {
     id: "about",
-    group: "应用",
-    label: "关于",
+    group: "app",
+    label: settingsNavigation.sections.about,
     keywords: "关于 版本 应用信息 应用更新 检查更新 发行说明 about version update release",
   },
   {
     id: "archived",
-    group: "数据与隐私",
-    label: "已归档会话",
+    group: "dataPrivacy",
+    label: settingsNavigation.sections.archived,
     keywords: "归档 恢复 项目 查找 archived restore chats",
   },
   {
     id: "storage",
-    group: "数据与隐私",
-    label: "设备存储",
+    group: "dataPrivacy",
+    label: settingsNavigation.sections.storage,
     keywords: "设备 存储 空间 大小 文件 旧归档 工作树 缓存 清理 storage disk cache",
   },
   {
     id: "computerUse",
-    group: "集成",
-    label: "电脑操控",
+    group: "integrations",
+    label: settingsNavigation.sections.computerUse,
     keywords:
       "电脑操控 计算机 窗口 点击 输入 网页 HTTPS Chrome 登录 @Computer cua-driver 桌面操作 审批 工具 授权 撤销 截图 剪贴板",
   },
   {
     id: "browser",
-    group: "集成",
-    label: "浏览器",
+    group: "integrations",
+    label: settingsNavigation.sections.browser,
     keywords:
       "内置 浏览器 系统 网页 链接 URL 网址 历史 数据 Cookie browser 专用 Chrome 日常 Chrome 资料 共享 登录 扩展 桥接 extension",
   },
   {
     id: "hooks",
-    group: "编码",
-    label: "钩子",
+    group: "coding",
+    label: settingsNavigation.sections.hooks,
     keywords: "生命周期 配置 插件 钩子 hooks 事件 信任",
   },
   {
     id: "codeReview",
-    group: "编码",
-    label: "代码审查",
+    group: "coding",
+    label: settingsNavigation.sections.codeReview,
     keywords: "代码审查 项目 定义 引用 跳转 语言服务 review navigation symbols references",
   },
   {
     id: "git",
-    group: "编码",
-    label: "Git",
+    group: "coding",
+    label: settingsNavigation.sections.git,
     keywords:
-      "git 租约推送 force-with-lease 提交说明 起草 提交指令 分支 前缀 branch prefix 提交历史 差异 更改 空白 空格 PR 草稿 创建 合并 生成指令 标题 说明 pull request instructions squash rebase 全局预载 预载 工作树 diff preload whitespace changes worktree",
+      "git 租约推送 force-with-lease 提交说明 起草 提交指令 分支 前缀 branch prefix 提交历史 差异 更改 空白 空格 PR 草稿 创建 合并 生成指令 标题 说明 pull request instructions squash rebase 全局预载 预载 工作树 diff preload プリロード whitespace changes worktree",
   },
   {
     id: "environments",
-    group: "编码",
-    label: "环境",
+    group: "coding",
+    label: settingsNavigation.sections.environments,
     keywords:
-      "项目 环境文件 environment.toml 工作区 初始化 工具 项目预载 Git 预载 preload 脚本 setup environment profile workspace",
+      "项目 环境文件 environment.toml 工作区 初始化 工具 项目预载 Git 预载 preload プリロード 脚本 setup environment profile workspace",
   },
   {
     id: "worktrees",
-    group: "编码",
-    label: "Worktrees",
+    group: "coding",
+    label: settingsNavigation.sections.worktrees,
     keywords:
       "工作树 工作区 根目录 环境 初始化 准备 快照 恢复 自动回收 闲置 纳入 保留数量 拉取 fetch git worktree worktrees",
   },
   {
     id: "projects",
-    group: "编码",
-    label: "项目",
+    group: "coding",
+    label: settingsNavigation.sections.projects,
     keywords:
       "项目 文件夹 工作区 登记 仓库 分组 排序 项目关联 Codex CodexBun 迁移 导入 导出 共享 会话 project workspace folder link import export share",
   },
   {
     id: "agents",
-    group: "编码",
-    label: "智能体",
-    keywords: "项目 子智能体 并行 并发 数量 代理 agent subagent threads",
+    group: "coding",
+    label: settingsNavigation.sections.agents,
+    keywords: "项目 子智能体 并行 并发 数量 代理 agent subagent threads A2A 外部智能体 实验性",
   },
   {
     id: "mobile",
-    group: "CodexBun",
-    label: "跨端会话",
+    group: "codexBun",
+    label: settingsNavigation.sections.mobile,
     keywords:
       "手机 安卓 移动端 跨端 会话 配对 二维码 扫码 确认码 配对码 持久 授权 设备权限 隧道 公网 frp https cloudflare pairing mobile phone android qr",
   },
@@ -222,8 +224,13 @@ export function SettingsSection({
   if (section === "general") {
     return (
       <>
+        {isDesktop && (
+          <section className="settings-center-section">
+            <LanguageSetting />
+          </section>
+        )}
         <section className="settings-center-section">
-          <h3>权限</h3>
+          <h3>{generalSettings.permissions}</h3>
           <DefaultChatPermissionSetting showVisibility />
           {isDesktop && <FullAccessAvailabilitySetting />}
         </section>

@@ -1,3 +1,4 @@
+import { gitMessages as copy } from "../locale";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
 import {
@@ -46,7 +47,7 @@ export function CreateGitHubPullRequest({
     if (!pending.current) return;
     stop();
     setGenerating(false);
-    setNotice("已取消生成。");
+    setNotice(copy.prGenerationCancelled);
   }
   const locked = disabled || generating;
   const draft = useGitHubDraftPreference();
@@ -56,13 +57,13 @@ export function CreateGitHubPullRequest({
     if (locked || pending.current) return;
     const instructions = prInstructions.read();
     if (instructions === null) {
-      setNotice("无法读取 PR 生成指令，请检查 Git 设置。");
+      setNotice(copy.prInstructionsError);
       return;
     }
     const requestId = crypto.randomUUID();
     pending.current = requestId;
     setGenerating(true);
-    setNotice("正在根据分支差异生成标题和说明…");
+    setNotice(copy.generatingPr);
     try {
       const rpc = await getDesktopRpc();
       if (pending.current !== requestId) return;
@@ -81,14 +82,10 @@ export function CreateGitHubPullRequest({
       setBase(result.base);
       setTitle(result.title);
       setBody(result.body);
-      setNotice(
-        result.source === "local"
-          ? "已填入本地提交摘要。本地摘要不应用自定义写作指令。可在「设置 → 配置 → 供应商」中选择 CodexBun 供应商。"
-          : "已填入标题和说明，可编辑后确认创建。",
-      );
+      setNotice(result.source === "local" ? copy.prLocalSummary : copy.prDraftFilled);
     } catch (error) {
       if (pending.current === requestId)
-        setNotice(error instanceof Error ? error.message : "生成失败，请重试。");
+        setNotice(error instanceof Error ? error.message : copy.prGenerationFailed);
     } finally {
       if (pending.current === requestId) {
         pending.current = undefined;
@@ -103,7 +100,7 @@ export function CreateGitHubPullRequest({
         if (!event.currentTarget.open) cancel();
       }}
     >
-      <summary id={formId}>创建 PR</summary>
+      <summary id={formId}>{copy.createPr}</summary>
       <form
         aria-labelledby={formId}
         method="post"
@@ -121,9 +118,9 @@ export function CreateGitHubPullRequest({
           });
         }}
       >
-        <p>源分支 {state.branch} 必须已推送到 GitHub 仓库。</p>
+        <p>{copy.prSourceBranch(state.branch)}</p>
         <label>
-          目标分支（留空使用仓库默认分支）
+          {copy.prBase}
           <input
             name="base"
             value={base}
@@ -135,16 +132,16 @@ export function CreateGitHubPullRequest({
           />
         </label>
         <button type="button" disabled={locked} onClick={() => void generate()}>
-          生成 PR 标题和说明
+          {copy.generatePr}
         </button>
         {generating && (
           <button type="button" onClick={cancel}>
-            取消生成
+            {copy.cancelGeneration}
           </button>
         )}
         {notice && <p role="status">{notice}</p>}
         <label>
-          PR 标题（必填）
+          {copy.prTitle}
           <input
             name="title"
             value={title}
@@ -155,7 +152,7 @@ export function CreateGitHubPullRequest({
           />
         </label>
         <label>
-          PR 说明
+          {copy.prDescription}
           <textarea
             name="body"
             value={body}
@@ -173,11 +170,11 @@ export function CreateGitHubPullRequest({
             disabled={disabled}
             onChange={(event) => draft.choose(event.currentTarget.checked)}
           />
-          创建为草稿
+          {copy.createAsDraft}
         </label>
-        {draft.saveError && <p role="status">无法保存草稿偏好。</p>}
+        {draft.saveError && <p role="status">{copy.prDraftPrefError}</p>}
         <button type="submit" disabled={locked}>
-          确认创建 PR…
+          {copy.confirmCreatePr}
         </button>
       </form>
     </details>
@@ -191,24 +188,24 @@ export function MergeGitHubPullRequest({
 }: ActionControls & { detail: GitHubDetail }) {
   const strategy = useGitHubMergePreference();
   if (detail.pullRequest?.state !== "OPEN") return null;
-  if (detail.pullRequest.isDraft) return <p>草稿 PR 需标为准备就绪后才能合并。</p>;
+  if (detail.pullRequest.isDraft) return <p>{copy.draftNotMergeable}</p>;
   return (
     <div className="github-pull-request">
       <label>
-        合并方式
+        {copy.mergeStrategy}
         <select
           value={strategy.value}
           disabled={disabled}
           onChange={(event) => strategy.choose(event.currentTarget.value)}
         >
-          {gitHubMergeOptions.map(({ value, label }) => (
+          {gitHubMergeOptions.map(({ value }) => (
             <option key={value} value={value}>
-              {label}
+              {copy.mergeStrategies[value]}
             </option>
           ))}
         </select>
       </label>
-      {strategy.saveError && <p role="status">无法保存合并方式偏好。</p>}
+      {strategy.saveError && <p role="status">{copy.mergePreferenceError}</p>}
       <button
         type="button"
         disabled={disabled}
@@ -221,7 +218,7 @@ export function MergeGitHubPullRequest({
           })
         }
       >
-        确认合并 PR #{detail.number}…
+        {copy.confirmMergePr(detail.number)}
       </button>
     </div>
   );

@@ -1,0 +1,138 @@
+.inbound-settings .inbound-heading {
+  align-items: flex-start;
+}
+
+.inbound-settings .inbound-heading .ext-badge {
+  display: inline-block;
+}
+
+.inbound-settings :is(.inbound-option, .inbound-peer, .inbound-address) {
+  min-block-size: 2.75rem;
+  border-block-end: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  padding-block: 0.375rem;
+}
+
+.inbound-settings .inbound-option small,
+.inbound-settings .inbound-log li bdi {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.inbound-settings .settings-center-switch {
+  flex: none;
+}
+
+.inbound-settings .settings-center-switch:has(:disabled) {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.inbound-settings .inbound-address {
+  justify-content: space-between;
+}
+
+.inbound-settings .inbound-address bdi {
+  min-inline-size: 0;
+  text-align: end;
+}
+
+.inbound-settings :is(.inbound-peers, .inbound-log, .inbound-notice) {
+  margin-block-start: 0.75rem;
+}
+
+.inbound-settings .inbound-peers :is(h4, p, ul) {
+  margin: 0;
+}
+
+.inbound-settings .inbound-peer-list {
+  list-style: none;
+  padding: 0;
+}
+
+.inbound-settings .inbound-peer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 0.375rem;
+}
+
+.inbound-settings .inbound-grant {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.375rem 0.5rem;
+  margin-block-start: 0.75rem;
+}
+
+.inbound-settings .inbound-grant label {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.inbound-settings .inbound-grant input {
+  min-inline-size: 0;
+}
+
+.inbound-settings .inbound-copy-status {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.inbound-settings .inbound-copy-status:not(:empty) {
+  margin-block-start: 0.375rem;
+}
+
+.inbound-settings .inbound-log ol {
+  max-block-size: 15rem;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.inbound-settings .inbound-log li {
+  display: grid;
+  grid-template-columns: minmax(3rem, 1fr) auto auto auto;
+  align-items: center;
+  gap: 0.375rem;
+  min-block-size: 2.75rem;
+  padding: 0.25rem 0.5rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.inbound-settings .inbound-log .inbound-reason {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 560px) {
+  .inbound-settings .inbound-log li {
+    grid-template-columns: minmax(3rem, 1fr) auto auto;
+  }
+
+  .inbound-settings .inbound-log li button {
+    grid-column: 3;
+  }
+}
+
+@media (forced-colors: active) {
+  .inbound-settings :is(.inbound-option, .inbound-peer, .inbound-address) {
+    border-color: GrayText;
+  }
+
+  .inbound-settings :is(button, summary, input):focus-visible,
+  .inbound-settings .settings-center-switch:has(:focus-visible) {
+    outline-color: Highlight;
+  }
+
+  .inbound-settings button {
+    border: 1px solid ButtonText;
+  }
+
+  .inbound-settings button:disabled {
+    border-color: GrayText;
+    opacity: 1;
+  }
+}

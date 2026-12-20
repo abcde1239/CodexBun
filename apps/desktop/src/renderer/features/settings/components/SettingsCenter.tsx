@@ -5,6 +5,7 @@ import { isWindowShortcutInputIgnored } from "@renderer/features/app/utils/windo
 import { useTypographyPreferences } from "../preferences/typographyPreference";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import type { SettingsPageProps } from "./SettingsPage";
+import { settingsNavigation } from "../locale";
 import "./storage/conversation-body-size.css";
 import "./settings-center.css";
 
@@ -62,8 +63,13 @@ export function SettingsCenter({ open = true, onClose, ...pageProps }: SettingsC
         fallback={
           <>
             <div className="settings-center-sidebar">
-              <h1 id={titleId}>设置</h1>
-              <div ref={loading} tabIndex={-1} role="status" aria-label="正在加载设置">
+              <h1 id={titleId}>{settingsNavigation.title}</h1>
+              <div
+                ref={loading}
+                tabIndex={-1}
+                role="status"
+                aria-label={settingsNavigation.loading}
+              >
                 <LoadingSkeleton scene="resource-list" label="" />
               </div>
             </div>

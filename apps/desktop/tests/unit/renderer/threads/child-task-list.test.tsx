@@ -48,7 +48,7 @@ test("reads visible children, follows a terminal receipt, and bounds bulk stops 
     expect(host.textContent).toContain("委派的任务 · Task 0");
     expect(host.textContent).toContain("Agent 0");
     expect(host.textContent).not.toMatch(/刷新子任务状态|重新读取子任务/);
-    const avatars = [...more.querySelectorAll(".child-agent-avatar")];
+    const avatars = [...host.querySelectorAll(".thread-summary-agent-stack .child-agent-avatar")];
     expect(avatars).toHaveLength(2);
     expect(avatars[0].outerHTML).not.toBe(avatars[1].outerHTML);
     expect(snapshot).toHaveBeenCalledWith({ parentThreadId, workspacePath, childIds: ids });
@@ -115,7 +115,8 @@ test("late child details never replace the visible summary or move focus to a di
     await render("019a0000-0000-7000-8000-000000000001");
     await render("019a0000-0000-7000-8000-000000000003");
     const overview = host.querySelector<HTMLButtonElement>(".thread-summary-agent-overview")!;
-    expect(overview.textContent).toBe("1 完成");
+    expect(overview.textContent).toContain("子智能体 · 1");
+    expect(overview.textContent).toContain("1 完成");
     await act(async () => overview.click());
     const button = host.querySelector<HTMLButtonElement>(".thread-summary-child")!;
     button.focus();

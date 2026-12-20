@@ -66,17 +66,33 @@ export async function notificationsEnabled(owner: Binding) {
       await retryPushRevoke(owner);
       return false;
     }
-    if (await canNotify()) return true;
+    if (await canNotify({ refreshLabel: true })) return true;
     await stop(owner);
     return false;
   });
 }
-async function canNotify() {
+async function canNotify({ refreshLabel = false } = {}) {
   const n = await import("expo-notifications");
   const permissions = await n.getPermissionsAsync();
   if (isIOS) return canNotifyOnIOS(n, permissions);
   const systemChannel = await n.getNotificationChannelAsync(channel);
-  return permissions.granted && systemChannel?.importance !== n.AndroidImportance.NONE;
+  if (!permissions.granted || systemChannel?.importance === n.AndroidImportance.NONE) return false;
+  if (
+    refreshLabel &&
+    systemChannel &&
+    systemChannel.name !== notificationsMessages.channelName &&
+    systemChannel.importance !== n.AndroidImportance.UNSPECIFIED
+  ) {
+    try {
+      await n.setNotificationChannelAsync(channel, {
+        name: notificationsMessages.channelName,
+        importance: systemChannel.importance,
+      });
+    } catch {
+      // A label refresh must not disable an existing delivery channel.
+    }
+  }
+  return true;
 }
 function canNotifyOnIOS(
   n: typeof import("expo-notifications"),

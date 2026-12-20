@@ -3,6 +3,9 @@ import type { ManagedResource, ResourceAction } from "@shared/resources/resource
 import { ResourceIcon } from "@renderer/features/composer/components/resources/ResourceMention";
 import type { View } from "../../state/pluginNavigation";
 import { pluginListDescription } from "./resourcePresentation";
+import { pluginMessages } from "./pluginLocale";
+
+const { actions: copy } = pluginMessages;
 
 export function PluginResourceIcon({
   row,
@@ -21,13 +24,6 @@ export function PluginResourceIcon({
   );
 }
 
-export const resourceActionLabels = {
-  install: "安装",
-  enable: "启用",
-  disable: "停用",
-  uninstall: "卸载",
-  update: "更新",
-};
 export function ResourceCard({
   row,
   label,
@@ -80,7 +76,7 @@ export function ResourceCard({
           </p>
         )}
         {facts}
-        {row.state === "disabled" && <small>已停用</small>}
+        {row.state === "disabled" && <small>{copy.disabled}</small>}
       </div>
       <ResourceActions
         row={row}
@@ -123,18 +119,18 @@ export function ResourceActions({
   return (
     <div className="plugin-card-action">
       {row.state === "blocked" ? (
-        <small>受策略限制</small>
+        <small>{copy.restrictedByPolicy}</small>
       ) : row.state === "available" ? (
         <button
           type="button"
           className={detail ? "plugin-add" : "plugin-install"}
-          aria-label={"安装 " + label}
-          title={"安装 " + label}
+          aria-label={copy.installLabel(label)}
+          title={copy.installLabel(label)}
           disabled={busy}
           onClick={() => act("install")}
         >
           {detail ? (
-            "＋ 安装插件"
+            copy.installPlugin
           ) : (
             <svg
               aria-hidden="true"
@@ -163,7 +159,7 @@ export function ResourceActions({
             }
           }}
         >
-          <summary aria-label={"管理 " + label} title={"管理 " + label}>
+          <summary aria-label={copy.manageLabel(label)} title={copy.manageLabel(label)}>
             •••
           </summary>
           <div>
@@ -176,7 +172,7 @@ export function ResourceActions({
                   tryPlugin();
                 }}
               >
-                立即试用
+                {copy.tryNow}
               </button>
             )}
             {manage && (
@@ -188,7 +184,7 @@ export function ResourceActions({
                   manage();
                 }}
               >
-                设置
+                {copy.settings}
               </button>
             )}
             {actions.map((action) => (
@@ -202,7 +198,7 @@ export function ResourceActions({
                   act(action);
                 }}
               >
-                {resourceActionLabels[action]}
+                {copy.labels[action]}
               </button>
             ))}
           </div>

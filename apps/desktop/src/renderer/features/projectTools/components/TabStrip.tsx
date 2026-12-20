@@ -1,14 +1,9 @@
+import { messages } from "../locale";
 import { useLayoutEffect, useRef } from "react";
 import { ToolIcon, fileIcon } from "./ToolIcon";
 import type { ContextActionMenuAnchor } from "@renderer/features/app/components/menus/ContextActionMenu";
 
-export const tools = {
-  sidechat: "侧边聊天",
-  changes: "更改",
-  "turn-review": "变更",
-  terminal: "终端",
-  files: "文件",
-} as const;
+export const tools = messages.tools;
 export type Tool = keyof typeof tools;
 export type FileTab = `file:${string}`;
 export type SideChatTab = `sidechat:${string}`;
@@ -77,7 +72,7 @@ export function TabStrip({
     if (visible) focus(active);
   }, [active, visible, focusRequest]);
   return (
-    <div className="tools-tab-list" role="tablist" aria-label="项目工具标签">
+    <div className="tools-tab-list" role="tablist" aria-label={messages.toolTabs}>
       {tabs.map((tool, index) => {
         const closable = canClose(tool);
         const blank = isBlankTab(tool);
@@ -86,13 +81,13 @@ export function TabStrip({
         const displayName = file ? fileLabel?.(tool) : undefined;
         const path = file ? (displayName ?? decodeURIComponent(tool.slice(5))) : "";
         const label = blank
-          ? "空白标签页"
+          ? messages.blankTab
           : file
             ? (displayName ?? path.split("/").at(-1)!)
             : sideChat
               ? sideChatLabel(tool)
               : isBrowserTab(tool)
-                ? (browserLabel?.(tool) ?? "浏览器")
+                ? (browserLabel?.(tool) ?? messages.browser)
                 : tools[tool];
         const kind = blank
           ? "blank"
@@ -110,7 +105,7 @@ export function TabStrip({
               role="tab"
               id={`${id}-tab-${tool}`}
               data-tool={kind}
-              aria-label={tool === "terminal" ? `终端：${terminalPath}` : undefined}
+              aria-label={tool === "terminal" ? messages.terminalPath(terminalPath) : undefined}
               title={tool === "terminal" ? terminalPath : file ? path : undefined}
               aria-selected={active === tool}
               aria-controls={`${id}-panel-${tool}`}
@@ -171,7 +166,7 @@ export function TabStrip({
               {tool === "terminal" ? (
                 <bdi dir="ltr">{terminalPath}</bdi>
               ) : (
-                <span>{tool === "files" ? "打开文件" : label}</span>
+                <span>{tool === "files" ? messages.openFile : label}</span>
               )}
             </button>
             <button
@@ -179,8 +174,8 @@ export function TabStrip({
               className="tools-tab-close"
               disabled={!closable}
               tabIndex={-1}
-              aria-label={`关闭${blank ? label : label + "标签"}`}
-              data-hover-tag={`关闭${blank ? label : label + "标签"}`}
+              aria-label={messages.closeTab(label, blank)}
+              data-hover-tag={messages.closeTab(label, blank)}
               onClick={() => {
                 if (tool !== active && visible) focus(active);
                 onClose(tool);

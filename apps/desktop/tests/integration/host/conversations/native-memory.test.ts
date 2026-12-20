@@ -1,6 +1,7 @@
 import { realpath } from "node:fs/promises";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { openAppServer } from "@host/codex/client/appServer.ts";
+import { optInToNativeMemory } from "@host/codex/resources/nativeMemory.ts";
 import { openConversation } from "@host/codex/client/conversation.ts";
 import { readOnlyReceipt } from "../../../fixtures/readOnlyReceipt.ts";
 
@@ -76,8 +77,16 @@ test("an opted-in persistent main chat applies only a process default before ope
   };
   const session = await openConversation({ ...f.options, agentsConcurrencyLimit: 2 });
   expect(f.methods()).toEqual([configRead, requirementsRead, enable, start]);
-  expect(f.request).toHaveBeenCalledWith(configRead, { cwd: f.options.workspace });
-  expect(f.request).toHaveBeenCalledWith(enable, { enablement: { memories: true } });
+  expect(f.request).toHaveBeenCalledWith(
+    configRead,
+    { cwd: f.options.workspace },
+    expect.any(AbortSignal),
+  );
+  expect(f.request).toHaveBeenCalledWith(
+    enable,
+    { enablement: { memories: true } },
+    expect.any(AbortSignal),
+  );
   expect(f.request.mock.lastCall?.[1]).toMatchObject({
     config: { "agents.max_concurrent_threads_per_session": 2 },
   });
@@ -170,10 +179,15 @@ test("a saved root uses fresh metadata before applying the default", async () =>
   const f = await setup();
   await (await openConversation({ ...f.options, resumeThreadId: threadId })).close();
   expect(f.methods()).toEqual([read, configRead, requirementsRead, enable, resume]);
-  expect(f.request).toHaveBeenCalledWith(read, { threadId, includeTurns: false });
+  expect(f.request).toHaveBeenCalledWith(
+    read,
+    { threadId, includeTurns: false },
+    expect.any(AbortSignal),
+  );
 });
 
 test.each([
+  { archived: true },
   { ephemeral: true },
   { parentThreadId: "parent" },
   { attachedToThreadId: "parent" },
@@ -194,4 +208,55 @@ test("unconfirmed runtime enablement closes the process without starting a threa
   expect(f.methods()).toEqual([configRead, requirementsRead, enable]);
   expect(f.options.onEvent).not.toHaveBeenCalled();
   expect(f.close).toHaveBeenCalledOnce();
+});
+
+test("a local preference requests process memory without relying on the environment", async () => {
+  vi.stubEnv("CODEXBUN_NATIVE_MEMORY", undefined);
+  const f = await setup();
+  await (
+    await openConversation({ ...f.options, engineOverrides: { native_memory: "offer" } })
+  ).close();
+  expect(f.methods()).toEqual([configRead, requirementsRead, enable, start]);
+});
+
+test.each(["request-approval", "auto-review"] as const)(
+  "explicit local memory is available in %s",
+  async (mode) => {
+    vi.stubEnv("CODEXBUN_NATIVE_MEMORY", undefined);
+    const f = await setup();
+    f.results[start] = {
+      ...f.results[start],
+      approvalPolicy: "on-request",
+      approvalsReviewer: mode === "request-approval" ? "user" : "auto_review",
+      sandbox: {
+        type: "workspaceWrite",
+        writableRoots: [],
+        networkAccess: false,
+        excludeTmpdirEnvVar: true,
+        excludeSlashTmp: true,
+      },
+    };
+    await (
+      await openConversation({ ...f.options, mode, engineOverrides: { native_memory: "offer" } })
+    ).close();
+    expect(f.methods()).toEqual([configRead, requirementsRead, enable, start]);
+  },
+);
+test("abandoning a slow memory preflight prevents a late thread receipt from starting more reads", async () => {
+  const f = await setup();
+  const late = Promise.withResolvers<object>();
+  f.request.mockReturnValueOnce(late.promise);
+  vi.useFakeTimers();
+  try {
+    const result = optInToNativeMemory(f.request, f.options.workspace, threadId);
+    await vi.advanceTimersByTimeAsync(5001);
+    await result;
+    late.resolve({ thread: f.thread });
+    await vi.waitFor(() =>
+      expect(f.request.mock.calls[0]?.at(-1)).toMatchObject({ aborted: true }),
+    );
+    expect(f.methods()).toEqual([read]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

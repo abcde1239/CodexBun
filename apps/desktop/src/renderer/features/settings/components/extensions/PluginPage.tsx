@@ -25,24 +25,11 @@ import { resourceListName } from "./resourcePresentation";
 import "./plugin-page.css";
 import { useManagedCatalog } from "../../hooks/usePluginRead";
 
-import {
-  PluginResourceIcon,
-  ResourceActions,
-  ResourceCard,
-  resourceActionLabels,
-} from "./PluginResourceCard";
+import { PluginResourceIcon, ResourceActions, ResourceCard } from "./PluginResourceCard";
 
-const views = {
-  market: { label: "发现插件", search: "搜索插件", empty: "目录中暂无条目。", item: "插件" },
-  plugins: { label: "已安装", search: "搜索已安装目录", empty: "暂无已安装插件。", item: "插件" },
-  skills: { label: "技能", search: "搜索技能", empty: "当前工作区暂无技能。", item: "技能" },
-  mcpServers: {
-    label: "MCP 服务",
-    search: "搜索 MCP 服务",
-    empty: "当前配置暂无 MCP 服务。",
-    item: "MCP 服务",
-  },
-} satisfies Record<View, { label: string; search: string; empty: string; item: string }>;
+import { pluginMessages } from "./pluginLocale";
+
+const { views, page, facts, actions, detail: detailCopy, marketplace, retry } = pluginMessages;
 
 function catalogueNames(rows: ManagedResource[], view: View) {
   return new Map(
@@ -66,11 +53,11 @@ function PluginFacts({
 }) {
   return (
     <details className="plugin-facts">
-      <summary>{server || includeDescription ? "详情" : "插件信息"}</summary>
+      <summary>{server || includeDescription ? facts.details : facts.pluginInfo}</summary>
       <dl>
         {label !== row.title && row.title && (
           <div>
-            <dt>目录名称</dt>
+            <dt>{facts.catalogName}</dt>
             <dd>
               <bdi>{row.title}</bdi>
             </dd>
@@ -78,7 +65,7 @@ function PluginFacts({
         )}
         {row.publisher && (
           <div>
-            <dt>发布者</dt>
+            <dt>{facts.publisher}</dt>
             <dd>
               <bdi>{row.publisher}</bdi>
             </dd>
@@ -86,7 +73,7 @@ function PluginFacts({
         )}
         {row.source && (
           <div>
-            <dt>来源</dt>
+            <dt>{facts.source}</dt>
             <dd>
               <bdi>{row.source}</bdi>
             </dd>
@@ -94,7 +81,7 @@ function PluginFacts({
         )}
         {row.provider && row.provider !== row.source && (
           <div>
-            <dt>提供者</dt>
+            <dt>{facts.provider}</dt>
             <dd>
               <bdi>{row.provider}</bdi>
             </dd>
@@ -102,19 +89,19 @@ function PluginFacts({
         )}
         {includeDescription && row.description && (
           <div>
-            <dt>说明</dt>
+            <dt>{facts.description}</dt>
             <dd dir="auto">{row.description}</dd>
           </div>
         )}
         {server && (
           <div>
-            <dt>设置范围</dt>
-            <dd>当前 Codex 用户配置。开启不代表服务已连接。</dd>
+            <dt>{facts.settingsScope}</dt>
+            <dd>{facts.settingsScopeNote}</dd>
           </div>
         )}
       </dl>
       {row.canBrowse && !server && !includeDescription && (
-        <p className="plugin-detail-capability-note">目录未提供此插件的工具明细。</p>
+        <p className="plugin-detail-capability-note">{facts.noToolDetails}</p>
       )}
     </details>
   );
@@ -246,7 +233,7 @@ export function PluginPage({
       ? mine.filter((row) => row.source === selected)
       : [];
   const detail = detailRows.length === 1 ? detailRows[0] : undefined;
-  const detailName = detail ? (names.get(detail) ?? "插件详情") : "插件详情";
+  const detailName = (detail && names.get(detail)) ?? detailCopy.title;
   useLayoutEffect(() => {
     onManagementChange?.(managementOpen);
     return () => onManagementChange?.(false);
@@ -301,7 +288,7 @@ export function PluginPage({
     const group =
       view === "mcpServers" || view === "skills" || (view === "market" && needle)
         ? ""
-        : resourceListName(row.category ?? "", "其他插件");
+        : resourceListName(row.category ?? "", page.otherPlugins);
     const list = sections.get(group);
     if (list) list.push(row);
     else sections.set(group, [row]);
@@ -422,7 +409,7 @@ export function PluginPage({
     const stillAtOrigin = () => revision === locationRevision.current;
     pending.current = true;
     setBusy(true);
-    setMessage("正在" + resourceActionLabels[change.action] + "…");
+    setMessage(actions.pending(change.action));
     try {
       const rpc = await getDesktopRpc();
       await rpc.request.changeManagedResource(change, { maxRequestTime: 310_000 });
@@ -431,11 +418,11 @@ export function PluginPage({
           restore({ ...marketHome, view, source: gallerySource });
           revision = locationRevision.current;
         }
-        setMessage(name + " · " + resourceActionLabels[change.action] + "成功");
+        setMessage(actions.success(change.action, name));
       }
     } catch {
       if (stillAtOrigin()) {
-        setMessage(resourceActionLabels[change.action] + "失败，请重试。");
+        setMessage(actions.failure(change.action));
       }
     } finally {
       if (
@@ -462,7 +449,7 @@ export function PluginPage({
   }
   return (
     <section
-      aria-label="自定义"
+      aria-label={page.customize}
       ref={focusRoot}
       className="plugin-page"
       data-sidebar-collapsed={sidebarCollapsed}
@@ -475,11 +462,11 @@ export function PluginPage({
     >
       <aside className="plugin-sidebar" id="plugin-sidebar" hidden={sidebarCollapsed}>
         <div className="plugin-rail-heading">
-          <h2>自定义</h2>
+          <h2>{page.customize}</h2>
           <button
             ref={railSearchToggle}
             type="button"
-            aria-label="搜索已安装插件"
+            aria-label={page.searchInstalled}
             aria-expanded={railSearching}
             aria-controls={railSearchId}
             onClick={() => {
@@ -493,7 +480,7 @@ export function PluginPage({
         <div
           className="plugin-search plugin-rail-search"
           role="search"
-          aria-label="已安装插件"
+          aria-label={page.installedPlugins}
           id={railSearchId}
           hidden={!railSearching}
           onKeyDown={(event) => {
@@ -509,15 +496,15 @@ export function PluginPage({
           <input
             ref={railSearch}
             type="search"
-            aria-label="搜索已安装插件"
-            placeholder="搜索已安装插件"
+            aria-label={page.searchInstalled}
+            placeholder={page.searchInstalled}
             value={installedQuery}
             onChange={(event) => setInstalledQuery(event.target.value)}
           />
           {installedQuery && (
             <button
               type="button"
-              aria-label="清除已安装插件搜索"
+              aria-label={page.clearInstalledSearch}
               onClick={() => {
                 setInstalledQuery("");
                 railSearch.current?.focus();
@@ -527,7 +514,7 @@ export function PluginPage({
             </button>
           )}
         </div>
-        <nav className="plugin-rail-nav" aria-label="自定义">
+        <nav className="plugin-rail-nav" aria-label={page.customize}>
           {(Object.keys(views) as View[]).map((name) => (
             <button
               key={name}
@@ -543,9 +530,9 @@ export function PluginPage({
           ))}
         </nav>
         <div className="plugin-installed">
-          <h3>已安装快捷方式</h3>
+          <h3>{page.installedShortcuts}</h3>
           <span className="chat-sr-only" role="status">
-            {installedPending ? "正在读取已安装插件" : ""}
+            {installedPending ? page.loadingInstalled : ""}
           </span>
           {installedRows.map((row) => (
             <button
@@ -564,28 +551,28 @@ export function PluginPage({
             <GallerySkeleton sidebar />
           ) : !installed.catalog ? (
             <small>
-              已安装列表暂不可用。
+              {page.installedUnavailable}
               {!installed.loading && (
                 <button type="button" onClick={() => setInstalledRefresh((n) => n + 1)}>
-                  重试已安装列表
+                  {page.retryInstalled}
                 </button>
               )}
             </small>
           ) : !mine.length ? (
-            <small>暂无已安装插件</small>
+            <small>{page.noInstalled}</small>
           ) : !installedRows.length ? (
-            <small role="status">没有匹配的已安装插件。</small>
+            <small role="status">{page.noMatchingInstalled}</small>
           ) : null}
         </div>
       </aside>
       <main className="plugin-main" ref={scroll}>
         <span className="chat-sr-only" role="status">
-          {catalogPending ? "正在读取目录" : ""}
+          {catalogPending ? page.loadingCatalog : ""}
         </span>
         <div className={detailOpen ? "plugin-content" : "plugin-content plugin-gallery-content"}>
           {detailOpen ? (
             <>
-              <nav className="plugin-breadcrumb" aria-label="插件导航路径">
+              <nav className="plugin-breadcrumb" aria-label={page.breadcrumb}>
                 <ol>
                   <li>
                     <button
@@ -608,7 +595,9 @@ export function PluginPage({
                     <h1 tabIndex={-1} ref={title}>
                       <bdi>{detailName}</bdi>
                     </h1>
-                    {detail?.state === "disabled" && <p className="plugin-detail-status">已停用</p>}
+                    {detail?.state === "disabled" && (
+                      <p className="plugin-detail-status">{actions.disabled}</p>
+                    )}
                   </div>
                 </div>
                 {detail && (view === "market" || view === "plugins") && (
@@ -629,8 +618,8 @@ export function PluginPage({
                         <button
                           type="button"
                           className="plugin-add plugin-detail-try"
-                          title="使用示例打开新聊天草稿"
-                          aria-label="立即试用：使用示例打开新聊天草稿"
+                          title={page.tryPluginTitle}
+                          aria-label={page.tryPluginLabel}
                           disabled={busy || result.loading || result.error}
                           onClick={() => {
                             if (detail.starterPrompt) {
@@ -638,7 +627,7 @@ export function PluginPage({
                             }
                           }}
                         >
-                          立即试用
+                          {actions.tryNow}
                         </button>
                       )}
                   </div>
@@ -674,14 +663,14 @@ export function PluginPage({
                 <div className="plugin-read-error" role="status">
                   <p>
                     {result.error
-                      ? "无法读取目录。"
+                      ? page.readError
                       : detailRows.length > 1
-                        ? "有多个来源，请从列表选择插件。"
-                        : "该插件在当前目录中不可用。"}
+                        ? page.ambiguousPlugin
+                        : page.unavailablePlugin}
                   </p>
                   {result.error && (
                     <button type="button" onClick={refreshCatalog}>
-                      重试
+                      {retry}
                     </button>
                   )}
                 </div>
@@ -696,7 +685,7 @@ export function PluginPage({
                   </h1>
                 </div>
                 <div className="plugin-toolbar">
-                  <div className="plugin-search" role="search" aria-label={`${copy.label}目录`}>
+                  <div className="plugin-search" role="search" aria-label={copy.region}>
                     <SearchGlyph />
                     <input
                       ref={gallerySearch}
@@ -719,7 +708,7 @@ export function PluginPage({
                       <button
                         type="button"
                         className="plugin-search-clear"
-                        aria-label="清除搜索"
+                        aria-label={page.clearSearch}
                         onClick={() => {
                           setQuery("");
                           gallerySearch.current?.focus();
@@ -732,9 +721,9 @@ export function PluginPage({
                   <button
                     type="button"
                     disabled={busy || result.loading}
-                    aria-label="刷新目录"
+                    aria-label={page.refreshCatalog}
                     aria-busy={Boolean(result.loading && result.catalog)}
-                    data-hover-tag="刷新目录"
+                    data-hover-tag={page.refreshCatalog}
                     onClick={refreshCatalog}
                   >
                     {result.loading && result.catalog ? (
@@ -760,8 +749,8 @@ export function PluginPage({
                       ref={manageButton}
                       type="button"
                       className="plugin-manage-button"
-                      aria-label="管理扩展"
-                      data-hover-tag="管理扩展"
+                      aria-label={page.manageExtensions}
+                      data-hover-tag={page.manageExtensions}
                       onClick={openManagement}
                     >
                       <svg
@@ -780,7 +769,7 @@ export function PluginPage({
                         />
                         <circle cx="12" cy="12" r="2.7" />
                       </svg>
-                      管理扩展
+                      {page.manageExtensions}
                     </button>
                   )}
                   {view === "market" && (
@@ -799,7 +788,7 @@ export function PluginPage({
                       }}
                     >
                       <summary className="plugin-add">
-                        添加
+                        {page.add}
                         <svg
                           aria-hidden="true"
                           width="12"
@@ -814,7 +803,7 @@ export function PluginPage({
                       <div>
                         <button
                           type="button"
-                          aria-label="添加市场"
+                          aria-label={marketplace.add}
                           disabled={busy}
                           onClick={() => {
                             if (addMenu.current) addMenu.current.open = false;
@@ -823,13 +812,13 @@ export function PluginPage({
                           }}
                         >
                           <span aria-hidden="true">＋</span>
-                          添加市场
+                          {marketplace.add}
                         </button>
                       </div>
                     </details>
                   )}
                   <button type="button" className="plugin-back" onClick={onBack}>
-                    返回
+                    {page.back}
                   </button>
                 </div>
               </header>
@@ -839,18 +828,18 @@ export function PluginPage({
                   onAdded={() => {
                     setAdding(false);
                     visit({ ...marketHome, source: "local" });
-                    setMessage("添加市场成功");
+                    setMessage(page.marketplaceAdded);
                   }}
                 />
               )}
               {view === "market" && !needle && (
-                <div className="plugin-tabs" role="group" aria-label="插件范围">
+                <div className="plugin-tabs" role="group" aria-label={page.scope}>
                   <button
                     type="button"
                     aria-pressed={gallerySource === "public"}
                     onClick={() => setGallerySource("public")}
                   >
-                    公开
+                    {page.public}
                   </button>
                   {(result.catalog?.entries.some((row) => row.origin === "personal") ||
                     gallerySource === "personal") && (
@@ -859,7 +848,7 @@ export function PluginPage({
                       aria-pressed={gallerySource === "personal"}
                       onClick={() => setGallerySource("personal")}
                     >
-                      个人
+                      {page.personal}
                     </button>
                   )}
                   {(result.catalog?.entries.some((row) => row.origin === "local") ||
@@ -869,7 +858,7 @@ export function PluginPage({
                       aria-pressed={gallerySource === "local"}
                       onClick={() => setGallerySource("local")}
                     >
-                      其他来源
+                      {page.otherSources}
                     </button>
                   )}
                 </div>
@@ -884,22 +873,20 @@ export function PluginPage({
                 <GallerySkeleton />
               ) : !result.catalog ? (
                 <div className="plugin-read-error" role="status">
-                  <p>无法读取目录。</p>
+                  <p>{page.readError}</p>
                   <button type="button" onClick={refreshCatalog}>
-                    重试
+                    {retry}
                   </button>
                 </div>
               ) : (
                 <>
-                  {result.error && <p role="status">刷新失败，仍显示上次读取的目录。</p>}
+                  {result.error && <p role="status">{page.refreshError}</p>}
                   {result.catalog.partial && !result.error && (
                     <p role="status">
-                      {view === "market"
-                        ? "部分市场来源暂不可用。"
-                        : "部分来源暂不可用，已显示可读取的条目。"}
+                      {view === "market" ? page.partialMarketplace : page.partialCatalog}
                     </p>
                   )}
-                  {!rows.length && <p role="status">{needle ? "没有匹配的结果。" : copy.empty}</p>}
+                  {!rows.length && <p role="status">{needle ? page.noResults : copy.empty}</p>}
                   {!rows.length && needle && (
                     <button
                       type="button"
@@ -908,7 +895,7 @@ export function PluginPage({
                         gallerySearch.current?.focus();
                       }}
                     >
-                      清除搜索
+                      {page.clearSearch}
                     </button>
                   )}
                   {[...sections]
@@ -917,7 +904,7 @@ export function PluginPage({
                       <section
                         className={name ? "plugin-category" : "plugin-search-results"}
                         key={name}
-                        aria-label={name ? undefined : needle ? "搜索结果" : copy.label}
+                        aria-label={name ? undefined : needle ? page.searchResults : copy.label}
                       >
                         {name && <h2>{name}</h2>}
                         <div className="plugin-grid">
@@ -946,11 +933,11 @@ export function PluginPage({
                                   <PluginFacts row={row} label={label} server includeDescription />
                                 </div>
                                 {row.state === "blocked" ? (
-                                  <small>受限制</small>
+                                  <small>{page.restricted}</small>
                                 ) : row.enabled === false ? (
-                                  <small>已关闭</small>
+                                  <small>{page.off}</small>
                                 ) : row.enabled === true ? (
-                                  <small>已开启</small>
+                                  <small>{page.on}</small>
                                 ) : null}
                               </article>
                             ) : (

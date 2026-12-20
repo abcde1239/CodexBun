@@ -1,10 +1,11 @@
 import { useId } from "react";
 import type { ThemePreference } from "@renderer/features/layout/hooks/useThemePreference";
+import { appearanceMessages } from "./appearanceLocale";
 
 const modes = [
-  ["system", "跟随系统"],
-  ["light", "浅色"],
-  ["dark", "深色"],
+  ["system", appearanceMessages.display.system],
+  ["light", appearanceMessages.display.light],
+  ["dark", appearanceMessages.display.dark],
 ] as const;
 
 function MiniWorkbench({ dark = false }: { dark?: boolean }) {
@@ -29,7 +30,7 @@ export function ThemeModePicker({
   return (
     <div className="settings-center-form-row appearance-mode-row">
       <span>
-        <strong id={group}>色彩主题</strong>
+        <strong id={group}>{appearanceMessages.display.colorTheme}</strong>
       </span>
       <div className="appearance-mode-picker" role="radiogroup" aria-labelledby={group}>
         {modes.map(([value, label]) => (

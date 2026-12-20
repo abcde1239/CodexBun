@@ -1,3 +1,4 @@
+import { messages } from "../locale";
 import { useEffect, useRef, useState } from "react";
 import { sendBrowserTab } from "@renderer/services/projectTools/browserTab";
 import { useBrowserSurfaceLayout } from "../hooks/useBrowserSurfaceLayout";
@@ -71,7 +72,7 @@ export function BrowserPanel({
       })
       .catch(() => {
         if (!disposed) {
-          setError("无法打开内置浏览器。");
+          setError(messages.browserOpenFailed);
           setClosed(true);
         }
       });
@@ -88,19 +89,19 @@ export function BrowserPanel({
     try {
       await sendBrowserTab(command);
     } catch {
-      setError("浏览操作失败，请重试。");
+      setError(messages.browseFailed);
     }
   }
   return (
     <>
       <form
         className="browser-toolbar"
-        aria-label="浏览器导航"
+        aria-label={messages.browserNavigation}
         onSubmit={(event) => {
           event.preventDefault();
           const link = browserAddressInput((draft ?? state.url).trim());
           if (!link) {
-            setError("请输入 HTTPS 网址或本机开发地址。");
+            setError(messages.httpsOrLocal);
             return;
           }
           if (!session) return;
@@ -114,7 +115,7 @@ export function BrowserPanel({
         }}
       >
         {(["back", "forward", "reload"] as const).map((name, i) => {
-          const label = ["后退", "前进", "刷新"][i];
+          const label = [messages.back, messages.forward, messages.refresh][i];
           return (
             <button
               type="button"
@@ -129,7 +130,7 @@ export function BrowserPanel({
           );
         })}
         <input
-          aria-label="网址"
+          aria-label={messages.url}
           dir="ltr"
           spellCheck={false}
           autoComplete="off"
@@ -151,14 +152,14 @@ export function BrowserPanel({
           }}
         />
       </form>
-      {(error || layoutFailed) && <p role="alert">{error || "无法显示网页。"}</p>}
+      {(error || layoutFailed) && <p role="alert">{error || messages.pageUnavailable}</p>}
       {closed && (
         <button
           type="button"
           className="browser-reopen"
           onClick={() => setAttempt((value) => value + 1)}
         >
-          重新打开网页
+          {messages.reopenPage}
         </button>
       )}
       <div className="browser-surface" ref={surface} />

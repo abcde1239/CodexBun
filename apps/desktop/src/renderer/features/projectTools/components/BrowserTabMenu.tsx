@@ -1,3 +1,4 @@
+import { messages } from "../locale";
 import { useId, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
@@ -34,7 +35,7 @@ export function BrowserTabRename({
         dismiss();
       }}
     >
-      <h3 id={heading}>重命名标签页</h3>
+      <h3 id={heading}>{messages.renameTab}</h3>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -43,7 +44,7 @@ export function BrowserTabRename({
         }}
       >
         <label>
-          标签名称
+          {messages.tabName}
           <input
             ref={input}
             defaultValue={name}
@@ -55,9 +56,9 @@ export function BrowserTabRename({
         </label>
         <div className="external-web-link-actions">
           <button type="button" onClick={dismiss}>
-            取消
+            {messages.cancel}
           </button>
-          <button type="submit">保存</button>
+          <button type="submit">{messages.save}</button>
         </div>
       </form>
     </dialog>,

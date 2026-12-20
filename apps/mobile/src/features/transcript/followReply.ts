@@ -138,12 +138,23 @@ export function followReply(
     }
     let heartbeat = false;
     socket = ws;
-    timer = setTimeout(() => ws.close(), 12000);
+    // Native transports may never deliver close after a timeout or a failed send.
+    // Retire the socket before requesting close; even synchronous callbacks are stale.
+    const retire = () => {
+      if (!live || done || socket !== ws) return;
+      disconnected(1006);
+      try {
+        ws.close();
+      } catch {
+        // Recovery already owns the receipt.
+      }
+    };
+    timer = setTimeout(retire, 12000);
     ws.onopen = () => {
       if (!live || done || socket !== ws) return;
       clearTimeout(timer);
       // A proxy can accept the handshake while the desktop never acknowledges the operation.
-      timer = setTimeout(() => ws.close(), 20000);
+      timer = setTimeout(retire, 20000);
       const frame =
         text === undefined
           ? { type: "watch", op }
@@ -152,7 +163,7 @@ export function followReply(
       try {
         ws.send(JSON.stringify(frame));
       } catch {
-        ws.close();
+        retire();
       }
     };
     ws.onmessage = (e) => {
@@ -165,7 +176,7 @@ export function followReply(
         p = null;
       }
       if (p === "heartbeat" && heartbeat) {
-        timer = setTimeout(() => ws.close(), 75000);
+        timer = setTimeout(retire, 75000);
         return;
       }
       if (!isProgress(p)) {
@@ -173,8 +184,8 @@ export function followReply(
           done = true;
           cancelPaint();
           notice(replyMessages.invalidReply);
-        }
-        ws.close();
+          ws.close();
+        } else retire();
         return;
       }
       if (p.status === "unknown" && readReceipt) {
@@ -187,7 +198,7 @@ export function followReply(
       routeChecked = false;
       done = p.status !== "pending";
       if ("heartbeat" in p && p.heartbeat === true) heartbeat = true;
-      if (!done) timer = setTimeout(() => ws.close(), heartbeat ? 75000 : 120000);
+      if (!done) timer = setTimeout(retire, heartbeat ? 75000 : 120000);
       latest = p;
       const wait = 50 - (performance.now() - lastPaint);
       if (done || wait <= 0) paint();
@@ -197,9 +208,17 @@ export function followReply(
         ws.close();
       }
     };
-    // React Native reports a close after an error.
-    ws.onclose = (e) => {
+    ws.onerror = () => {
       if (!live || done || socket !== ws) return;
+      // Native bridges can report error immediately before a policy close (1008).
+      // Give that close priority without depending on it for recovery.
+      clearTimeout(timer);
+      timer = setTimeout(retire, 50);
+    };
+    ws.onclose = (e) => disconnected(e.code);
+    function disconnected(code: number) {
+      if (!live || done || socket !== ws) return;
+      socket = undefined;
       clearTimeout(timer);
       paint();
       lastPaint = -Infinity;
@@ -217,7 +236,7 @@ export function followReply(
       if (
         recoverRoute &&
         !routeChecked &&
-        (e.code === 1008 || performance.now() - lastRouteCheck > 30000)
+        (code === 1008 || performance.now() - lastRouteCheck > 30000)
       ) {
         routeChecked = true;
         lastRouteCheck = performance.now();
@@ -229,7 +248,7 @@ export function followReply(
           () => {
             if (!live) return;
             notice(replyMessages.sharingUnconfirmed);
-            if (e.code !== 1008) {
+            if (code !== 1008) {
               routeChecked = false;
               timer = setTimeout(connect, jitter(delay));
               delay = Math.min(delay * 2, 8000);
@@ -238,14 +257,14 @@ export function followReply(
         );
         return;
       }
-      if (e.code === 1008) {
+      if (code === 1008) {
         notice(replyMessages.replyUntrackable);
         return;
       }
       notice(replyMessages.recoveringInterruptedStream);
       timer = setTimeout(connect, jitter(delay));
       delay = Math.min(delay * 2, 8000);
-    };
+    }
   };
   connect();
   return () => {

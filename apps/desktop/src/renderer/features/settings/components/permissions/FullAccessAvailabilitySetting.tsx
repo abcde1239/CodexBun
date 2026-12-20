@@ -4,6 +4,8 @@ import {
   setFullAccessAvailability,
 } from "@renderer/services/permissions/fullAccessAvailability";
 import { SettingsSwitchRow } from "../controls/SettingsSwitchRow";
+import { generalSettings } from "../../locale";
+import { generalPageMessages } from "../general/generalPageLocale";
 
 export function FullAccessAvailabilitySetting() {
   const [enabled, setEnabled] = useState<boolean>();
@@ -25,7 +27,7 @@ export function FullAccessAvailabilitySetting() {
       } catch {
         if (sequence.current === id) {
           setEnabled(undefined);
-          setError("无法读取完全访问设置。");
+          setError(generalPageMessages.fullAccessReadError);
         }
       }
     }
@@ -45,7 +47,7 @@ export function FullAccessAvailabilitySetting() {
     try {
       setEnabled(await setFullAccessAvailability(value));
     } catch {
-      setError("无法保存完全访问设置，请重试。");
+      setError(generalPageMessages.fullAccessSaveError);
     } finally {
       pending.current = false;
       setSaving(false);
@@ -54,8 +56,8 @@ export function FullAccessAvailabilitySetting() {
   return (
     <>
       <SettingsSwitchRow
-        title="允许完全访问"
-        description="允许桌面及已授权的手机在项目主聊中选择完全访问。该模式可读写当前用户的文件并访问网络。"
+        title={generalPageMessages.allowFullAccess}
+        description={generalPageMessages.fullAccessDescription}
         checked={enabled === true}
         disabled={enabled === undefined || saving}
         onChange={(value) => void change(value)}
@@ -69,7 +71,7 @@ export function FullAccessAvailabilitySetting() {
               type="button"
               onClick={() => setRetry((n) => n + 1)}
             >
-              重试
+              {generalSettings.retry}
             </button>
           )}
         </p>

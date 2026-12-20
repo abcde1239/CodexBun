@@ -42,7 +42,9 @@
   margin-inline: auto;
   margin-block-end: var(--composer-bottom-inset);
 }
-.sidechat :where(header, .sidechat-log) button:where(:not(.thread-summary-trigger)) {
+.sidechat
+  :where(header, .sidechat-log, .a2a-task-actions)
+  button:where(:not(.thread-summary-trigger)) {
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   background: var(--input-surface);
@@ -160,5 +162,48 @@
   .project-file-preview .pane-copy:enabled:hover {
     background: var(--rail-hover);
     color: var(--text-primary);
+  }
+}
+
+.a2a-task-heading,
+.a2a-task-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 14px;
+}
+.a2a-task-heading h2 {
+  min-inline-size: 0;
+  margin: 0;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+.a2a-task-content {
+  padding-block-start: 6px;
+}
+.a2a-task-content p:not(.chat-prompt),
+.a2a-task-unavailable {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.a2a-task-unavailable {
+  padding: 14px;
+}
+.a2a-task-output {
+  white-space: pre-wrap;
+  user-select: text;
+}
+.a2a-task-actions {
+  justify-content: flex-end;
+}
+.a2a-task-actions button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .a2a-task-actions button:disabled {
+    color: GrayText;
+    opacity: 1;
   }
 }
