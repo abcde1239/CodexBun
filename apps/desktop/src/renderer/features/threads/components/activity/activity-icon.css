@@ -19,30 +19,58 @@
   }
 }
 
-[data-activity-part="terminal-cursor"] {
-  --activity-gesture: activity-terminal-type 1s step-end infinite;
+[data-activity-part="terminal-prompt"] {
+  --activity-gesture: activity-terminal-prompt 720ms ease-out;
 }
-@keyframes activity-terminal-type {
-  25% {
-    transform: translateX(-2px);
+@keyframes activity-terminal-prompt {
+  0%,
+  100% {
+    d: path("M4.5 4l1 1-1 1M7.5 5H11.5");
+    opacity: 0.35;
   }
-  50% {
-    transform: translateX(-1px);
+  12%,
+  74% {
+    opacity: 1;
   }
-  75% {
-    transform: translateX(1px);
+}
+[data-activity-part="terminal-line"] {
+  --activity-gesture: activity-terminal-line 720ms ease-out 140ms both;
+  stroke-dasharray: 1;
+}
+[data-activity-part="terminal-line"]:last-child {
+  --activity-gesture: activity-terminal-line 720ms ease-out 280ms both;
+}
+@keyframes activity-terminal-line {
+  0%,
+  60%,
+  100% {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  17%,
+  43% {
+    stroke-dashoffset: 0;
+    opacity: 1;
   }
 }
 
 [data-activity-part="read-scan"] {
-  --activity-gesture: activity-read-scan 1.4s linear infinite;
+  --activity-gesture: activity-read-scan 1.28s linear infinite;
 }
 @keyframes activity-read-scan {
   0%,
-  10% {
+  86%,
+  100% {
+    opacity: 0;
+  }
+  14%,
+  68% {
+    opacity: 1;
+  }
+  0% {
     transform: translateY(0);
   }
-  80%,
+  86%,
   100% {
     transform: translateY(8px);
   }
@@ -253,18 +281,22 @@
 }
 
 [data-activity-part="computer-pointer"] {
-  --activity-gesture: activity-computer-pointer 1.4s step-end infinite;
+  --activity-gesture: activity-computer-pointer 1.6s cubic-bezier(0.2, 0, 0.38, 0.9) infinite;
+  transform-origin: 7px 7px;
   fill: currentColor;
 }
 @keyframes activity-computer-pointer {
-  25% {
-    transform: translate(4px, -1px);
+  0%,
+  86%,
+  100% {
+    transform: translate(0, 1px);
   }
-  50%,
-  65% {
-    transform: translate(8px, 1px);
+  30%,
+  52%,
+  61% {
+    transform: translate(7px, 0);
   }
-  80% {
-    transform: translate(5px, 2px);
+  39% {
+    transform: translate(7px, 0) scale(0.72);
   }
 }

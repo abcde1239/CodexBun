@@ -142,6 +142,9 @@
 .settings-providers .settings-text-field input {
   width: 100%;
 }
+.settings-providers .provider-submit {
+  justify-content: flex-end;
+}
 .settings-center .provider-submit button:enabled {
   background: var(--send-fill);
   color: var(--send-ink);

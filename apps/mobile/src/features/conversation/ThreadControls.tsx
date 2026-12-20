@@ -6,27 +6,14 @@ import type { ChatCatalog, ChatOptions, ThreadTimeline } from "@codexbun/mobile-
 import { ControlPressable, Icon, IconButton, usePalette } from "../../shared/ui/Controls";
 import type { PermissionPreference } from "../../infrastructure/storage/startupSnapshot";
 import type { PermissionMode } from "@codexbun/mobile-protocol/chats";
+import type { ComposerCommand, RenderComposer } from "../composer/Composer";
 import { modelSelection } from "../composer/modelSelection";
 import { LoadingSkeleton } from "../../shared/ui/LoadingSkeleton";
-import { threadControlsMessages } from "../../shared/messages/threadControls";
-const effortLabels: Record<string, string> = {
-  none: threadControlsMessages.noEffort,
-  minimal: threadControlsMessages.minimalEffort,
-  low: threadControlsMessages.lowEffort,
-  medium: threadControlsMessages.mediumEffort,
-  high: threadControlsMessages.highEffort,
-  xhigh: threadControlsMessages.extraHighEffort,
-  max: threadControlsMessages.maxEffort,
-  ultra: threadControlsMessages.ultraEffort,
-};
-const effortLabel = (id: string) => (Object.hasOwn(effortLabels, id) ? effortLabels[id] : id);
-
-const permissionLabels: Record<PermissionMode, string> = {
-  "read-only": threadControlsMessages.readOnly,
-  "request-approval": threadControlsMessages.requestApproval,
-  "auto-review": threadControlsMessages.autoReview,
-  "full-access": threadControlsMessages.fullAccess,
-};
+import {
+  effortLabel,
+  permissionLabels,
+  threadControlsMessages,
+} from "../../shared/messages/threadControls";
 type OptionsPanel = "model" | "effort" | "permission";
 
 function OptionRow({
@@ -86,6 +73,7 @@ export function ThreadOptions({
   retry,
   change,
   disabled,
+  children,
 }: {
   value: Pick<ChatOptions, "model" | "effort">;
   grants?: Pick<ChatCatalog, "allowFull" | "otherModes">;
@@ -100,6 +88,7 @@ export function ThreadOptions({
   retry: () => void;
   change: (next: Pick<ChatOptions, "model" | "effort">) => void;
   disabled: boolean;
+  children?: RenderComposer;
 }) {
   const c = usePalette();
   const [panel, setPanel] = useState<OptionsPanel | null>(null);
@@ -133,7 +122,7 @@ export function ThreadOptions({
     setPanel(null);
   }
 
-  return (
+  const toolbar = (
     <>
       <View style={styles.controls}>
         <ControlPressable
@@ -397,6 +386,25 @@ export function ThreadOptions({
       )}
     </>
   );
+
+  if (!children) return toolbar;
+  const commands: ComposerCommand[] = [];
+  if (!disabled) {
+    commands.push({
+      name: "model",
+      label: threadControlsMessages.model,
+      icon: "layers",
+      run: () => open("model"),
+    });
+    if (model?.efforts.length)
+      commands.push({
+        name: "reasoning",
+        label: threadControlsMessages.reasoningEffort,
+        icon: "timer",
+        run: () => open("effort"),
+      });
+  }
+  return children(toolbar, commands);
 }
 
 const styles = StyleSheet.create({

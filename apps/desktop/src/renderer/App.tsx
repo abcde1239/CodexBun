@@ -20,6 +20,7 @@ import type { WindowCommands } from "./features/app/utils/windowCommands";
 import { useWindowChrome } from "./features/layout/hooks/useWindowChrome";
 import { NavigationRail } from "./features/app/components/NavigationRail";
 import { useCompactSidebar } from "./features/app/hooks/useCompactSidebar";
+import { UpdateButton } from "./features/app/components/UpdateButton";
 import { Sidebar } from "./features/app/components/sidebar/Sidebar";
 import {
   canStartNewChat,
@@ -102,6 +103,7 @@ export function App() {
   });
   const compact = useCompactSidebar();
   const rail = state.desktop && !compact;
+  const updateButton = state.desktop && !warming ? <UpdateButton onOpen={enterSettings} /> : null;
   const hideSidebar = chrome.custom && rail && collapsed;
   const panel = useRef<HTMLElement>(null);
   function showProjects() {
@@ -341,6 +343,7 @@ export function App() {
           )}
           {rail && !warming && (
             <NavigationRail
+              updateButton={updateButton}
               expanded={!showSettings && !hideSidebar && !history.usageOpen}
               usageOpen={!showSettings && history.usageOpen}
               onOpenUsage={
@@ -368,6 +371,7 @@ export function App() {
           >
             <ResourceNavigationProvider
               workspacePath={workspacePath}
+              onTheme={() => enterSettings("appearance")}
               onComputer={() => enterSettings("computerUse")}
               onPlugin={(id) => enterSettings("plugins", id)}
             >
@@ -381,6 +385,7 @@ export function App() {
               >
                 <ThreadRunningProvider>
                   <Sidebar
+                    updateButton={rail ? null : updateButton}
                     panelRef={panel}
                     rail={rail}
                     hidden={hideSidebar}

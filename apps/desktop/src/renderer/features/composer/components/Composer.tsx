@@ -1,10 +1,23 @@
+import { replaceWithProjectPath } from "../projectPathReference";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { permissionAvailable } from "../hooks/useApprovalAvailability";
-import { computerMention, useComposerComputerMention } from "../hooks/useComposerComputerMention";
+import {
+  computerMention,
+  themeMention,
+  useComposerToolMention,
+} from "../hooks/useComposerToolMention";
 import { useComposerMarkdownKeys } from "../hooks/useComposerMarkdownKeys";
 import { useComposerSuggestions, type ComposerSlashAction } from "../hooks/useComposerSuggestions";
 import type { ComposerResourceReference } from "@renderer/services/composer/composerResources";
-import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { ReviewLauncher } from "./controls/ReviewLauncher";
 import type { ReviewTarget, TurnOptions } from "@shared/composer/composerModel";
 import { MAX_IMAGES, MAX_IMAGE_BYTES } from "@shared/composer/imageInput.ts";
@@ -33,7 +46,17 @@ import {
 } from "./controls/ComposerModelControls";
 import { ComposerPermissions, type ComposerPermissionProps } from "./controls/ComposerPermissions";
 import { ComposerResourcePicker } from "./resources/ComposerResourcePicker";
-import { changedRange, projectDraft, replaceRange } from "./resources/inlineResourceDraft";
+import {
+  changedRange,
+  plainDraftOffset,
+  projectDraft,
+  replaceRange,
+} from "./resources/inlineResourceDraft";
+import {
+  projectPathMarkerRanges,
+  useComposerProjectPathMarkers,
+  type ProjectPathMarker,
+} from "../hooks/useComposerProjectPathMarkers";
 import { ReferenceRemoval } from "./resources/ComposerResourceDraft";
 import { ComposerSuggestions } from "./controls/ComposerSuggestions";
 import { MAX_RESOURCE_REFERENCES, NO_RESOURCE_REFERENCES } from "./resources/resourceDraftTypes";
@@ -48,6 +71,7 @@ type SubmitInput = (
   images: string[],
   options?: TurnOptions,
   attachmentInput?: ComposerAttachmentInput,
+  origin?: { themeTask: true },
 ) => boolean | Promise<boolean>;
 
 const modelCommands = [
@@ -55,10 +79,15 @@ const modelCommands = [
   { command: "reasoning", title: "推理强度", description: "调整推理强度" },
 ] as const;
 
+// Thread actions can be unbound during navigation; their exact forms must remain local.
+const reservedLocalCommands = new Set(["/rename", "/pin", "/archive", "/status"]);
+
 type ComposerProps = {
   attachmentPicker?: RefObject<HTMLInputElement | null>;
   replacement?: ReactNode;
   catalogEnabled?: boolean;
+  projectFilesEnabled?: boolean;
+  onOpenProjectFile?: (path: string) => void;
   themeToolEnabled?: boolean;
   resourceReferences?: ComposerResourceReference[];
   onResourceReferencesChange?: (next: ComposerResourceReference[]) => void;
@@ -102,6 +131,8 @@ export function Composer({
   attachmentPicker,
   replacement,
   catalogEnabled = false,
+  projectFilesEnabled = false,
+  onOpenProjectFile,
   themeToolEnabled = false,
   resourceReferences,
   onResourceReferencesChange,
@@ -181,11 +212,20 @@ export function Composer({
   const hasReferences = references.length > 0;
   const referencesLocked = disabled || submissionPending || Boolean(frozenReferences);
   const resourceAvailable = catalogEnabled && !referencesLocked;
-  const { hasComputerMention, editComputerMention, selectComputerMention, clearComputerMention } =
-    useComposerComputerMention(editor, reviewScope, draft, replacement);
+  const themeAvailable = themeToolEnabled && !plan?.selected && !hasReferences;
+  const { marker, editToolMention, selectToolMention, clearToolMention } = useComposerToolMention(
+    editor,
+    reviewScope,
+    draft,
+    replacement,
+    themeAvailable,
+  );
 
+  const hasComputerMention = marker === computerMention;
+  const hasThemeMention = marker === themeMention && themeAvailable;
   const referenceSubmitAllowed =
     !hasComputerMention &&
+    !hasThemeMention &&
     catalogEnabled &&
     Boolean(onResourceReferencesChange) &&
     newChat !== null &&
@@ -200,7 +240,17 @@ export function Composer({
   useLayoutEffect(() => {
     if (!resourceOpen && resourceScope !== null) setResourceScope(null);
   }, [resourceOpen, resourceScope]);
-  const projection = projectDraft(draft, references);
+  const projection = useMemo(() => projectDraft(draft, references), [draft, references]);
+  const projectPaths = useComposerProjectPathMarkers(
+    editor,
+    JSON.stringify([workspacePath, reviewScope]),
+    projection,
+    Boolean(onOpenProjectFile),
+    replacement,
+  );
+  function plainEdit(start: number, end: number, length: number, from = projection) {
+    return { start: plainDraftOffset(from, start), end: plainDraftOffset(from, end), length };
+  }
   const caretAfterEdit = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (caretAfterEdit.current === null) return;
@@ -211,15 +261,29 @@ export function Composer({
   function editDisplay(
     value: string,
     caret?: number,
-    replacementRange?: ReturnType<typeof changedRange>,
+    {
+      range,
+      addedPath,
+      inputEvent,
+    }: {
+      range?: ReturnType<typeof changedRange>;
+      addedPath?: ProjectPathMarker;
+      inputEvent?: Event;
+    } = {},
   ) {
-    if (!hasReferences) {
-      editComputerMention(value, caret);
+    if (!hasReferences && !projectPaths.markers.length && !addedPath) {
+      editToolMention(value, caret);
       onEdit(value);
       return;
     }
-    const { start, end, inserted } =
-      replacementRange ?? changedRange(projection.value, value, caret);
+    const { start, end, inserted } = range ?? changedRange(projection.value, value, caret);
+    const edit = plainEdit(start, end, inserted.length);
+    if (!hasReferences) {
+      projectPaths.editPaths(value, [edit], addedPath, inputEvent);
+      editToolMention(value, caret);
+      onEdit(value);
+      return;
+    }
     const locked = referencesLocked || !onResourceReferencesChange;
     const next = replaceRange(projection, start, end, inserted, undefined, locked);
     if (
@@ -230,6 +294,7 @@ export function Composer({
       onResourceReferencesChange(next.references);
     const shown = projectDraft(next.text, locked ? references : next.references).value;
     if (shown !== value) caretAfterEdit.current = next.caret;
+    projectPaths.editPaths(next.text, [edit], addedPath, inputEvent);
     onEdit(next.text);
   }
   const markdownKeys = useComposerMarkdownKeys(
@@ -239,12 +304,12 @@ export function Composer({
     hasReferences && !referencesLocked && onResourceReferencesChange
       ? (start, end, marker) => {
           const suffix = replaceRange(projection, end, end, marker);
-          const wrapped = replaceRange(
-            projectDraft(suffix.text, suffix.references),
-            start,
-            start,
-            marker,
-          );
+          const suffixProjection = projectDraft(suffix.text, suffix.references);
+          const wrapped = replaceRange(suffixProjection, start, start, marker);
+          projectPaths.editPaths(wrapped.text, [
+            plainEdit(end, end, marker.length),
+            plainEdit(start, start, marker.length, suffixProjection),
+          ]);
           onResourceReferencesChange(wrapped.references);
           onEdit(wrapped.text);
         }
@@ -266,6 +331,7 @@ export function Composer({
     const start = range?.start ?? editor.current?.selectionStart ?? projection.value.length;
     const end = range?.end ?? editor.current?.selectionEnd ?? start;
     const next = replaceRange(projection, start, end, "", reference);
+    projectPaths.editPaths(next.text, [{ ...plainEdit(start, end, 0), invalidateInterior: true }]);
     caretAfterEdit.current = next.caret;
     onResourceReferencesChange(next.references);
     if (next.text !== draft) onEdit(next.text);
@@ -282,8 +348,10 @@ export function Composer({
   const cannotAdd = disabled || attachments.reading;
   const cannotSketch = cannotAdd || attachments.images.length >= MAX_IMAGES;
   const availablePlan = hasReferences && !plan?.selected ? undefined : plan;
+  const canRunStandalone = !attachmentBusy && !hasReferences && !marker && !stopping && !pending;
   const commands = slashActions.filter(
-    ({ id, command }) => id !== "new" && command.toLowerCase() !== "new",
+    ({ id, command, standalone }) =>
+      id !== "new" && command.toLowerCase() !== "new" && (!standalone || canRunStandalone),
   );
   if (onNewChat) commands.push({ id: "new", command: "new", title: "新聊天", onSelect: onNewChat });
   const localMcp = !!onMcp && draft.trim().toLowerCase() === "/mcp";
@@ -382,33 +450,63 @@ export function Composer({
   const exactCommand = draft.trim().toLowerCase();
   commands.push(...modelActions);
   const exactModelCommand = modelCommands.find(({ command }) => `/${command}` === exactCommand);
-  const localAction = slashActions.find(
-    ({ executeOnSubmit, command }) =>
-      executeOnSubmit && `/${command.toLowerCase()}` === exactCommand,
+  const exactAction = slashActions.find(
+    ({ executeOnSubmit, standalone, command }) =>
+      (executeOnSubmit || standalone) && `/${command.toLowerCase()}` === exactCommand,
   );
   const localCommand = exactModelCommand
     ? modelActions.find(({ command }) => `/${command}` === exactCommand)
-    : localAction;
-  const exactLocalCommand = Boolean(exactModelCommand || localAction);
+    : exactAction?.executeOnSubmit && (!exactAction.standalone || canRunStandalone)
+      ? exactAction
+      : undefined;
+  const exactLocalCommand = Boolean(
+    exactModelCommand || exactAction || reservedLocalCommands.has(exactCommand),
+  );
   const canRunLocalCommand = Boolean(localCommand && !referencesLocked && !stopping);
+  function insertProjectPath(path: string, { start, end }: { start: number; end: number }) {
+    const input = editor.current;
+    if (!input || disabled) return;
+    const { text, caret, inserted, quoteStart, quoteEnd } = replaceWithProjectPath(
+      projection.value,
+      path,
+      { start, end },
+    );
+    const plainStart = plainDraftOffset(projection, start);
+    // The folder chooser still inserts quoted folder paths, but the file callback cannot open them.
+    const added = !path.endsWith("/")
+      ? { path, start: plainStart + quoteStart - start, end: plainStart + quoteEnd - start }
+      : undefined;
+    editDisplay(text, caret, { range: { start, end, inserted }, addedPath: added });
+    input.focus();
+    requestAnimationFrame(() => {
+      if (document.activeElement === input && input.value === text)
+        input.setSelectionRange(caret, caret);
+    });
+  }
   const suggestions = useComposerSuggestions({
     workspacePath,
     enabled: !referencesLocked && !resourceOpen && !sketchOpen,
     referencesEnabled: referenceSubmitAllowed && !referenceLimitReached,
     onComputerMention:
-      onSendComputer && !hasReferences && !hasComputerMention
+      onSendComputer && !hasReferences && !marker
         ? (value) => {
             editDisplay(value);
-            selectComputerMention(value);
+            selectToolMention(value, computerMention);
           }
         : undefined,
     draft: projection.value,
     selected: references,
-    files: catalogEnabled ? () => openDirectory.current?.() : undefined,
+    files: projectFilesEnabled
+      ? { onBrowse: () => openDirectory.current?.(), onReference: insertProjectPath }
+      : undefined,
     plan: availablePlan,
     sketch: { disabled: cannotSketch, onOpen: () => setSketchOpen(true) },
     commands,
-    themeToolEnabled: themeToolEnabled && !plan?.selected,
+    themeToolEnabled: themeAvailable && !marker,
+    onThemeMention: (value) => {
+      editDisplay(value);
+      selectToolMention(value, themeMention);
+    },
     allowNewChat: !attachmentBusy && !hasReferences,
     onAdd: addResourceReference,
     onEdit: editDisplay,
@@ -421,8 +519,7 @@ export function Composer({
   const bound = pending && Boolean(onStop);
   const waiting = pending && !bound;
   const pickerReady = !pickerModels.resolvingDefault;
-  const steerPrimary =
-    !hasComputerMention && bound && runningIntent === "steer" && Boolean(onSteer);
+  const steerPrimary = !marker && bound && runningIntent === "steer" && Boolean(onSteer);
   const submit = hasReferences
     ? referenceSubmitAllowed
       ? onSend
@@ -479,7 +576,10 @@ export function Composer({
         ? "排队发送"
         : "发送";
   const actionLabel = exactLocalCommand
-    ? (exactModelCommand?.description ?? localAction?.description ?? localAction?.title)
+    ? (exactModelCommand?.description ??
+      exactAction?.description ??
+      exactAction?.title ??
+      exactCommand)
     : localPlan
       ? "切换下条消息的计划模式"
       : localReview
@@ -546,12 +646,17 @@ export function Composer({
     try {
       // The parent owns draft snapshots and clears/restores references on host acceptance.
       const images = attachments.images.map(({ url }) => url);
-      result = submitted.length
-        ? action(images, options, {
+      const files = submitted.length
+        ? {
             files: attachments.files.map(({ file }) => file),
             imageNames: attachments.images.map(({ name }) => name),
-          })
-        : action(images, options);
+          }
+        : undefined;
+      result = hasThemeMention
+        ? action(images, options, files, { themeTask: true })
+        : files
+          ? action(images, options, files)
+          : action(images, options);
     } catch (error) {
       unlock();
       throw error;
@@ -561,7 +666,8 @@ export function Composer({
       function settle(accepted: boolean) {
         if (accepted) {
           attachments.consume(submitted);
-          clearComputerMention();
+          clearToolMention();
+          projectPaths.clearPaths();
         }
         unlock();
         if (flight) setAwaitingReferenceSend((current) => (current === flight ? null : current));
@@ -571,7 +677,8 @@ export function Composer({
       unlock();
       if (result === true) {
         attachments.clear();
-        clearComputerMention();
+        clearToolMention();
+        projectPaths.clearPaths();
       }
     }
   }
@@ -636,7 +743,7 @@ export function Composer({
               editDisplay(
                 projection.value.slice(0, start) + inserted + projection.value.slice(end),
                 start + inserted.length,
-                { start, end, inserted },
+                { range: { start, end, inserted } },
               );
               return;
             }
@@ -648,9 +755,8 @@ export function Composer({
         onSubmit={(event) => {
           event.preventDefault();
           if (exactLocalCommand) {
-            if (canRunLocalCommand && localCommand) {
+            if (canRunLocalCommand && localCommand && localCommand.onSelect() !== false) {
               onEdit("");
-              localCommand.onSelect();
             }
           } else if (localPlan) {
             if (canTogglePlan) {
@@ -695,6 +801,7 @@ export function Composer({
                       trigger={suggestions.trigger}
                       items={suggestions.matches}
                       status={suggestions.status}
+                      quietStatus={suggestions.quietStatus}
                       activeIndex={suggestions.activeIndex}
                       highlightAt={suggestions.highlightAt}
                       choose={(id) => suggestions.choose(id, editor.current)}
@@ -773,7 +880,7 @@ export function Composer({
                     : undefined
                 }
                 onSteer={
-                  !hasComputerMention &&
+                  !marker &&
                   !exactLocalCommand &&
                   !localPet &&
                   !localMcp &&
@@ -791,21 +898,11 @@ export function Composer({
                 plan={availablePlan}
                 onReference={(path) => {
                   const input = editor.current;
-                  if (!input || disabled) return;
-                  const start = input.selectionStart;
-                  const end = input.selectionEnd;
-                  const before = projection.value.slice(0, start);
-                  const after = projection.value.slice(end);
-                  const reference = `${before && !/\s$/u.test(before) ? " " : ""}${JSON.stringify(path)}${/^\s/u.test(after) ? "" : " "}`;
-                  editDisplay(before + reference + after);
-                  input.focus();
-                  requestAnimationFrame(() => {
-                    if (
-                      document.activeElement === input &&
-                      input.value === before + reference + after
-                    )
-                      input.setSelectionRange(start + reference.length, start + reference.length);
-                  });
+                  if (input)
+                    insertProjectPath(path, {
+                      start: input.selectionStart,
+                      end: input.selectionEnd,
+                    });
                 }}
               >
                 {permissions && <ComposerPermissions {...permissions} />}
@@ -815,12 +912,14 @@ export function Composer({
           placeholder={placeholder}
           draft={projection.value}
           inlineDraft={hasReferences ? projection : undefined}
-          computerMention={hasComputerMention ? computerMention : undefined}
+          toolMention={hasComputerMention || hasThemeMention ? marker : undefined}
+          projectPaths={projectPathMarkerRanges(projection, projectPaths.markers)}
+          onOpenProjectFile={onOpenProjectFile}
           actionsBlocked={disabled}
           allowSubmitWhileBlocked={localPet && canTogglePet}
           hintId={hintId}
           submitMode={submitMode}
-          onEdit={editDisplay}
+          onEdit={(value, caret, inputEvent) => editDisplay(value, caret, { inputEvent })}
         >
           {verifyingPluginReference && <LoadingIndicator label="正在验证插件引用" />}
           <ComposerModelControls

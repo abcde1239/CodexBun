@@ -13,7 +13,7 @@ import { openSkillFile } from "@renderer/features/projectTools/skillFileNavigati
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
 import "./resource-navigation.css";
 
-type Navigate = (target: "computer" | ComposerResourceTargetRequest) => void;
+type Navigate = (target: "computer" | "theme" | ComposerResourceTargetRequest) => void;
 const ResourceNavigation = createContext<Navigate>(() => {});
 
 export function useResourceNavigation(): Navigate {
@@ -24,11 +24,13 @@ export function ResourceNavigationProvider({
   children,
   workspacePath,
   onComputer,
+  onTheme,
   onPlugin,
 }: {
   children: ReactNode;
   workspacePath?: string;
   onComputer: () => void;
+  onTheme?: () => void;
   onPlugin: (pluginId: string) => void;
 }) {
   const [selection, setSelection] = useState<{
@@ -76,7 +78,10 @@ export function ResourceNavigationProvider({
 
   const navigate: Navigate = (target) => {
     setFailed(false);
-    if (target === "computer") {
+    if (target === "theme") {
+      setSelection(undefined);
+      onTheme?.();
+    } else if (target === "computer") {
       setSelection(undefined);
       onComputer();
     } else if (target.workspacePath === workspacePath) {

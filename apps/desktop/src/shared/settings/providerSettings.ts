@@ -1,4 +1,6 @@
+export type ProviderProtocol = "responses" | "chat-completions";
 export type ProviderProfile = {
+  protocol?: ProviderProtocol;
   id: string;
   name: string;
   baseUrl: string;

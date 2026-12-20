@@ -1,3 +1,4 @@
+import { compareComposerCommands, findComposerToken } from "@codexbun/presentation/composer";
 import { resourceOrder, resourceReferenceAppearance } from "@codexbun/presentation/resources";
 import { useEffect, useLayoutEffect, useState, type KeyboardEvent } from "react";
 import {
@@ -10,9 +11,11 @@ import { peekComposerResources } from "@renderer/services/composer/composerSnaps
 import { useComposerPlanAvailability } from "./useComposerPlanAvailability";
 import { listManagedResources } from "@renderer/services/composer/managedResources";
 import { useResourceRevision } from "./useResourceRevision";
+import { useComposerProjectPaths } from "./useComposerProjectPaths";
 
 type Selection = { start: number; end: number };
-type Trigger = "@" | "$" | "/";
+type Token = NonNullable<ReturnType<typeof findComposerToken>>;
+type Trigger = Token["trigger"];
 type DirectoryTrigger = Exclude<Trigger, "/">;
 type DirectoryResult = { references: ComposerResourceReference[]; incomplete: boolean };
 type Catalog = {
@@ -21,7 +24,6 @@ type Catalog = {
   revision: number;
   results: Partial<Record<ComposerResourceReference["kind"], DirectoryResult>>;
 };
-type Token = Selection & { trigger: Trigger; query: string };
 
 export type ComposerSlashAction = {
   id: string;
@@ -30,19 +32,16 @@ export type ComposerSlashAction = {
   description?: string;
   active?: boolean;
   executeOnSubmit?: boolean;
+  standalone?: boolean;
   insert?: "@" | "$";
-  onSelect: () => void;
+  /** A standalone handler may return false to leave the draft and menu intact. */
+  onSelect: () => boolean | void;
 };
 
-type Action = {
-  id: string;
-  title: string;
-  description?: string;
-  active?: boolean;
-  insert?: "@" | "$";
-  disabled?: boolean;
-  onSelect: () => void;
-};
+type Action = Pick<
+  ComposerSlashAction,
+  "id" | "title" | "description" | "active" | "standalone" | "insert" | "onSelect"
+> & { disabled?: boolean };
 
 export type ComposerSuggestion =
   | {
@@ -54,6 +53,7 @@ export type ComposerSuggestion =
       insert: string;
     }
   | (Action & { group: "add" | "commands"; icon?: string })
+  | { id: string; title: string; description: string; group: "files"; icon: "file"; path: string }
   | {
       id: string;
       title: string;
@@ -74,25 +74,6 @@ function directoryResult(
   };
 }
 
-function findToken(text: string, { start, end }: Selection, editing = false): Token | null {
-  if (start !== end || (!editing && text[end] && !/\s/u.test(text[end]))) return null;
-  const before = text.slice(0, end);
-  const slash =
-    (editing ? /(?:^|[\s\p{Script=Han}])\/([\p{L}\p{N}-]{0,96})$/u.exec(before) : null) ??
-    /(?:^|\n)[\t ]*\/([\p{L}\p{N}-]{0,96})$/u.exec(before);
-  const match =
-    slash ?? /(?:^|[\s\p{Script=Han}，。！？：([{"'`])[@＠$]([^\s@＠$]{0,96})$/u.exec(before);
-  if (!match) return null;
-  const query = match[1];
-  const triggerStart = end - query.length - 1;
-  return {
-    start: triggerStart,
-    end,
-    query,
-    trigger: text[triggerStart] === "＠" ? "@" : (text[triggerStart] as Trigger),
-  };
-}
-
 function keyFor(workspacePath: string, token: Token) {
   return JSON.stringify([workspacePath, token.start, token.trigger, token.query]);
 }
@@ -103,6 +84,7 @@ export function useComposerSuggestions({
   enabled,
   referencesEnabled,
   onComputerMention,
+  onThemeMention,
   draft,
   selected,
   files,
@@ -118,10 +100,11 @@ export function useComposerSuggestions({
   editing?: boolean;
   enabled: boolean;
   referencesEnabled: boolean;
+  onThemeMention?: (text: string) => void;
   onComputerMention?: (text: string) => void;
   draft: string;
   selected: readonly ComposerResourceReference[];
-  files?: () => void;
+  files?: { onBrowse?: () => void; onReference: (path: string, selection: Selection) => void };
   plan?: { selected: boolean; onToggle: () => void };
   sketch?: { disabled: boolean; onOpen: () => void };
   commands: readonly ComposerSlashAction[];
@@ -134,16 +117,19 @@ export function useComposerSuggestions({
   const [dismissed, setDismissed] = useState<string>();
   const [highlight, setHighlight] = useState<{ token: string; id: string }>();
   const [catalog, setCatalog] = useState<Catalog>();
-  const candidate = enabled && selection ? findToken(draft, selection, editing) : null;
+  const candidate = enabled && selection ? findComposerToken(draft, selection, editing) : null;
   const query = candidate?.query.toLocaleLowerCase() ?? "";
   const remainder = candidate
     ? draft.slice(0, candidate.start) + draft.slice(candidate.end)
     : draft;
+  const hasRemainder = Boolean(remainder.trim());
   const revision = useResourceRevision();
   const [themeCatalog, setThemeCatalog] = useState<{ revision: number; enabled: boolean }>();
   const themeCandidate =
     themeToolEnabled &&
+    onThemeMention &&
     candidate?.trigger === "@" &&
+    !/@theme-create\b/iu.test(draft.slice(0, candidate.start) + draft.slice(candidate.end)) &&
     ("theme-create".startsWith(query) || "主题".startsWith(query));
   useEffect(() => {
     if (!themeCandidate || themeCatalog?.revision === revision) return;
@@ -168,7 +154,7 @@ export function useComposerSuggestions({
   }, [revision, themeCandidate, themeCatalog]);
   const suggestTheme =
     themeCandidate && themeCatalog?.revision === revision && themeCatalog.enabled;
-  const potentialCommands =
+  const potentialCommands: ComposerSlashAction[] =
     candidate?.trigger === "/"
       ? [
           ...commands,
@@ -192,25 +178,13 @@ export function useComposerSuggestions({
             title.toLocaleLowerCase().startsWith(query),
         )
       : [];
-  const priority = [
-    "mcp",
-    "side",
-    "pet",
-    "usage",
-    "sketch",
-    "plan",
-    "review",
-    "model",
-    "reasoning",
-    "new",
-  ];
-  const order = (id: string) => (priority.includes(id) ? priority.indexOf(id) : priority.length);
   const matchingCommands = potentialCommands
-    .sort((a, b) => order(a.id) - order(b.id))
+    .sort((a, b) => compareComposerCommands(a.command, b.command, query))
     .filter(
-      ({ id }) =>
-        (id !== "new" || (allowNewChat && !remainder.trim())) &&
-        (id !== "plan" || !remainder.trim()),
+      ({ id, standalone }) =>
+        (id !== "new" || (allowNewChat && !hasRemainder)) &&
+        (id !== "plan" || !hasRemainder) &&
+        (!standalone || !hasRemainder),
     );
   // Reserve a bare slash for the menu even when actions are unavailable.
   // Unrecognized nonempty tokens can be literal paths; do not intercept those.
@@ -226,6 +200,11 @@ export function useComposerSuggestions({
   const tokenKey = token ? keyFor(workspacePath, token) : undefined;
   const open = Boolean(token && tokenKey !== dismissed);
   const trigger = open ? token?.trigger : undefined;
+  const fileSearch = useComposerProjectPaths(
+    workspacePath,
+    trigger === "@" && files ? tokenKey : undefined,
+    token?.query ?? "",
+  );
   const computerCandidate = Boolean(
     onComputerMention &&
     trigger === "@" &&
@@ -277,8 +256,7 @@ export function useComposerSuggestions({
     workspacePath,
     Boolean(
       plan &&
-      (trigger === "@" ||
-        matchingCommands.some(({ id }) => id === "plan") ||
+      ((trigger === "/" && matchingCommands.some(({ id }) => id === "plan")) ||
         draft.trim().toLowerCase() === "/plan"),
     ),
   );
@@ -321,7 +299,7 @@ export function useComposerSuggestions({
           : {}),
         id: `command:${action.id}`,
         group: "commands",
-        icon: action.id,
+        icon: action.command.toLowerCase(),
       })),
     );
   } else if (trigger) {
@@ -331,9 +309,14 @@ export function useComposerSuggestions({
           matches.push({ ...action, group: "add", icon: action.id });
         }
       };
-      if (files)
+      if (files?.onBrowse)
         add(
-          { id: "files", title: "文件和文件夹", description: "引用项目路径", onSelect: files },
+          {
+            id: "files",
+            title: "文件和文件夹",
+            description: "引用项目路径",
+            onSelect: files.onBrowse,
+          },
           "files folders",
         );
       if (computerCandidate)
@@ -354,29 +337,16 @@ export function useComposerSuggestions({
           description: "从图片创建主题，或调整配色和透明度",
           insert: token?.end === draft.length ? "@theme-create " : "@theme-create",
         });
-      if (plan)
-        add(
-          {
-            id: "plan",
-            title: "计划模式",
-            description: planDescription,
-            active: plan.selected,
-            disabled: !plan.selected && planAvailable !== true,
-            onSelect: plan.onToggle,
-          },
-          "plan",
-        );
-      if (sketch)
-        add(
-          {
-            id: "sketch",
-            title: "绘图",
-            description: "绘制草图",
-            disabled: sketch.disabled,
-            onSelect: sketch.onOpen,
-          },
-          "sketch draw",
-        );
+      for (const path of fileSearch.paths) {
+        matches.push({
+          id: `file:${path}`,
+          title: path.slice(path.lastIndexOf("/") + 1),
+          description: path,
+          group: "files",
+          icon: "file",
+          path,
+        });
+      }
     }
     if (directory) {
       const compare = resourceOrder(query);
@@ -423,10 +393,17 @@ export function useComposerSuggestions({
   const activeIndex = highlighted ?? selectable[0] ?? -1;
   const activeId = matches[activeIndex]?.id;
   useLayoutEffect(() => {
-    if (!open || !tokenKey || !loading || !activeId || highlighted !== undefined) return;
+    if (
+      !open ||
+      !tokenKey ||
+      (!loading && !fileSearch.pending) ||
+      !activeId ||
+      highlighted !== undefined
+    )
+      return;
     // Capture the option already presented to the user before a slower group can prepend rows.
     setHighlight({ token: tokenKey, id: activeId });
-  }, [activeId, highlighted, loading, open, tokenKey]);
+  }, [activeId, fileSearch.pending, highlighted, loading, open, tokenKey]);
 
   function trackSelection(field: HTMLTextAreaElement | null) {
     if (
@@ -443,7 +420,7 @@ export function useComposerSuggestions({
       current?.start === next.start && current?.end === next.end ? current : next,
     );
     if (dismissed) {
-      const nextToken = findToken(field.value, next, editing);
+      const nextToken = findComposerToken(field.value, next, editing);
       if (!nextToken || keyFor(workspacePath, nextToken) !== dismissed) setDismissed(undefined);
     }
   }
@@ -471,12 +448,21 @@ export function useComposerSuggestions({
       setDismissed(tokenKey);
       return;
     }
+    if ("path" in item) {
+      files?.onReference(item.path, token);
+      setDismissed(tokenKey);
+      return;
+    }
+    // A standalone handler can refuse after rechecking the current session.
+    const runBeforeEdit = "onSelect" in item && item.standalone === true;
+    if (runBeforeEdit && item.onSelect() === false) return;
     const insertion = "insert" in item ? (item.insert ?? "") : "";
     const nextText = draft.slice(0, token.start) + insertion + draft.slice(token.end);
     if (item.id === "computer" && onComputerMention) onComputerMention(nextText);
+    else if (item.id === "theme-create" && onThemeMention) onThemeMention(nextText);
     else onEdit(nextText);
     setDismissed(tokenKey);
-    if ("onSelect" in item) item.onSelect();
+    if (!runBeforeEdit && "onSelect" in item) item.onSelect();
     requestAnimationFrame(() => {
       if (
         field.isConnected &&
@@ -527,13 +513,22 @@ export function useComposerSuggestions({
           : "正在读取引用建议…"
         : incomplete
           ? "未能读取完整目录。按 Esc 返回普通输入。"
-          : !matches.length
+          : !matches.length && !fileSearch.pending && !fileSearch.failed
             ? "没有匹配的引用。按 Esc 返回普通输入。"
             : undefined;
+  const quietStatus =
+    !status && !matches.length
+      ? fileSearch.pending
+        ? "正在搜索项目文件…"
+        : fileSearch.failed
+          ? "未能搜索项目文件。按 Esc 返回普通输入。"
+          : undefined
+      : undefined;
   return {
     trigger,
     matches,
     status,
+    quietStatus,
     activeIndex,
     highlightAt,
     choose,

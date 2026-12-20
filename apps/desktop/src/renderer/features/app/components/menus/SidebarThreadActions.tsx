@@ -6,10 +6,12 @@ import {
   createContext,
   useContext,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
+  type Ref,
 } from "react";
 import type { ThreadAction, WorkspaceThreads } from "@shared/workspace/workspace.ts";
 import { editWorkspaceThread } from "@renderer/services/workspaces/workspace";
@@ -25,6 +27,16 @@ export const ThreadRemovalContext = createContext<{
   reportError: (message: string) => void;
 } | null>(null);
 
+export type ThreadMenuCommand = "rename" | "pin" | "archive";
+export type ThreadMenuCommandScope = { path: string; threadId: string };
+export type ThreadMenuCommandHandle = {
+  run: (
+    scope: ThreadMenuCommandScope,
+    command: ThreadMenuCommand,
+    restoreFocus: () => void,
+  ) => boolean;
+};
+
 type Props = {
   header?: boolean;
   onBeforeUnpin?: () => void;
@@ -34,6 +46,11 @@ type Props = {
   updatedAt?: number;
   locked: boolean;
   archiveBlocked?: string;
+  commandBridge?: {
+    scope: ThreadMenuCommandScope;
+    handle: Ref<ThreadMenuCommandHandle>;
+    blocked: boolean;
+  };
   onChanged: (result: WorkspaceThreads, moved: boolean) => void;
 } & (
   | { archived: true }
@@ -49,7 +66,7 @@ function threadActionErrorMessage(cause: unknown, kind: Mode): string {
 }
 
 export function SidebarThreadActions(props: Props) {
-  const { workspacePath, threadId, title, updatedAt, locked, onChanged } = props;
+  const { workspacePath, threadId, title, updatedAt, locked, commandBridge, onChanged } = props;
   const route = useContext(ThreadRemovalContext);
   const running = useIsThreadRunning(workspacePath, threadId);
   const archiveBlocked = running ? "请等待回合结束。" : props.archiveBlocked;
@@ -66,6 +83,40 @@ export function SidebarThreadActions(props: Props) {
   const [draft, setDraft] = useState(title);
   const [error, setError] = useState("");
   const lockedReason = locked || pending ? messages.locked : undefined;
+  const commandUnavailable =
+    running ||
+    commandBridge?.blocked ||
+    (route !== null && (route.path !== workspacePath || route.selected !== threadId));
+  const [openedFromCommand, setOpenedFromCommand] = useState(false);
+  const commandDialogBlocked = openedFromCommand && commandUnavailable;
+  const pin = !props.archived
+    ? threadPinMenuItem(props.pin, props.pins, {
+        beforeToggle: props.onBeforeUnpin,
+        header: props.header,
+      })
+    : undefined;
+
+  useImperativeHandle(commandBridge?.handle, () => ({
+    run(scope, command, restoreFocus) {
+      if (
+        commandBridge?.scope !== scope ||
+        !pin ||
+        props.archived ||
+        !props.canEdit ||
+        lockedReason ||
+        commandUnavailable ||
+        submitting.current ||
+        mode ||
+        returnFocus.current
+      )
+        return false;
+      if (command === "pin") {
+        pin.run(restoreFocus);
+        return true;
+      }
+      return open(command, restoreFocus, true);
+    },
+  }));
 
   useLayoutEffect(() => {
     if (!mode) {
@@ -83,20 +134,23 @@ export function SidebarThreadActions(props: Props) {
     cancel.current?.focus({ preventScroll: true });
   }, [mode]);
 
-  function open(next: Mode, restoreFocus: () => void) {
+  function open(next: Mode, restoreFocus: () => void, fromCommand = false) {
     if (
       lockedReason ||
       submitting.current ||
       ((next === "archive" || next === "delete") && archiveBlocked)
     )
-      return;
+      return false;
     returnFocus.current = restoreFocus;
     setDraft(title);
     setError("");
+    setOpenedFromCommand(fromCommand);
     setMode(next);
+    return true;
   }
 
   function close(restore = true) {
+    setOpenedFromCommand(false);
     dialog.current?.close();
     setMode(null);
     if (!restore) returnFocus.current = null;
@@ -108,6 +162,7 @@ export function SidebarThreadActions(props: Props) {
       locked ||
       submitting.current ||
       mode !== action.kind ||
+      commandDialogBlocked ||
       ((action.kind === "archive" || action.kind === "delete") && archiveBlocked) ||
       (action.kind === "rename" && (!draft.trim() || draft.trim() === title))
     )
@@ -175,7 +230,12 @@ export function SidebarThreadActions(props: Props) {
         <button
           type="button"
           className={mode === "delete" ? "confirm-danger" : "confirm-primary"}
-          disabled={locked || pending || (mode !== "restore" && Boolean(archiveBlocked))}
+          disabled={
+            locked ||
+            pending ||
+            commandDialogBlocked ||
+            (mode !== "restore" && Boolean(archiveBlocked))
+          }
           onClick={() => void apply({ kind: mode })}
         >
           {messages.confirm[mode]}
@@ -203,10 +263,7 @@ export function SidebarThreadActions(props: Props) {
     );
   }
 
-  const pin = threadPinMenuItem(props.pin, props.pins, {
-    beforeToggle: props.onBeforeUnpin,
-    header: props.header,
-  });
+  if (!pin) return null;
   const items: ThreadMenuItem[] = props.canEdit
     ? [
         {
@@ -293,7 +350,7 @@ export function SidebarThreadActions(props: Props) {
             dir="auto"
             autoComplete="off"
             value={draft}
-            readOnly={pending || locked}
+            readOnly={pending || locked || commandDialogBlocked}
             onChange={(event) => {
               setDraft(event.currentTarget.value);
               setError("");
@@ -321,7 +378,9 @@ export function SidebarThreadActions(props: Props) {
             <button
               type="button"
               className="confirm-primary"
-              disabled={pending || locked || !draft.trim() || draft.trim() === title}
+              disabled={
+                pending || locked || commandDialogBlocked || !draft.trim() || draft.trim() === title
+              }
               onClick={() => void apply({ kind: "rename", title: draft.trim() })}
             >
               保存

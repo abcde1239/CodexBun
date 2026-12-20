@@ -73,19 +73,25 @@
   min-block-size: 32px;
   font-size: 13px;
 }
-.project-tools .tools-tab-item:has(:is([data-tool="terminal"], [data-tool="file"])) {
+.project-tools
+  .tools-tab-item:has(:is([data-tool="terminal"], [data-tool="file"], [data-tool="sidechat"])) {
   min-inline-size: 7rem;
   max-inline-size: 20rem;
 }
-.project-tools .tools-heading :is([data-tool="terminal"], [data-tool="file"]) {
+.project-tools
+  .tools-heading
+  :is([data-tool="terminal"], [data-tool="file"], [data-tool="sidechat"]) {
   min-inline-size: 0;
   overflow: hidden;
 }
-.project-tools .tools-heading :is([data-tool="terminal"], [data-tool="file"]) svg {
+.project-tools
+  .tools-heading
+  :is([data-tool="terminal"], [data-tool="file"], [data-tool="sidechat"])
+  svg {
   flex: none;
 }
 .project-tools .tools-heading [data-tool="terminal"] bdi,
-.project-tools .tools-heading [data-tool="file"] span {
+.project-tools .tools-heading :is([data-tool="file"], [data-tool="sidechat"]) span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -98,13 +104,16 @@
   min-block-size: 24px;
   color: var(--text-muted);
 }
+.project-tools .tools-heading .tools-tab-close:disabled {
+  opacity: 0.45;
+}
 @media (hover: hover) and (pointer: fine) {
   .project-tools .tools-tab-item:hover,
   .project-tools .tools-heading > button:hover:where(:not(:disabled, [aria-disabled="true"])),
   .project-tools .tools-start nav button:hover:where(:not(:disabled, [aria-disabled="true"])) {
     background: var(--rail-hover);
   }
-  .project-tools .tools-heading .tools-tab-close:hover {
+  .project-tools .tools-heading .tools-tab-close:not(:disabled):hover {
     background: var(--rail-selected);
     color: var(--text-primary);
   }
@@ -125,6 +134,10 @@
   outline-offset: -2px;
 }
 @media (forced-colors: active) {
+  .project-tools .tools-heading .tools-tab-close:disabled {
+    color: GrayText;
+    opacity: 1;
+  }
   .project-tools .tools-tab-item:has([aria-selected="true"]) {
     outline: 1px solid ButtonText;
     outline-offset: -1px;

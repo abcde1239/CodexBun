@@ -614,7 +614,7 @@ export function Projects({
           error={createError}
           send={sendFirstMessage}
           computerAllowed={!!permissions?.createThread}
-          controls={(options, change) => (
+          controls={(options, change, render) => (
             <ThreadOptions
               grants={grants}
               preference={preference ?? "read-only"}
@@ -628,7 +628,9 @@ export function Projects({
               error={catalogError}
               retry={refreshModels}
               change={change}
-            />
+            >
+              {render}
+            </ThreadOptions>
           )}
         />
       ) : thread && p ? (

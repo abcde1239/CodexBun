@@ -83,6 +83,11 @@ export function serveChats(
           srv.timeout(req, 38);
         else if (req.method === "POST" && url.pathname.endsWith("/resource-browse"))
           srv.timeout(req, 38);
+        else if (
+          req.method === "POST" &&
+          /^\/v1\/threads\/[\da-f-]{36}\/file-search$/.test(url.pathname)
+        )
+          srv.timeout(req, 17);
         else if (req.method === "POST" && /^\/v1\/projects(\/|$)/.test(url.pathname))
           srv.timeout(req, 18);
         else if (req.method === "GET" && /^\/v1\/(projects|threads)\//.test(url.pathname))

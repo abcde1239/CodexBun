@@ -1,4 +1,4 @@
-import { desktopProviderStore } from "../../codex/runtime/providerStore.ts";
+import { desktopProviderStore } from "../../codex/providers/providerStore.ts";
 import type {
   ComposerResourceRequest,
   ComposerResourceTarget,

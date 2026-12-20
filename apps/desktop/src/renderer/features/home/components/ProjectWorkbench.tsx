@@ -30,6 +30,7 @@ import {
 } from "@renderer/features/threads/components/navigation/ThreadSummary";
 
 import { usePreviewReadingPosition } from "../hooks/usePreviewReadingPosition";
+import { ThreadStatusDialog } from "./ThreadStatusDialog";
 
 export type MainChatReveal = {
   finish: (found?: boolean) => void;
@@ -114,7 +115,6 @@ export function ProjectWorkbench({
     }
   }, [open, projectless, workspace.path]);
   const [sideDrafts] = useState(() => new Map<string, string>());
-  const [hasSideChat, setHasSideChat] = useState(false);
   const [turnReviewMount, setTurnReviewMount] = useState<HTMLDivElement | null>(null);
   const [reviewTabVisible, setReviewTabVisible] = useState(false);
   const [turnReviewRoute, setTurnReviewRoute] = useState<string>();
@@ -150,7 +150,6 @@ export function ProjectWorkbench({
   if (workbenchPath !== workspace.path) {
     setWorkbenchPath(workspace.path);
     setOpen(!projectless && toolsWereOpen(workspace.path));
-    setHasSideChat(false);
     setReviewVisible(false);
     setTurnReviewRoute(undefined);
     setToolRequest(undefined);
@@ -168,6 +167,9 @@ export function ProjectWorkbench({
   );
   const autoSummary = hasThread && !firstSendBound && !summaryMode && !auxiliary;
   const summaryRoute = JSON.stringify([workspace.path, activeThreadId, selectionVersion]);
+  const [statusRoute, setStatusRoute] = useState<string>();
+  const statusOpen = statusRoute === summaryRoute;
+  if (statusRoute !== undefined && !statusOpen) setStatusRoute(undefined);
   const summaryCovered = open && summaryCoveredByChanges === summaryRoute;
   const repository = useSummaryRepository(
     workspace.path,
@@ -427,7 +429,8 @@ export function ProjectWorkbench({
       id: "side",
       command: "side",
       title: tools.sidechat,
-      onSelect: () => openToolsFromChat({ tool: "sidechat" }),
+      onSelect: () =>
+        openToolsFromChat({ tool: "sidechat", parentThreadId: activeThreadId ?? undefined }),
     });
   }
   if (onOpenUsage) {
@@ -439,6 +442,22 @@ export function ProjectWorkbench({
       executeOnSubmit: true,
       onSelect: onOpenUsage,
     });
+  }
+  slashActions.push({
+    id: "status",
+    command: "status",
+    title: "会话状态",
+    description: "查看当前会话信息",
+    standalone: true,
+    executeOnSubmit: true,
+    onSelect: () => setStatusRoute(summaryRoute),
+  });
+  function closeStatus() {
+    setStatusRoute(undefined);
+    const editor = mainPane.current?.querySelector<HTMLTextAreaElement>(
+      ".composer textarea:enabled",
+    );
+    if (editor && !editor.closest("[hidden], [inert]")) editor.focus({ preventScroll: true });
   }
   function closeSummary() {
     setSummaryMode("closed");
@@ -597,52 +616,80 @@ export function ProjectWorkbench({
               onOpenTerminal={openTerminal}
             />
           )}
+          {statusOpen && !activeThreadId && (
+            <ThreadStatusDialog
+              workspacePath={workspace.path}
+              threadId={null}
+              onClose={closeStatus}
+            />
+          )}
           {children(
             activeThreadId
               ? (turns, onAddSource) => {
                   return (
-                    <div
-                      ref={surface}
-                      id={summaryId}
-                      className="thread-summary-surface"
-                      data-open={summaryVisible}
-                      inert={!summaryVisible}
-                      aria-hidden={!summaryVisible}
-                      hidden={!summaryVisible && !keepSummary}
-                    >
-                      {(autoSummary || summaryVisible || summaryCovered || keepSummary) && (
-                        <ThreadSummary
-                          key={summaryRoute}
-                          repository={repository}
-                          visible={summaryVisible && !expanded}
-                          onContentChange={onContentChange}
-                          turns={turns}
-                          onAddSource={onAddSource}
+                    <>
+                      {statusOpen && (
+                        <ThreadStatusDialog
+                          workspacePath={workspace.path}
                           threadId={activeThreadId}
-                          isChildThread={Boolean(childParent)}
-                          workspace={workspace}
-                          onOpenSideChat={
-                            hasSideChat
-                              ? () => openTools({ tool: "sidechat" }, summaryTrigger.current)
-                              : undefined
+                          contextUsage={
+                            turns.findLast((turn) => turn.threadId === activeThreadId)?.contextUsage
                           }
-                          onOpenChild={projectless ? undefined : openChild}
-                          childNavigationBlocked={busy || projectSelectionPending}
-                          restoreChildFocus={
-                            summaryVisible && returningChild?.version === selectionVersion
-                              ? returningChild.id
-                              : undefined
+                          model={
+                            turns.findLast(
+                              (turn) => turn.threadId === activeThreadId && turn.modelDisplay,
+                            )?.modelDisplay
                           }
-                          onRestoreChildFocus={restoreParentReadingPosition}
-                          onOpenChanges={() => {
-                            setSummaryMode("open");
-                            setSummaryCoveredByChanges(summaryRoute);
-                            openTools({ tool: "changes" }, summaryTrigger.current);
-                          }}
-                          onEscape={closeSummary}
+                          onClose={closeStatus}
                         />
                       )}
-                    </div>
+                      <div
+                        ref={surface}
+                        id={summaryId}
+                        className="thread-summary-surface"
+                        data-open={summaryVisible}
+                        inert={!summaryVisible}
+                        aria-hidden={!summaryVisible}
+                        hidden={!summaryVisible && !keepSummary}
+                      >
+                        {(autoSummary || summaryVisible || summaryCovered || keepSummary) && (
+                          <ThreadSummary
+                            key={summaryRoute}
+                            repository={repository}
+                            visible={summaryVisible && !expanded}
+                            onContentChange={onContentChange}
+                            turns={turns}
+                            onAddSource={onAddSource}
+                            threadId={activeThreadId}
+                            isChildThread={Boolean(childParent)}
+                            workspace={workspace}
+                            onOpenSideChat={
+                              !projectless && !projectSelectionPending
+                                ? (thread, opener) =>
+                                    openTools(
+                                      { tool: "sidechat", parentThreadId: activeThreadId, thread },
+                                      opener,
+                                    )
+                                : undefined
+                            }
+                            onOpenChild={projectless ? undefined : openChild}
+                            childNavigationBlocked={busy || projectSelectionPending}
+                            restoreChildFocus={
+                              summaryVisible && returningChild?.version === selectionVersion
+                                ? returningChild.id
+                                : undefined
+                            }
+                            onRestoreChildFocus={restoreParentReadingPosition}
+                            onOpenChanges={() => {
+                              setSummaryMode("open");
+                              setSummaryCoveredByChanges(summaryRoute);
+                              openTools({ tool: "changes" }, summaryTrigger.current);
+                            }}
+                            onEscape={closeSummary}
+                          />
+                        )}
+                      </div>
+                    </>
                   );
                 }
               : undefined,
@@ -662,7 +709,7 @@ export function ProjectWorkbench({
         </div>
         {(!projectless || hasTurnReview || open) && (
           <ProjectTools
-            onSideChatPresence={setHasSideChat}
+            parentThreadId={activeThreadId ?? undefined}
             onChangesActive={onChangesActive}
             sideDrafts={sideDrafts}
             key={workspace.path}

@@ -46,6 +46,7 @@ export function TabStrip({
   sideChatLabel,
   terminalPath,
   onSelect,
+  canClose,
   onClose,
 }: {
   tabs: ToolTab[];
@@ -59,6 +60,7 @@ export function TabStrip({
   sideChatLabel: (tab: SideChatTab) => string;
   terminalPath: string;
   onSelect: (tool: ToolTab) => void;
+  canClose: (tool: ToolTab) => boolean;
   onClose: (tool: ToolTab) => void;
 }) {
   const refs = useRef<Partial<Record<ToolTab, HTMLButtonElement | null>>>({});
@@ -77,6 +79,7 @@ export function TabStrip({
   return (
     <div className="tools-tab-list" role="tablist" aria-label="项目工具标签">
       {tabs.map((tool, index) => {
+        const closable = canClose(tool);
         const blank = isBlankTab(tool);
         const file = isFileTab(tool);
         const sideChat = isSideChatTab(tool);
@@ -111,7 +114,9 @@ export function TabStrip({
               title={tool === "terminal" ? terminalPath : file ? path : undefined}
               aria-selected={active === tool}
               aria-controls={`${id}-panel-${tool}`}
-              aria-keyshortcuts={kind === "browser" ? "Delete Shift+F10" : "Delete"}
+              aria-keyshortcuts={
+                kind === "browser" ? "Delete Shift+F10" : closable ? "Delete" : undefined
+              }
               aria-haspopup={kind === "browser" && onBrowserMenu ? "menu" : undefined}
               tabIndex={active === tool ? 0 : -1}
               ref={(el) => {
@@ -155,7 +160,7 @@ export function TabStrip({
                 }
                 if (e.key === "Delete") {
                   e.preventDefault();
-                  onClose(tool);
+                  if (closable) onClose(tool);
                 }
               }}
             >
@@ -172,6 +177,7 @@ export function TabStrip({
             <button
               type="button"
               className="tools-tab-close"
+              disabled={!closable}
               tabIndex={-1}
               aria-label={`关闭${blank ? label : label + "标签"}`}
               data-hover-tag={`关闭${blank ? label : label + "标签"}`}

@@ -18,7 +18,11 @@ export type SideChatApproval = Extract<
 export type SideChatQuestion = Extract<PlanQuestionEvent, { type: "planQuestionRequested" }>;
 export type SideChatSummary = { files: string[]; servers: string[]; children: string[] };
 
-// The window owner supplies the verified workspace; no main-thread identity crosses this boundary.
+export type AttachedThreadQuery = { workspacePath: string; parentThreadId: string };
+export type AttachedHistoryQuery = AttachedThreadQuery & { threadId: string; before?: string };
+export type AttachedThreadSummary = { id: string; title: string };
+
+// The parent is a requested route; only the host may authorize it.
 export type SideChatRequest = {
   computerUse?: true;
   workspacePath: string;
@@ -29,6 +33,7 @@ export type SideChatRequest = {
   options?: TurnOptions;
   conversationId?: string;
   permissionMode?: MainChatPermissionMode;
+  parentThreadId?: string;
   expectedThreadId?: string | null;
 };
 export type SideChatProgress = {

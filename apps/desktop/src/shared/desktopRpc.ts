@@ -228,6 +228,14 @@ export type DesktopRPC = {
           params: { workspacePath?: string; startup?: true; recover?: true };
           response: ComposerModel[] | import("./composer/composerModel.ts").ComposerCatalog;
         };
+        listAttachedThreads: {
+          params: import("./conversation/sidechat.ts").AttachedThreadQuery;
+          response: import("./conversation/sidechat.ts").AttachedThreadSummary[];
+        };
+        readAttachedThread: {
+          params: import("./conversation/sidechat.ts").AttachedHistoryQuery;
+          response: import("./conversation/conversation.ts").RestoredTurn[];
+        };
         sendSideChat: { params: SideChatRequest; response: SideChatResult };
         resetSideChat: {
           params: { workspacePath: string; conversationId?: string; detach?: true };
@@ -656,6 +664,7 @@ export type DesktopRPC = {
       desktopCatalogChanged: DesktopCatalogChanged;
       desktopProviderChanged: import("./settings/providerSettings.ts").ProviderChange;
       appUpdateChanged: null;
+      cliUpdateChanged: import("./app/cliManagement.ts").CliUpdateNotice;
       agentDiagnosticsChanged: DiagnosticsStatus;
       desktopResourcesChanged: null;
       desktopNoticeAdded: import("./app/notifications.ts").DesktopNotice;

@@ -12,6 +12,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+import { listAttachedThreads } from "@renderer/services/conversations/sidechat";
 import { getGitWorktreeStatus } from "@renderer/services/projectTools/gitWorktree";
 import { fileIcon, ToolIcon } from "@renderer/features/projectTools/components/ToolIcon";
 import { ResourceIcon } from "@renderer/features/composer/components/resources/ResourceMention";
@@ -170,6 +171,43 @@ type SummaryAttachmentGroup = {
   files?: RestoredTurn["fileAttachments"];
 };
 
+type AttachedThread = { id: string; title: string };
+const attachedThreadsChanged = "codexbun:attached-threads-changed";
+
+function useAttachedThreads(workspacePath: string, parentThreadId: string, enabled: boolean) {
+  const [result, setResult] = useState<{
+    workspacePath: string;
+    parentThreadId: string;
+    threads: AttachedThread[];
+  }>();
+  useEffect(() => {
+    if (!enabled) return;
+    let current = true;
+    let generation = 0;
+    const refresh = async () => {
+      const request = ++generation;
+      try {
+        const threads = await listAttachedThreads({ workspacePath, parentThreadId });
+        if (current && request === generation)
+          setResult({ workspacePath, parentThreadId, threads });
+      } catch {
+        // Keep the last successful list for this parent on a transient refresh failure.
+      }
+    };
+    window.addEventListener(attachedThreadsChanged, refresh);
+    void refresh();
+    return () => {
+      current = false;
+      window.removeEventListener(attachedThreadsChanged, refresh);
+    };
+  }, [workspacePath, parentThreadId, enabled]);
+  return enabled &&
+    result?.workspacePath === workspacePath &&
+    result.parentThreadId === parentThreadId
+    ? result.threads
+    : [];
+}
+
 export function ThreadSummary({
   repository,
   workspace,
@@ -200,7 +238,7 @@ export function ThreadSummary({
   onContentChange: (available: boolean) => void;
   onAddSource?: () => void;
   onOpenChanges: () => void;
-  onOpenSideChat?: () => void;
+  onOpenSideChat?: (thread: AttachedThread, opener: HTMLButtonElement) => void;
   onOpenChild?: (childId: string, name?: string) => Promise<boolean>;
   childNavigationBlocked?: boolean;
   restoreChildFocus?: string;
@@ -219,6 +257,7 @@ export function ThreadSummary({
   );
   const latestTurn = turns?.findLast((turn) => turn.threadId === threadId && turn.turnId);
   const [allSources, setAllSources] = useState(false);
+  const attachedThreads = useAttachedThreads(workspace.path, threadId, Boolean(onOpenSideChat));
   const sourceIcons = useSummarySourceIcons(
     workspace.path,
     visible && sources.mcpServers.length > 0,
@@ -304,7 +343,7 @@ export function ThreadSummary({
     Boolean(task) ||
     hasSources ||
     childIds.length > 0 ||
-    Boolean(onOpenSideChat) ||
+    attachedThreads.length > 0 ||
     (repository.phase === "ready" && repository.autoOpen);
   useLayoutEffect(() => onContentChange(available), [available, onContentChange]);
   return (
@@ -426,12 +465,19 @@ export function ThreadSummary({
           )}
         </SummarySection>
       )}
-      {onOpenSideChat && (
+      {onOpenSideChat && attachedThreads.length > 0 && (
         <SummarySection title={messages.sideChat}>
-          <button type="button" className="thread-summary-repo" onClick={onOpenSideChat}>
-            <ToolIcon name="sidechat" className="summary-icon summary-icon-sidechat" />
-            {messages.sideChat}
-          </button>
+          {attachedThreads.map((thread) => (
+            <button
+              key={thread.id}
+              type="button"
+              className="thread-summary-repo"
+              onClick={(event) => onOpenSideChat(thread, event.currentTarget)}
+            >
+              <ToolIcon name="chat" className="summary-icon summary-icon-sidechat" />
+              <span className="thread-summary-repo-name">{thread.title}</span>
+            </button>
+          ))}
         </SummarySection>
       )}
       {childIds.length > 0 && (

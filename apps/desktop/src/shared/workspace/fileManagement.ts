@@ -25,6 +25,11 @@ export type FileManagementRequests = {
       workspacePath: string;
       query: string;
       contents: boolean;
+      /**
+       * Rank up to 12 suggestions from the first 20,000 eligible paths in walk order.
+       * Counts refer to that snapshot; contents, cursor, and refresh are ignored.
+       */
+      composer?: true;
       cursor?: number;
       refresh?: boolean;
     };

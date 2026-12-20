@@ -7,7 +7,8 @@ import { createInterface } from "node:readline";
 import { engineEnvironment } from "../runtime/engineEnvironment.ts";
 import { promisify } from "node:util";
 
-import { desktopProviderStore, hasCcsMarker } from "../runtime/providerStore.ts";
+import { connectProvider } from "../providers/providerLaunch.ts";
+import { desktopProviderStore, hasCcsMarker } from "../providers/providerStore.ts";
 import { resolveCodexCommand } from "../runtime/launchCommand.ts";
 import { engineOverrideArgs } from "../runtime/engineOverrides.ts";
 import { engineChoices, type EngineOverrides } from "../../../shared/settings/effectivePolicy.ts";
@@ -25,6 +26,23 @@ export class UnsupportedDiagnosticEngineVersion extends Error {}
 type ToolsConfig = {
   update_plan?: { enabled?: boolean };
   experimental_request_user_input?: { enabled?: boolean };
+};
+
+/** Supported subset of the installed CLI's v2 ThreadForkParams for attached conversations. */
+export type AttachedThreadForkParams = {
+  threadId: string;
+  attachToSource: true;
+  ephemeral: false;
+  excludeTurns: true;
+  cwd: string;
+  runtimeWorkspaceRoots: readonly string[];
+  sandbox: string;
+  approvalPolicy: string;
+  approvalsReviewer: string;
+  config?: Record<string, unknown>;
+  model?: string;
+  modelProvider?: string;
+  developerInstructions?: string;
 };
 
 export type Packet = {
@@ -122,6 +140,7 @@ export type Packet = {
       id: string;
       updatedAt?: number;
       parentThreadId?: unknown;
+      // Persisted attachment owner, not fork or subagent ancestry.
       attachedToThreadId?: unknown;
       source?: unknown;
       status?: unknown;
@@ -356,31 +375,35 @@ async function startAppServer(
     profile && !computerReview
       ? await checkProviderSource(cwd, binary, signal, options.resumeThreadId)
       : undefined;
-  const launch =
+  const providerConfig =
     store && profile
       ? await store.launch(profile, computerReview ? options.reviewProviderId : saved?.providerId)
       : undefined;
   signal?.throwIfAborted();
+  const engineEnv = engineEnvironment(!updateProbe && !providerConfig);
+  const overrides = engineOverrideArgs(options.engineOverrides);
+  const launch = providerConfig && connectProvider(providerConfig);
   const childEnv = updateProbe
-    ? { ...engineEnvironment(false), CODEX_HOME: cwd }
-    : { ...engineEnvironment(!launch), ...launch?.env, ...office?.env };
-  const child = spawn(
-    file,
-    [
-      ...prefix,
-      ...(launch?.args ?? []),
-      ...engineOverrideArgs(options.engineOverrides),
-      ...(office?.args ?? []),
-      "app-server",
-    ],
-    {
-      env: childEnv,
-      cwd,
-      windowsHide: true,
-      // Engine diagnostics may echo submitted input; do not forward them to the host log.
-      stdio: ["pipe", "pipe", "ignore"],
-    },
-  );
+    ? { ...engineEnv, CODEX_HOME: cwd }
+    : { ...engineEnv, ...launch?.env, ...office?.env };
+  const child = (() => {
+    try {
+      return spawn(
+        file,
+        [...prefix, ...(launch?.args ?? []), ...overrides, ...(office?.args ?? []), "app-server"],
+        {
+          env: childEnv,
+          cwd,
+          windowsHide: true,
+          // Engine diagnostics may echo submitted input; do not forward them to the host log.
+          stdio: ["pipe", "pipe", "ignore"],
+        },
+      );
+    } catch (error) {
+      launch?.close?.();
+      throw error;
+    }
+  })();
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
   const pending = new Map<
     number,
@@ -415,6 +438,7 @@ async function startAppServer(
   function stop(reason: Error, unexpected: boolean) {
     if (stopped) return;
     stopped = reason;
+    launch?.close?.();
     signal?.removeEventListener("abort", abort);
     for (const entry of pending.values()) {
       entry.detach();
@@ -892,7 +916,7 @@ async function startAppServer(
         )
         .digest("hex");
     const reviewConfigSnapshot = computerReview ? snapshot(config) : undefined;
-    const reviewLaunchSnapshot = computerReview ? snapshot(launch) : undefined;
+    const reviewLaunchSnapshot = computerReview ? snapshot(providerConfig) : undefined;
     const reviewEnvironment = computerReview ? snapshot(engineEnvironment(!launch)) : undefined;
     async function revalidateComputerReviewer() {
       if (!computerReview || !reviewIsolationConfig) return false;
@@ -1068,9 +1092,9 @@ async function startAppServer(
           model: launch.model,
           models: launch.models,
           computerRecipientBinding: createHash("sha256")
-            .update(JSON.stringify(["computer-recipient-v1", profile.id, launch.baseUrl]))
+            .update(JSON.stringify(["computer-recipient-v1", profile.id, profile.baseUrl]))
             .digest("hex"),
-          computerRecipientLabel: profile.name + "（" + new URL(launch.baseUrl).host + "）",
+          computerRecipientLabel: profile.name + "（" + new URL(profile.baseUrl).host + "）",
           savedModel:
             saved?.providerId === launch.providerId &&
             saved.model &&

@@ -16,6 +16,7 @@ import { isProjectFileLabel, readProjectFilePreview } from "../../platform/files
 import {
   isChatSubmission,
   isChatOptions,
+  isFileSearchQuery,
   isMobileChatImageMimeType,
   isOp,
   isPermissionMode,
@@ -27,6 +28,7 @@ import {
   type ChatOptions,
   type MobileModel,
   type MobileFileLink,
+  type MobileFileSearchResult,
   type Progress,
   type ResourceCatalog,
   type ThreadTimeline,
@@ -56,6 +58,7 @@ import {
   readProjectTurnOutcome,
 } from "../../codex/threads/projectThreads.ts";
 import { rejectArchivedRoute } from "../../workspace/threads/threadCatalog.ts";
+import { projectFileIndex } from "../../tools/files/projectIndex.ts";
 import { browseComposerResource } from "../../codex/resources/resourceBrowse.ts";
 import {
   sameComposerResource,
@@ -86,6 +89,7 @@ function mobileCatalog(catalog: ComposerResourceList): ResourceCatalog {
 type Host = ApprovalHost &
   QuestionHost & {
     attachmentDirectory?: string;
+    fileIndexDirectory?: string;
     fullAccessAvailable?: () => boolean;
     readLoadedExecution?: ReadLoadedExecution;
     interruptTurn?(target: InterruptTurn): Promise<unknown>;
@@ -143,6 +147,8 @@ export function chatBridge(
   const receipts = operationReceipts(receiptPath);
   const attachmentPreviews = mobileAttachmentPreviews((...parts) => receipts.identity(...parts));
   const owner = new AbortController();
+  let fileIndex: ReturnType<typeof projectFileIndex> | undefined;
+  let pendingFileSearches = 0;
   const approvals = mobileApprovals(host, owner.signal);
   const directory = mobileChatDirectory({
     store,
@@ -607,15 +613,35 @@ export function chatBridge(
     if (input.action === "notifications") return responses.snapshot(input.text === "events");
     if (input.action === "projects") return directory.directory();
     if (input.action === "threads") return directory.listThreads(input.route);
-    const r = typeof input.route === "string" ? directory.route(input.route) : undefined;
+    const route = input.route;
+    if (typeof route !== "string") throw Error("rejected");
+    const r = directory.route(route);
     if (!r || !store.savedPaths().includes(r.path)) throw new Error("rejected");
     if (r.approvalOnly) {
       if (input.action === "timeline" || input.action === "history") return { lines: [] };
       if (input.action !== "approvals" && input.action !== "decideApproval")
         throw Error("rejected");
     }
+    if (input.action === "fileSearch") {
+      if (!host.fileIndexDirectory || !isFileSearchQuery(input.text)) throw Error("rejected");
+      assertRoute(route, r);
+      if (pendingFileSearches >= 4) throw Error("busy");
+      pendingFileSearches++;
+      try {
+        fileIndex ??= projectFileIndex(host.fileIndexDirectory, owner.signal);
+        const { matches } = await fileIndex.suggest(r.path, input.text.trim());
+        assertRoute(route, r);
+        return {
+          paths: matches
+            .map(({ path }) => path)
+            .filter(isProjectFileLabel)
+            .slice(0, 12),
+        } satisfies MobileFileSearchResult;
+      } finally {
+        pendingFileSearches--;
+      }
+    }
     if (input.action === "questions" || input.action === "answerQuestion") {
-      const route = String(input.route);
       assertRoute(route, r);
       if (input.action === "questions") return questions.list(r.path, r.id, input.text);
       return questions.answer(
@@ -1123,6 +1149,7 @@ export function chatBridge(
     approvals,
     close() {
       owner.abort();
+      const closeFileIndex = fileIndex?.close();
       questions.clear();
       timelineCursors.clear();
       editPages.clear();
@@ -1134,6 +1161,7 @@ export function chatBridge(
       terminal.clear();
       creations.clear();
       receipts.close();
+      return closeFileIndex;
     },
   };
 }

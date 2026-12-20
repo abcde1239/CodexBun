@@ -1,6 +1,6 @@
 export type UpdateMode = "download" | "notify" | "manual";
 export type UpdateAction =
-  | { action: "read" | "check" | "download" | "reveal" | "cancel" }
+  | { action: "read" | "check" | "download" | "reveal" | "install" | "cancel" }
   | { action: "mode"; mode: UpdateMode };
 export type UpdateState = {
   mode: UpdateMode;
@@ -11,6 +11,7 @@ export type UpdateState = {
     | "latest"
     | "available"
     | "downloading"
+    | "installing"
     | "ready"
     | "error";
   checkedAt?: number;

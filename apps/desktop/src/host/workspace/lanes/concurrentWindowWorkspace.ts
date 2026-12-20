@@ -357,6 +357,8 @@ export function createConcurrentWindowWorkspace(
     listComposerCatalog: forward((host) => host.listComposerCatalog),
     listComposerModels: forward((host) => host.listComposerModels),
     getPlanModeAvailability: forward((host) => host.getPlanModeAvailability),
+    listAttachedThreads: forward((host) => host.listAttachedThreads),
+    readAttachedThread: forward((host) => host.readAttachedThread),
     async sendSideChat(request) {
       // Switching the selected main thread within the project does not invalidate this receipt.
       const result = await foreground().host.sendSideChat(request);

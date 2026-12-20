@@ -13,6 +13,8 @@ export function chatRequests(workspace: WindowWorkspace) {
     readComposerResourceTarget: workspace.readComposerResourceTarget,
     listMcpDirectory: workspace.listMcpDirectory,
     getPlanModeAvailability: workspace.getPlanModeAvailability,
+    listAttachedThreads: workspace.listAttachedThreads,
+    readAttachedThread: workspace.readAttachedThread,
     sendSideChat: workspace.sendSideChat,
     resetSideChat: workspace.resetSideChat,
     getViewedImage: workspace.getViewedImage,

@@ -1,5 +1,6 @@
 import { diagnostics } from "../observability/diagnostics.ts";
 import { agentDiagnosticsRequests } from "./rpc/agentDiagnosticsRequests.ts";
+import { launchVerifiedUpdate } from "../../platform/windows/updates/install.ts";
 import { createAppUpdates } from "../updates/appUpdates.ts";
 import desktopPackage from "../../../../package.json" with { type: "json" };
 import { createAgentThemeTool } from "../../tools/themes/agentThemeTool";
@@ -52,7 +53,7 @@ import { mkdir, lstat, realpath } from "node:fs/promises";
 import { localLocation } from "@shared/workspace/localLocation.ts";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { createProviderStore, installProviderStore } from "../../codex/runtime/providerStore.ts";
+import { createProviderStore, installProviderStore } from "../../codex/providers/providerStore.ts";
 import { createStartupModelCatalog } from "../../codex/runtime/startupModelCatalog.ts";
 import { createDesktopMobileRuntime } from "../mobile/desktopMobileRuntime.ts";
 import { createArtifactReceipts } from "../../codex/turns/artifactReceipts.ts";
@@ -117,6 +118,24 @@ export async function openWorkspaceWindow(
       process.arch === "x64" &&
       sdk.BuildConfig.getSync().channel === "stable",
     reveal: (path) => Utils.showItemInFolder(path),
+    installation: {
+      async confirm(version) {
+        if (closing || backgrounded) return false;
+        const { response } = await Utils.showMessageBox({
+          type: "warning",
+          title: "更新 CodexBun",
+          message: `现在重启并更新至 ${version}？`,
+          detail: "正在运行的任务会中断。请先保存工作，安装完成后将自动重新打开 CodexBun。",
+          // Native dialog fallback returns zero. Only an explicit second choice may exit.
+          buttons: ["稍后", "重启并更新"],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        return !closing && response === 1;
+      },
+      launch: launchVerifiedUpdate,
+      quit,
+    },
     onChange: () => {
       if (!closing) rpc.send.appUpdateChanged(null);
     },
@@ -126,7 +145,7 @@ export async function openWorkspaceWindow(
         Utils.showNotification({
           title: `CodexBun ${version}`,
           body: ready
-            ? "更新已下载，在设置 → 关于中查看安装包。"
+            ? "更新已下载，在设置 → 关于中重启并更新。"
             : "有新版本可用，在设置 → 关于中查看。",
           silent: !preferences.sound,
         });
@@ -144,6 +163,9 @@ export async function openWorkspaceWindow(
         ...(process.platform === "win32" && { allowedFileTypes: "exe" }),
       }),
     publishResources,
+    (notice) => {
+      if (!closing) rpc.send.cliUpdateChanged(notice);
+    },
   );
   const linkBrowser = createLinkBrowser(sdk);
   let maintenance: ReturnType<typeof setTimeout> | undefined;

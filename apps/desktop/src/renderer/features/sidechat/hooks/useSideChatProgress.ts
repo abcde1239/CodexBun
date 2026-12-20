@@ -1,3 +1,4 @@
+import { recordRetry, type RetryHistory } from "@renderer/features/threads/utils/retryHistory";
 import { useLayoutEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { subscribeSideChatProgress } from "@renderer/services/conversations/sidechatProgress";
 import { resetSideChat } from "@renderer/services/conversations/sidechat";
@@ -22,8 +23,11 @@ export type SideChatTurn = Pick<
   computerUse?: boolean;
   reply: string;
   connection?: import("@shared/conversation/conversation.ts").TurnConnection;
+  retryHistory?: RetryHistory;
   id: number;
-  started: number;
+  started?: number;
+  restoredStatus?: RestoredTurn["status"];
+  sourceTurnId?: string;
   elapsed?: number;
   generatedArtifacts?: GeneratedArtifactEvent[];
   computerApprovalReceipts?: ComputerApprovalClosed[];
@@ -34,7 +38,7 @@ type Options = {
   workspacePath: string;
   conversationId?: string;
   lastTurnId: number;
-  setThreadId: Dispatch<SetStateAction<string | undefined>>;
+  confirmThread: (id: string) => void;
   setSummary: Dispatch<SetStateAction<SideChatSummary>>;
   setApprovals: Dispatch<SetStateAction<SideChatApproval[]>>;
   setTurns: Dispatch<SetStateAction<SideChatTurn[]>>;
@@ -44,7 +48,7 @@ export function useSideChatProgress({
   workspacePath,
   conversationId,
   lastTurnId,
-  setThreadId,
+  confirmThread,
   setSummary,
   setApprovals,
   setTurns,
@@ -76,14 +80,20 @@ export function useSideChatProgress({
         return;
       target.threadId = message.threadId;
       if (message.turnId === undefined) {
-        if (conversationId) setThreadId(message.threadId);
+        if (conversationId) confirmThread(message.threadId);
         return;
       }
       target.turnId = message.turnId;
       if (conversationId) {
-        setThreadId(message.threadId);
+        confirmThread(message.threadId);
         if (message.summary) setSummary(message.summary);
-        if (message.approvals) setApprovals(message.approvals);
+        if (message.approvals)
+          setApprovals(
+            message.approvals.filter(
+              (approval) =>
+                approval.threadId === message.threadId && approval.turnId === message.turnId,
+            ),
+          );
       }
       setTurns((rows) =>
         rows.map((row) =>
@@ -92,6 +102,9 @@ export function useSideChatProgress({
                 ...row,
                 reply: message.text,
                 connection: message.connection,
+                retryHistory: message.connection
+                  ? recordRetry(row.retryHistory, message.connection, row.connection)
+                  : row.retryHistory,
                 generatedArtifacts: message.generatedArtifacts ?? row.generatedArtifacts,
                 computerApprovalReceipts: mergeComputerApprovalReceipts(
                   row.computerApprovalReceipts,
@@ -123,6 +136,6 @@ export function useSideChatProgress({
       activeRequest.current = null;
       ++operation.current;
     };
-  }, [workspacePath, conversationId, setThreadId, setSummary, setApprovals, setTurns]);
+  }, [workspacePath, conversationId, confirmThread, setSummary, setApprovals, setTurns]);
   return { operation, activeRequest };
 }

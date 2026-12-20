@@ -3,7 +3,7 @@ import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import type { CliUpdateState } from "../../../shared/app/cliManagement.ts";
+import type { CliUpdateNotice, CliUpdateState } from "../../../shared/app/cliManagement.ts";
 import { acquireEnvironmentLock } from "../../platform/storage/fileLease.ts";
 import {
   compareVersions,
@@ -103,7 +103,14 @@ function directory(receipt: Receipt) {
   return receipt.version && receipt.releaseId ? `${receipt.version}-${receipt.releaseId}` : null;
 }
 
-export function createCliUpdater(userData: string) {
+export function createCliUpdater(userData: string, onNotice?: (notice: CliUpdateNotice) => void) {
+  function publish(notice: CliUpdateNotice) {
+    try {
+      onNotice?.(notice);
+    } catch {
+      /* Window lifetime must not affect installation. */
+    }
+  }
   const root = resolve(userData, "codex-cli-updater");
   const stateFile = join(root, "state.json");
   const stage = join(root, "staging");
@@ -204,6 +211,9 @@ export function createCliUpdater(userData: string) {
         let staged: string | null = null;
         if (canInstall) {
           job.phase = "updating";
+          const previousVersion = installed ? receipt.version : path;
+          if (previousVersion && compareVersions(candidate, previousVersion) > 0)
+            publish({ phase: "updating", version: candidate });
           staged = await stageRelease(candidate, stage, home);
           // The system CLI may itself have updated during a large first download.
           const currentPath = installed ? null : await pathVersion(home);
@@ -264,7 +274,10 @@ export function createCliUpdater(userData: string) {
         phase: "error",
         error: message(error),
       }))
-      .finally(() => pending.delete(root));
+      .finally(() => {
+        pending.delete(root);
+        if (progress.phase === "updating") publish(null);
+      });
     pending.set(root, { progress, completion });
     return completion;
   }

@@ -7,6 +7,8 @@ import {
 import {
   isTurnControl,
   isMobileFileLink,
+  isFileSearchQuery,
+  type MobileFileSearchResult,
   isResourceBrowseRequest,
   type ResourceCatalog,
   isMobileApprovalDecision,
@@ -68,6 +70,24 @@ export function sharedChats(
   }
   type Share = { device: string; route: string; key: string; project: string };
   const shares = new Map<string, Share>();
+  async function fileSearch(s: Share, query: string): Promise<MobileFileSearchResult> {
+    const result = await bridge.fileSearch?.(s.route, query.trim());
+    if (!Array.isArray(result?.paths)) throw new Error("unavailable");
+    const paths: string[] = [];
+    for (const path of result.paths) {
+      if (
+        typeof path !== "string" ||
+        !path.trim() ||
+        /^(?:[/\\]|[a-z][a-z\d+.-]*:)/iu.test(path) ||
+        /\p{Cc}/u.test(path) ||
+        path.split(/[/\\]/u).includes("..")
+      )
+        continue;
+      paths.push(path);
+      if (paths.length === 12) break;
+    }
+    return { paths };
+  }
   function projectShares(project: string, device: string) {
     return new Map(
       [...shares.values()]
@@ -366,15 +386,16 @@ export function sharedChats(
         }
       }
       const m =
-        /^\/v1\/threads\/([\da-f-]{36})\/(timeline|history|messages|approvals|questions|file-preview|resource-browse|operations\/([A-Za-z0-9_-]{16,64})|resources\/(apps|skills|plugins))$/.exec(
+        /^\/v1\/threads\/([\da-f-]{36})\/(timeline|history|messages|approvals|questions|file-preview|file-search|resource-browse|operations\/([A-Za-z0-9_-]{16,64})|resources\/(apps|skills|plugins))$/.exec(
           path,
         );
       const s = m && shares.get(m[1]);
       if (!m || !s || s.device !== device) return reply(404);
-      const authorized = () =>
-        shares.get(s.key) === s &&
-        current() === device &&
-        permissions?.(device)?.readProjects !== false;
+      const authorized = () => {
+        if (shares.get(s.key) !== s || current() !== device) return false;
+        const read = permissions?.(device)?.readProjects;
+        return m[2] === "file-search" ? read === true : read !== false;
+      };
       if (!authorized())
         return m[2] === "messages" && req.method === "POST" ? rejectMessage(403) : reply(403);
       try {
@@ -533,6 +554,14 @@ export function sharedChats(
               ? reply(403)
               : reply(error instanceof Error && error.message === "rejected" ? 409 : 503);
           }
+        } else if (m[2] === "file-search" && req.method === "POST" && bridge.fileSearch) {
+          if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
+            return reply(415);
+          const input: unknown = await req.json().catch(() => null);
+          const query = input && typeof input === "object" && "query" in input ? input.query : null;
+          if (!isFileSearchQuery(query)) return reply(400);
+          if (!authorized()) return reply(403);
+          data = await fileSearch(s, query);
         } else if (m[2] === "file-preview" && req.method === "POST" && bridge.filePreview) {
           if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
             return reply(415);

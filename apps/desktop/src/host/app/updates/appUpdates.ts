@@ -14,7 +14,7 @@ import {
   verifiedInstaller,
 } from "../../platform/windows/updates/download.ts";
 
-type Operation = "check" | "restore" | "download" | "reveal";
+type Operation = "check" | "restore" | "download" | "reveal" | "install";
 const isMode = (value: unknown): value is UpdateMode =>
   value === "manual" || value === "download" || value === "notify";
 export function createAppUpdates(options: {
@@ -22,6 +22,11 @@ export function createAppUpdates(options: {
   version: string;
   enabled: boolean;
   reveal: (path: string) => void;
+  installation?: {
+    confirm(version: string): Promise<boolean>;
+    launch(path: string): Promise<void>;
+    quit(): void;
+  };
   readEnvelope?: typeof fetchEnvelope;
   onChange?: () => void;
   notify?: (version: string, ready: boolean) => void;
@@ -86,7 +91,7 @@ export function createAppUpdates(options: {
     timer = setTimeout(() => begin("check", true), Math.max(60_000, next - Date.now()));
     timer.unref?.();
   }
-  async function run(action: Operation, signal: AbortSignal) {
+  async function run(action: Operation, signal: AbortSignal, background: boolean) {
     if (action === "check" || action === "restore") {
       // Restoring is local only. Neither the saved version nor the file is trusted.
       const raw =
@@ -113,6 +118,7 @@ export function createAppUpdates(options: {
     if (path) {
       if (action === "reveal") options.reveal(path);
       state.phase = "ready";
+      if (action === "download" && !background) await install(signal);
       return;
     }
     if (action === "reveal") throw Error("Missing or invalid download");
@@ -129,7 +135,25 @@ export function createAppUpdates(options: {
       signal.throwIfAborted();
       state.phase = "ready";
       delete state.progress;
+      if (!background) await install(signal);
     } else state.phase = "available";
+  }
+  async function install(signal: AbortSignal) {
+    const installation = options.installation;
+    if (!installation || !release || signal.aborted) return;
+    state.phase = "installing";
+    changed();
+    if (!(await installation.confirm(release.windows.version))) {
+      state.phase = "ready";
+      return;
+    }
+    signal.throwIfAborted();
+    // The file may have changed while the confirmation dialog was open.
+    const path = await verifiedInstaller(directory, release.windows, signal);
+    signal.throwIfAborted();
+    if (!path) throw Error("Missing or invalid download");
+    await installation.launch(path);
+    installation.quit();
   }
   function begin(action: Operation, background = false) {
     if (running || closed || !options.enabled) return;
@@ -139,10 +163,15 @@ export function createAppUpdates(options: {
       release = undefined;
       delete state.version;
     }
-    state.phase = "checking";
+    state.phase = action === "install" ? "installing" : "checking";
     delete state.progress;
     changed();
-    void run(action, owner.signal)
+    const signal = owner.signal;
+    const operation =
+      action === "install"
+        ? Promise.resolve().then(() => install(signal))
+        : run(action, signal, background);
+    void operation
       .then(() => {
         if (
           owner.signal.aborted ||
@@ -213,10 +242,12 @@ export function createAppUpdates(options: {
           if (!isMode(command.mode)) throw Error("Invalid update preference");
           save(command.mode);
           state.mode = command.mode;
-          if (state.phase === "available" && state.mode === "download") begin("download");
+          if (state.phase === "available" && state.mode === "download") begin("download", true);
           else schedule();
         } else if (command.action === "check") begin("check");
         else if (command.action === "download" && state.phase === "available") begin("download");
+        else if (command.action === "install" && state.phase === "ready" && options.installation)
+          begin("install");
         else if (command.action === "reveal" && state.phase === "ready") begin("reveal");
       }
       return { ...state };

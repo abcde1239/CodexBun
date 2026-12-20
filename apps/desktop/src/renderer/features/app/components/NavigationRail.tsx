@@ -6,6 +6,7 @@ import { SettingsButton } from "@renderer/features/settings/components/controls/
 export function NavigationRail({
   onShowProjects,
   onOpenSettings,
+  updateButton,
   expanded,
   onOpenUsage,
   usageOpen,
@@ -14,6 +15,7 @@ export function NavigationRail({
   onOpenPlugins,
 }: {
   onShowProjects: () => void;
+  updateButton?: React.ReactNode;
   onOpenSettings: () => void;
   onOpenUsage?: () => void;
   usageOpen?: boolean;
@@ -73,6 +75,7 @@ export function NavigationRail({
         )}
       </div>
       <div className="navigation-rail-bottom">
+        {updateButton}
         <SettingsButton iconOnly current={settingsOpen} onOpen={onOpenSettings} />
       </div>
     </nav>

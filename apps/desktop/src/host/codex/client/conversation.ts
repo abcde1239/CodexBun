@@ -81,7 +81,12 @@ import {
 } from "../resources/composerResources.ts";
 import { createFileApprovals } from "../turns/fileApprovals.ts";
 import { clarifySpec } from "../turns/clarify.ts";
-import { openAppServer, type FileApprovalReply, type Packet } from "./appServer.ts";
+import {
+  openAppServer,
+  type AttachedThreadForkParams,
+  type FileApprovalReply,
+  type Packet,
+} from "./appServer.ts";
 import { optInToNativeMemory } from "../resources/nativeMemory.ts";
 import { revertForEdit } from "../turns/editResend.ts";
 import { createDesktopToolTurn, unavailableDesktopTool } from "../turns/desktopToolProtocol.ts";
@@ -104,6 +109,7 @@ import type {
   ChildThreadsCreatedEvent,
   CollabActivityEvent,
   ConversationEvent,
+  TurnContextUsage,
   DecideFileApproval,
   DecideCommandApproval,
   RestoredTurn,
@@ -131,6 +137,8 @@ export type ConversationOptions = {
   engineOverrides?: import("../../../shared/settings/effectivePolicy.ts").EngineOverrides;
   binary?: string;
   resumeThreadId?: string;
+  /** Explicit parent of a persistent, independently writable attached conversation. */
+  attachedToThreadId?: string;
   /** The caller is an explicit, active desktop continuation in a registered project. */
   nativeChildContinuation?: VerifiedChildScope & {
     isCurrent: () => boolean;
@@ -184,6 +192,9 @@ type PendingTurn = {
   failureHint?: { kind: NonNullable<ReturnType<typeof classifyTurnFailure>>; detail: string };
   stopTimer?: ReturnType<typeof setTimeout>;
   dispatched?: boolean;
+  contextUsage?: TurnContextUsage;
+  earlyContextUsageDropped?: true;
+  lastCompactionItemId?: string;
   steering?: AbortController;
   artifactBudget: ReturnType<typeof artifactBudget>;
   artifactIds: Set<string>;
@@ -210,6 +221,21 @@ type PendingTurn = {
   resolve: () => void;
   reject: (reason: Error) => void;
 };
+
+function readTurnContextUsage(value: unknown): TurnContextUsage | undefined {
+  const usage = asRecord(value);
+  const used = asRecord(usage?.last)?.totalTokens;
+  const window = usage?.modelContextWindow;
+  if (
+    typeof used === "number" &&
+    Number.isSafeInteger(used) &&
+    used >= 0 &&
+    typeof window === "number" &&
+    Number.isSafeInteger(window) &&
+    window > 0
+  )
+    return { used, window };
+}
 
 type EarlyCollabItem = { terminal?: { collab: CollabActivityEvent } };
 const MAX_EARLY_COLLAB_ITEMS = 128;
@@ -264,6 +290,7 @@ export async function openConversation({
   engineOverrides,
   binary,
   resumeThreadId,
+  attachedToThreadId,
   nativeChildContinuation,
   initialThreadName,
   useProviderDefault,
@@ -331,6 +358,17 @@ export async function openConversation({
       resumeThreadId !== resumeThreadId.trim())
   )
     throw new Error("Invalid saved Codex thread ID");
+  if (
+    attachedToThreadId !== undefined &&
+    (typeof attachedToThreadId !== "string" ||
+      !attachedToThreadId.trim() ||
+      attachedToThreadId !== attachedToThreadId.trim() ||
+      attachedToThreadId.toLowerCase() === resumeThreadId?.toLowerCase() ||
+      nativeChildContinuation ||
+      ephemeral ||
+      persistentReview)
+  )
+    throw new Error("Invalid attached Codex conversation options");
   if (initialThreadName !== undefined && (resumeThreadId !== undefined || ephemeral))
     throw new Error("Only new persistent threads can be named during creation");
   if (
@@ -356,7 +394,10 @@ export async function openConversation({
   // Only the desktop main-chat owner supplies this observer. The pinned
   // protocol can subscribe to raw responses on thread/start, not thread/resume.
   const recoveryRawEvents =
-    resumeThreadId === undefined && mode === "read-only" && onRecoveryPacket !== undefined;
+    attachedToThreadId === undefined &&
+    resumeThreadId === undefined &&
+    mode === "read-only" &&
+    onRecoveryPacket !== undefined;
   let history: RestoredTurn[] = [];
   let themeImages: readonly string[] = [];
   let canRevertSavedHistory = false;
@@ -480,16 +521,26 @@ export async function openConversation({
     }
   }
 
-  function receive(packet: Packet, reply?: FileApprovalReply) {
+  function receive(packet: Packet, reply?: FileApprovalReply, replayed = false) {
     const { method, params } = packet;
     if (!params || params.threadId !== threadId) return reply?.("decline");
     if (!reply && method === "thread/tokenUsage/updated") {
-      if (!onUsage || !threadId || signal?.aborted || disconnected) return;
-      // A resumed engine can replay the previous turn's usage before we submit anything.
-      if (lastOwnedTurn && params.turnId === lastOwnedTurn)
-        observeUsage(onUsage, threadId, params.turnId, params.tokenUsage, usageIdentity);
-      else if (active?.dispatched && !active.id && active.early.length < 128)
-        active.early.push({ packet });
+      if (!threadId || signal?.aborted || disconnected) return;
+      // Live context is scoped to the active receipt, not the accounting observer's last turn.
+      if (
+        active?.id &&
+        params.turnId === active.id &&
+        !(replayed && active.earlyContextUsageDropped)
+      )
+        active.contextUsage = readTurnContextUsage(params.tokenUsage);
+      if (lastOwnedTurn && params.turnId === lastOwnedTurn) {
+        if (onUsage)
+          observeUsage(onUsage, threadId, params.turnId, params.tokenUsage, usageIdentity);
+      } else if (active?.dispatched && !active.id) {
+        // Replay in order only after the turn/start receipt binds this submission.
+        if (active.early.length < 128) active.early.push({ packet });
+        else active.earlyContextUsageDropped = true;
+      }
       return;
     }
     if (!reply && method === "model/rerouted") {
@@ -611,6 +662,7 @@ export async function openConversation({
             threadId,
             turnId,
             ...(durationMs === undefined ? {} : { durationMs }),
+            ...(turn.contextUsage && { contextUsage: turn.contextUsage }),
           },
           takeSupplementalTerminal,
         );
@@ -698,6 +750,12 @@ export async function openConversation({
         ? readContextCompactionEvent(params.item, threadId, turnId, method)
         : undefined);
     if (tool) {
+      if (tool.type === "contextCompaction" && active.lastCompactionItemId !== tool.itemId) {
+        // The engine emits recomputed usage before item/completed. Reset on first sight,
+        // not on completion of the same item, so the new count can survive that ordering.
+        active.lastCompactionItemId = tool.itemId;
+        active.contextUsage = undefined;
+      }
       onEvent(tool);
       return;
     }
@@ -741,7 +799,11 @@ export async function openConversation({
   const server = await openAppServer({
     engineOverrides,
     resumeThreadId,
-    planDefaults: requireCanonicalWorkspace && !!onRecoveryPacket && !localChat,
+    planDefaults:
+      attachedToThreadId === undefined &&
+      requireCanonicalWorkspace &&
+      !!onRecoveryPacket &&
+      !localChat,
     // The lane can consume questions, but its turn is not bound when opening a thread.
     defaultModeQuestions: Boolean(enableDefaultQuestions) && !ephemeral && !persistentReview,
     conversation: true,
@@ -874,7 +936,11 @@ export async function openConversation({
         (resumed ? !provider.models.includes(result.model) : result.model !== provider.model))
     )
       throw new ConversationProviderMismatch("引擎未确认所选供应商和模型，未发送消息。");
-    if (resumed && configuredProviderId && result?.modelProvider !== configuredProviderId)
+    if (
+      (resumed || attachedToThreadId !== undefined) &&
+      configuredProviderId &&
+      result?.modelProvider !== configuredProviderId
+    )
       throw new ConversationProviderMismatch("引擎未确认当前供应商，未发送消息。");
   }
   try {
@@ -904,7 +970,13 @@ export async function openConversation({
         : undefined;
     if (checkLoadedBudgetOwner) signal?.throwIfAborted();
     // Only a registered, persistent main-chat lane may add a CodexBun Memory default.
-    if (requireCanonicalWorkspace && onRecoveryPacket && !localChat && mode === "read-only")
+    if (
+      attachedToThreadId === undefined &&
+      requireCanonicalWorkspace &&
+      onRecoveryPacket &&
+      !localChat &&
+      mode === "read-only"
+    )
       await optInToNativeMemory(server.request, cwd, resumeThreadId, signal);
     assertFullAccessAvailable(mode, fullAccessAvailable);
     if (resumeThreadId) {
@@ -912,32 +984,48 @@ export async function openConversation({
       assertChildContinuation();
       releaseWriter = trackThreadWriter(resumeThreadId);
     }
+    function openNewThread() {
+      const newThreadConfig =
+        hasDefaults || localChat || agentsConcurrencyLimit !== undefined
+          ? {
+              ...("config" in policy ? policy.config : {}),
+              ...threadDefaults,
+              ...(localChat
+                ? { "memories.use_memories": false, "memories.generate_memories": false }
+                : {}),
+              ...(agentsConcurrencyLimit !== undefined
+                ? { "agents.max_concurrent_threads_per_session": agentsConcurrencyLimit }
+                : {}),
+            }
+          : undefined;
+      if (attachedToThreadId !== undefined)
+        return server.request("thread/fork", {
+          threadId: attachedToThreadId,
+          attachToSource: true,
+          ephemeral: false,
+          excludeTurns: true,
+          cwd,
+          ...policy,
+          ...(configuredProviderId && { modelProvider: configuredProviderId }),
+          ...providerParams,
+          ...routing,
+          ...(newThreadConfig && { config: newThreadConfig }),
+        } satisfies AttachedThreadForkParams);
+      return server.request("thread/start", {
+        cwd,
+        ...(projectId ? { projectId } : {}),
+        ...policy,
+        ...providerParams,
+        ...routing,
+        ...(desktopToolSpecs.length ? { dynamicTools: desktopToolSpecs } : {}),
+        ...(localChat || persistentReview ? { ephemeral } : {}),
+        ...(recoveryRawEvents ? { experimentalRawEvents: true } : {}),
+        ...(newThreadConfig && { config: newThreadConfig }),
+      });
+    }
     const result =
       resumeThreadId === undefined
-        ? await server.request("thread/start", {
-            cwd,
-            ...(projectId ? { projectId } : {}),
-            ...policy,
-            ...providerParams,
-            ...routing,
-            ...(desktopToolSpecs.length ? { dynamicTools: desktopToolSpecs } : {}),
-            ...(localChat || persistentReview ? { ephemeral } : {}),
-            ...(recoveryRawEvents ? { experimentalRawEvents: true } : {}),
-            ...(hasDefaults || localChat || agentsConcurrencyLimit !== undefined
-              ? {
-                  config: {
-                    ...("config" in policy ? policy.config : {}),
-                    ...threadDefaults,
-                    ...(localChat
-                      ? { "memories.use_memories": false, "memories.generate_memories": false }
-                      : {}),
-                    ...(agentsConcurrencyLimit !== undefined
-                      ? { "agents.max_concurrent_threads_per_session": agentsConcurrencyLimit }
-                      : {}),
-                  },
-                }
-              : {}),
-          })
+        ? await openNewThread()
         : await server
             .request("thread/resume", {
               threadId: resumeThreadId,
@@ -985,7 +1073,17 @@ export async function openConversation({
     if (ephemeral && result?.thread?.ephemeral !== true)
       throw new Error("引擎未确认临时聊天，未发送消息。");
     const loadedThreadId = await verifyThreadPolicy(result, cwd, mode, resumeThreadId);
-    if (nativeChildContinuation) {
+    if (attachedToThreadId !== undefined) {
+      const loaded = result?.thread;
+      if (
+        loaded?.attachedToThreadId !== attachedToThreadId ||
+        loaded.ephemeral !== false ||
+        loadedThreadId.toLowerCase() === attachedToThreadId.toLowerCase()
+      )
+        throw new Error("无法确认附属会话的归属或持久化状态，未发送消息。");
+      // Keep the ordinary writer's spawn/source checks. Attachment ownership is separate.
+      assertRootWriter({ parentThreadId: loaded.parentThreadId, source: loaded.source });
+    } else if (nativeChildContinuation) {
       assertChildContinuation();
       const { parentThreadId, boundParentIds } = nativeChildContinuation;
       if (
@@ -1032,7 +1130,10 @@ export async function openConversation({
   } catch (error) {
     releaseWriter?.();
     // Cleanup must not replace a sanitized ownership failure with a raw transport error.
-    if (resumeThreadId !== undefined && checkResumedBudgetOwner) {
+    if (
+      attachedToThreadId !== undefined ||
+      (resumeThreadId !== undefined && checkResumedBudgetOwner)
+    ) {
       try {
         await close();
       } catch {
@@ -1529,7 +1630,7 @@ export async function openConversation({
                 turn.questions?.request(entry.question, id);
               else entry.question.reply();
             } else if ("artifact" in entry) publishArtifact(turn, entry.artifact);
-            else receive(entry.packet, entry.reply);
+            else receive(entry.packet, entry.reply, true);
           }
           if (active === turn) turn.commands?.bind(id);
         })
@@ -1728,4 +1829,4 @@ export async function openConversation({
     close,
   };
 }
-import { desktopProviderStore } from "../runtime/providerStore.ts";
+import { desktopProviderStore } from "../providers/providerStore.ts";

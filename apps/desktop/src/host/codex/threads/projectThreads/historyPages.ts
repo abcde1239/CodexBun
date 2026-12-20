@@ -66,6 +66,8 @@ export async function verifiedHistoryPage<
   signal: AbortSignal,
   request: HistoryPageRequest,
   readMetadata: () => Promise<T>,
+  // Attached threads are hidden from the ordinary catalog and need a separate ownership receipt.
+  verifyScope?: () => Promise<{ updatedAt?: number } | undefined>,
 ): Promise<{ thread: T & { turns: unknown[] }; before?: string } | undefined> {
   const marker = request.before === undefined ? undefined : cursors.get(request.before);
   if (
@@ -73,10 +75,12 @@ export async function verifiedHistoryPage<
     (!marker || marker.threadId !== threadId || marker.workspace !== workspace)
   )
     throw Error("历史分页已失效，请刷新。");
-  const verify = async () =>
-    (await listProjectThreads(server, workspace, signal, threadId, bound)).find(
-      (row) => row.id === threadId,
-    );
+  const verify =
+    verifyScope ??
+    (async () =>
+      (await listProjectThreads(server, workspace, signal, threadId, bound)).find(
+        (row) => row.id === threadId,
+      ));
   const row = await verify();
   // Named empty chats and child chats need the existing dedicated identity checks.
   if (!row) {
@@ -173,6 +177,7 @@ export async function verifiedHistoryPage<
         signal,
         { ...request, fresh: true },
         readMetadata,
+        verifyScope,
       );
     ttl = 0;
   }

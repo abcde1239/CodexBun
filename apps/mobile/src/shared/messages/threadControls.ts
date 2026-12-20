@@ -1,3 +1,4 @@
+import type { PermissionMode } from "@codexbun/mobile-protocol/chats";
 import { selectMessages } from "@codexbun/presentation/locale";
 
 export const threadControlsMessages = selectMessages({
@@ -47,8 +48,35 @@ export const threadControlsMessages = selectMessages({
     retry: "重试",
     clearEffortOverride: "清除推理强度覆盖",
     model: "模型",
+    threadStatus: "会话状态",
+    closeThreadStatus: "关闭会话状态",
+    conversationHistory: "消息同步",
+    historyLoading: "正在同步…",
+    historyReady: "已载入",
+    historyError: "同步失败",
+    nextSendSettings: "发送设置",
     commandStatusWithExitCode: (status: string, code: number, notStarted: boolean) =>
       notStarted ? `${status} · 引擎返回码 ${code}` : `${status} · 退出码 ${code}`,
     effectivePermission: (permission: string) => `当前生效：${permission}`,
   },
 });
+
+const effortLabels: Record<string, string> = {
+  none: threadControlsMessages.noEffort,
+  minimal: threadControlsMessages.minimalEffort,
+  low: threadControlsMessages.lowEffort,
+  medium: threadControlsMessages.mediumEffort,
+  high: threadControlsMessages.highEffort,
+  xhigh: threadControlsMessages.extraHighEffort,
+  max: threadControlsMessages.maxEffort,
+  ultra: threadControlsMessages.ultraEffort,
+};
+export const effortLabel = (id: string) =>
+  Object.hasOwn(effortLabels, id) ? effortLabels[id] : id;
+
+export const permissionLabels: Record<PermissionMode, string> = {
+  "read-only": threadControlsMessages.readOnly,
+  "request-approval": threadControlsMessages.requestApproval,
+  "auto-review": threadControlsMessages.autoReview,
+  "full-access": threadControlsMessages.fullAccess,
+};

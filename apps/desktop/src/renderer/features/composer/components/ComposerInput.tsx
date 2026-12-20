@@ -1,5 +1,6 @@
 import { useComposerControlShortcuts } from "@renderer/features/settings/preferences/composerMarkdownPreference";
 import {
+  Fragment,
   useId,
   useLayoutEffect,
   useRef,
@@ -9,6 +10,10 @@ import {
 } from "react";
 import { useResourceNavigation } from "../resourceNavigation";
 import { ComposerResourceText } from "./resources/ComposerResourceDraft";
+import { themeMention, type ToolMention } from "../hooks/useComposerToolMention";
+import { ToolIcon, fileIcon } from "@renderer/features/projectTools/components/ToolIcon";
+import type { ProjectPathMarker } from "../hooks/useComposerProjectPathMarkers";
+import { ThemeIcon } from "./controls/ThemeIcon";
 import { ComputerIcon } from "./controls/ComputerIcon";
 import { iconSpace, type projectDraft } from "./resources/inlineResourceDraft";
 import type { ComposerSubmitMode } from "@renderer/features/settings/preferences/composerSubmitPreference";
@@ -22,13 +27,15 @@ type ComposerInputProps = {
   suggestions?: { id?: string; activeId?: string; content: ReactNode };
   draft: string;
   inlineDraft?: ReturnType<typeof projectDraft>;
-  computerMention?: string;
+  toolMention?: ToolMention;
+  projectPaths: readonly ProjectPathMarker[];
+  onOpenProjectFile?: (path: string) => void;
   placeholder?: string;
   actionsBlocked: boolean;
   allowSubmitWhileBlocked?: boolean;
   hintId: string;
   submitMode: ComposerSubmitMode;
-  onEdit: (value: string, caret?: number) => void;
+  onEdit: (value: string, caret?: number, inputEvent?: Event) => void;
   attachments: ReactNode;
   leadingAction: ReactNode;
   children: ReactNode;
@@ -43,7 +50,9 @@ export function ComposerInput({
   suggestions,
   draft,
   inlineDraft,
-  computerMention,
+  toolMention,
+  projectPaths,
+  onOpenProjectFile,
   placeholder = "问问 CodexBun",
   actionsBlocked,
   allowSubmitWhileBlocked = false,
@@ -59,7 +68,51 @@ export function ComposerInput({
   const id = useId();
   const composing = useRef(false);
   const mirror = useRef<HTMLDivElement>(null);
-  const hasInline = Boolean(inlineDraft || computerMention);
+  const theme = toolMention === themeMention;
+  const toolStart = toolMention ? draft.indexOf(toolMention) : -1;
+  const hasInline = Boolean(inlineDraft || toolMention || projectPaths.length);
+  function renderText(start: number, end: number) {
+    let offset = start;
+    const content = projectPaths.map((marker) => {
+      if (!onOpenProjectFile || marker.start < start || marker.end > end) return null;
+      const before = draft.slice(offset, marker.start);
+      offset = marker.end;
+      return (
+        <Fragment key={marker.start}>
+          <span aria-hidden="true">{before}</span>
+          <span
+            role="button"
+            tabIndex={0}
+            className="composer-inline-mention"
+            data-kind="file"
+            title={marker.path}
+            aria-label={`打开项目文件 ${marker.path}`}
+            onClick={() => onOpenProjectFile(marker.path)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" && event.key !== " ") return;
+              event.preventDefault();
+              if (!event.repeat) onOpenProjectFile(marker.path);
+            }}
+          >
+            <span className="composer-mention-icon" aria-hidden="true">
+              <span className="composer-mention-marker">{draft[marker.start]}</span>
+              <ToolIcon file name={fileIcon(marker.path)} />
+            </span>
+            {draft.slice(marker.start + 1, marker.end - 1)}
+            <span className="composer-mention-marker" aria-hidden="true">
+              {draft[marker.end - 1]}
+            </span>
+          </span>
+        </Fragment>
+      );
+    });
+    return (
+      <>
+        {content}
+        <span aria-hidden="true">{draft.slice(offset, end)}</span>
+      </>
+    );
+  }
   useLayoutEffect(() => {
     const display = mirror.current;
     const field = display?.nextElementSibling;
@@ -105,29 +158,32 @@ export function ComposerInput({
             {hasInline && (
               <div ref={mirror} className="composer-text-mirror">
                 {inlineDraft && (
-                  <ComposerResourceText workspacePath={workspacePath} draft={inlineDraft} />
+                  <ComposerResourceText
+                    workspacePath={workspacePath}
+                    draft={inlineDraft}
+                    renderText={renderText}
+                  />
                 )}
-                {computerMention && (
+                {toolMention && (
                   <>
-                    <span aria-hidden="true">{draft.slice(0, draft.indexOf(computerMention))}</span>
+                    {renderText(0, toolStart)}
                     <button
                       type="button"
                       className="composer-inline-mention"
-                      data-kind="computer"
-                      aria-label="查看 Computer 电脑操控"
-                      onClick={() => navigate("computer")}
+                      data-kind={theme ? "theme-create" : "computer"}
+                      aria-label={theme ? "查看主题与壁纸" : "查看 Computer 电脑操控"}
+                      onClick={() => navigate(theme ? "theme" : "computer")}
                     >
                       <span className="composer-mention-icon">
                         <span className="composer-mention-marker">@</span>
-                        <ComputerIcon />
+                        {theme ? <ThemeIcon /> : <ComputerIcon />}
                       </span>
-                      {computerMention.slice(1)}
+                      {toolMention.slice(1)}
                     </button>
-                    <span aria-hidden="true">
-                      {draft.slice(draft.indexOf(computerMention) + computerMention.length)}
-                    </span>
+                    {renderText(toolStart + toolMention.length, draft.length)}
                   </>
                 )}
+                {!inlineDraft && !toolMention && renderText(0, draft.length)}
                 <span aria-hidden="true">{"\u200b"}</span>
               </div>
             )}
@@ -147,7 +203,11 @@ export function ComposerInput({
                 if (mirror.current) mirror.current.scrollTop = event.currentTarget.scrollTop;
               }}
               onChange={(event) => {
-                onEdit(event.currentTarget.value, event.currentTarget.selectionEnd);
+                onEdit(
+                  event.currentTarget.value,
+                  event.currentTarget.selectionEnd,
+                  event.nativeEvent,
+                );
                 if (!composing.current && !(event.nativeEvent as InputEvent).isComposing) {
                   onEditorSelection?.(event.currentTarget);
                 }

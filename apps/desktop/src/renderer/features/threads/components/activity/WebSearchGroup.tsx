@@ -17,7 +17,9 @@ export function WebSearchGroup({
         <CommandActivityIcon activity="search" />
         <span className="command-activity-heading">
           <span className="command-activity-title">
-            {running ? "正在搜索网页" : "搜索了网页"}
+            <span className={animate ? "command-activity-sweep" : undefined}>
+              {running ? "正在搜索网页" : "搜索了网页"}
+            </span>
             {items.length > 1 && ` · ${items.length} 次`}
           </span>
         </span>

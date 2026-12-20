@@ -1,5 +1,5 @@
 import { openAppServer } from "../client/appServer.ts";
-import { hasCcsMarker } from "./providerStore.ts";
+import { hasCcsMarker } from "../providers/providerStore.ts";
 
 export function officialProvider(
   config?: Parameters<typeof hasCcsMarker>[0] & {

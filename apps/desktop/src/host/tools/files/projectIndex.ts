@@ -8,16 +8,28 @@ import {
   walkProjectFiles,
 } from "../../platform/files/projectFiles.ts";
 import type { FileIndexResult } from "@shared/workspace/fileManagement.ts";
+import { createProjectPathIndex } from "./projectPathIndex.ts";
 
 type IndexState = {
   version: number;
   updatedAt?: number;
   build?: { done: Promise<void>; owner: AbortSignal };
 };
-const indexes = new Map<string, { windows: number; projects: Map<string, IndexState> }>();
+const indexes = new Map<
+  string,
+  {
+    windows: number;
+    projects: Map<string, IndexState>;
+    paths: ReturnType<typeof createProjectPathIndex>;
+  }
+>();
 
 export function projectFileIndex(base: string, owner: AbortSignal) {
-  const shared = indexes.get(base) ?? { windows: 0, projects: new Map<string, IndexState>() };
+  const shared = indexes.get(base) ?? {
+    windows: 0,
+    projects: new Map<string, IndexState>(),
+    paths: createProjectPathIndex(),
+  };
   indexes.set(base, shared);
   shared.windows++;
   const lifetime = new AbortController();
@@ -118,10 +130,13 @@ export function projectFileIndex(base: string, owner: AbortSignal) {
 
   return {
     invalidate(cwd: string) {
+      shared.paths.invalidate(cwd);
       const state = stateFor(cwd);
       state.version++;
       state.updatedAt = undefined;
     },
+    suggest: (cwd: string, query: string): Promise<FileIndexResult> =>
+      shared.paths.suggest(cwd, query, signal),
     async search(
       cwd: string,
       query: string,
@@ -201,9 +216,11 @@ export function projectFileIndex(base: string, owner: AbortSignal) {
     close() {
       if (closing) return closing;
       lifetime.abort();
-      closing = Promise.allSettled(local).then(() => {
-        if (--shared.windows === 0) indexes.delete(base);
-      });
+      closing = Promise.all([Promise.allSettled(local), shared.paths.waitForOwner(signal)]).then(
+        () => {
+          if (--shared.windows === 0) indexes.delete(base);
+        },
+      );
       return closing;
     },
   };

@@ -44,6 +44,7 @@ type SidebarProps = {
   onActivate: (id: string | null) => Promise<boolean>;
   onRevealMainChat: () => void;
   onOpenUsage?: () => void;
+  updateButton?: React.ReactNode;
   onOpenSettings?: () => void;
   onRefresh: () => void;
   onProjectsRefresh: () => void;
@@ -78,6 +79,7 @@ export function Sidebar({
   onActivate,
   onRevealMainChat,
   onOpenSettings,
+  updateButton,
   onOpenUsage,
   onRefresh,
   onProjectsRefresh,
@@ -420,7 +422,10 @@ export function Sidebar({
       {!rail && (
         <footer className="sidebar-footer">
           <div className="sidebar-environment">{desktop ? "桌面窗口" : "网页预览"}</div>
-          {onOpenSettings && <SettingsButton onOpen={onOpenSettings} />}
+          <div className="sidebar-settings-actions">
+            {onOpenSettings && <SettingsButton onOpen={onOpenSettings} />}
+            {updateButton}
+          </div>
         </footer>
       )}
     </aside>

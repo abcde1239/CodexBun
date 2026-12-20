@@ -6,6 +6,8 @@ import type {
 
 type SettingsDestination =
   | "general"
+  | "about"
+  | "appearance"
   | "shortcuts"
   | "configuration"
   | "computerUse"

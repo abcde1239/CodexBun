@@ -123,7 +123,10 @@ button.thread-summary-trigger {
 .summary-icon-agent {
   color: light-dark(#24674c, #81d6a9);
 }
-.summary-icon-sidechat,
+.thread-summary .summary-icon-sidechat {
+  color: inherit;
+  stroke-width: 1.95;
+}
 .summary-icon-image,
 .summary-icon-react,
 .summary-icon-typescript {

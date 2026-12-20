@@ -2,7 +2,7 @@ import type { ChatOptions, MobileChatAttachment } from "@codexbun/mobile-protoco
 import { type ChatCache } from "../../infrastructure/storage/chatCache";
 import { Header, Icon, usePalette } from "../../shared/ui/Controls";
 import { computerPrompt } from "../composer/composerEdit";
-import { Composer, type ComposerAttachmentAccess } from "../composer/Composer";
+import { Composer, type ComposerAttachmentAccess, type RenderComposer } from "../composer/Composer";
 import { type DraftReference } from "../resources/ResourceMention";
 import { useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Text, View } from "react-native";
@@ -37,7 +37,11 @@ export function NewThreadDraft({
   ) => Promise<void>;
   attachmentAccess: ComposerAttachmentAccess;
   retryAttachmentAccess: () => void;
-  controls: (options: ChatOptions, change: (next: ChatOptions) => void) => ReactNode;
+  controls: (
+    options: ChatOptions,
+    change: (next: ChatOptions) => void,
+    render: RenderComposer,
+  ) => ReactNode;
 }) {
   const c = usePalette();
   const insets = useSafeAreaInsets();
@@ -89,34 +93,37 @@ export function NewThreadDraft({
           {error}
         </Text>
       )}
-      <Composer
-        computerAllowed={computerAllowed}
-        thread=""
-        cache={cache}
-        attachments={attachments}
-        attachmentAccess={creating ? "waiting" : attachmentAccess}
-        attachmentPickerPaused={!active}
-        retryAttachmentAccess={retryAttachmentAccess}
-        changeAttachments={setAttachments}
-        references={references}
-        changeReferences={(value) => {
-          if (!creating) setReferences(value);
-        }}
-        controls={controls(options, setOptions)}
-        draft={text}
-        onFocusChange={setDraftFocused}
-        onChange={(value) => {
-          if (!creating) edit(value);
-        }}
-        onSend={() => void send(text.trim() ? text : "", references, options, attachments)}
-        disabled={
-          !active ||
-          creating ||
-          (!computerPrompt(text, references).trim() && !attachments.length) ||
-          (!!attachments.length && attachmentAccess !== "available")
-        }
-        editable={!creating}
-      />
+      {controls(options, setOptions, (toolbar, commands) => (
+        <Composer
+          computerAllowed={computerAllowed}
+          thread=""
+          cache={cache}
+          attachments={attachments}
+          attachmentAccess={creating ? "waiting" : attachmentAccess}
+          attachmentPickerPaused={!active}
+          retryAttachmentAccess={retryAttachmentAccess}
+          changeAttachments={setAttachments}
+          references={references}
+          changeReferences={(value) => {
+            if (!creating) setReferences(value);
+          }}
+          controls={toolbar}
+          commands={commands}
+          draft={text}
+          onFocusChange={setDraftFocused}
+          onChange={(value) => {
+            if (!creating) edit(value);
+          }}
+          onSend={() => void send(text.trim() ? text : "", references, options, attachments)}
+          disabled={
+            !active ||
+            creating ||
+            (!computerPrompt(text, references).trim() && !attachments.length) ||
+            (!!attachments.length && attachmentAccess !== "available")
+          }
+          editable={!creating}
+        />
+      ))}
     </KeyboardAvoidingView>
   );
 }

@@ -1,8 +1,33 @@
 import type { TurnConnection } from "@shared/conversation/conversation";
 
-export function ConnectionStatus({ connection }: { connection: TurnConnection }) {
+import type { RetryHistory } from "../utils/retryHistory";
+
+export function RetryReasons({ history }: { history: RetryHistory }) {
   return (
-    <details className="turn-connection">
+    <div className="retry-reasons">
+      {history.reasons.map(({ detail, count }, index) => (
+        <div key={index}>
+          {detail}
+          {count > 1 && <span> ×{count}</span>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ConnectionStatus({
+  connection,
+  history,
+  duration,
+}:
+  | { connection: TurnConnection; history?: RetryHistory; duration?: never }
+  | { connection?: never; history: RetryHistory; duration?: string }) {
+  const retrying = connection?.label.startsWith("正在重新连接");
+  return (
+    <details
+      className={connection ? "turn-connection" : "turn-connection retry-history"}
+      data-retrying={retrying || undefined}
+    >
       <summary>
         <svg
           aria-hidden="true"
@@ -14,9 +39,20 @@ export function ConnectionStatus({ connection }: { connection: TurnConnection })
           strokeWidth="1.6"
           strokeLinecap="round"
         >
-          <path d="M2 7Q10 0 18 7M5 10Q10 5.5 15 10M8 13Q10 11 12 13M10 16h.01" />
+          <path d="M2 7Q10 0 18 7" />
+          <path d="M5 10Q10 5.5 15 10" />
+          <path d="M8 13Q10 11 12 13" />
+          <path d="M10 16h.01" />
         </svg>
-        <span role="status">{connection.label}</span>
+        {connection ? (
+          <span role="status" className={retrying ? "activity-sweep" : undefined}>
+            {connection.label}
+          </span>
+        ) : (
+          <span>
+            {duration && `用时 ${duration} · `}重新连接 {history.total} 次
+          </span>
+        )}
         <svg
           aria-hidden="true"
           viewBox="0 0 16 16"
@@ -29,7 +65,11 @@ export function ConnectionStatus({ connection }: { connection: TurnConnection })
           <path d="m4 6 4 4 4-4" />
         </svg>
       </summary>
-      <div>{connection.detail}</div>
+      {history && (!connection || retrying) ? (
+        <RetryReasons history={history} />
+      ) : (
+        <div>{connection?.detail}</div>
+      )}
     </details>
   );
 }

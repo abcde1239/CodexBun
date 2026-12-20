@@ -1,6 +1,7 @@
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { switchingThreadLock } from "@renderer/features/workspaces/utils/projectPickerLock";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { ComposerSlashAction } from "@renderer/features/composer/hooks/useComposerSuggestions";
 import { usePluginPromptHandoff, type NewChatPromptDraft } from "../hooks/usePluginPromptHandoff";
 
 import type { LocalPreparation } from "@shared/git/localChatWorktree.ts";
@@ -309,20 +310,14 @@ export function Home({
       )}
     </>
   );
-  if (showChat)
+  function renderWorkbench(
+    threadActions: ReactNode,
+    threadSlashActions: readonly ComposerSlashAction[],
+  ) {
+    if (!showChat) return null;
     return (
       <ProjectWorkbench
-        threadActions={
-          currentNavigation && (
-            <HeaderThreadActions
-              workspace={workspace}
-              navigation={currentNavigation}
-              busy={busy}
-              projectNavigationLock={projectNavigationLock}
-              refresh={refresh}
-            />
-          )
-        }
+        threadActions={threadActions}
         workspace={workspace}
         preparation={worktreePreparation?.path === path ? worktreePreparation?.value : undefined}
         preparationBlocked={selecting || switching || Boolean(projectNavigationLock)}
@@ -461,7 +456,15 @@ export function Home({
                   onOpenReviewThread={
                     foreground ? (id) => void onActivate(id, { reportError: true }) : undefined
                   }
-                  slashActions={foreground ? slashActions : undefined}
+                  slashActions={
+                    foreground
+                      ? route.path === workspace.path &&
+                        route.threadId === activeThreadId &&
+                        threadSlashActions.length
+                        ? [...(slashActions ?? []), ...threadSlashActions]
+                        : slashActions
+                      : undefined
+                  }
                   navigationPending={
                     foreground &&
                     (selecting ||
@@ -497,6 +500,19 @@ export function Home({
           </>
         )}
       </ProjectWorkbench>
+    );
+  }
+  if (showChat)
+    return (
+      <HeaderThreadActions
+        workspace={workspace}
+        navigation={currentNavigation}
+        busy={busy}
+        projectNavigationLock={projectNavigationLock}
+        commandsBlocked={selecting || switching || !!navigationLock}
+        refresh={refresh}
+        render={renderWorkbench}
+      />
     );
   return (
     <WorkspaceLanding

@@ -189,6 +189,8 @@ export function turnErrorStatus(event: {
 
 export type TurnConnection = { label: string; detail: string };
 
+export type TurnContextUsage = { used: number; window: number };
+
 export type ConversationEvent =
   | { type: "connection"; threadId: string; turnId: string; connection: TurnConnection }
   | CommandApprovalEvent
@@ -215,7 +217,13 @@ export type ConversationEvent =
       fileAttachments?: FileAttachmentDisplay[];
       modelDisplay?: import("../composer/composerModel.ts").ModelDisplay;
     }
-  | { type: "completed" | "interrupted"; threadId: string; turnId: string; durationMs?: number }
+  | {
+      type: "completed" | "interrupted";
+      threadId: string;
+      turnId: string;
+      durationMs?: number;
+      contextUsage?: TurnContextUsage;
+    }
   | {
       type: "delta" | "message";
       threadId: string;

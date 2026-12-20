@@ -20,7 +20,12 @@ import {
 } from "../../codex/threads/childThreadStatus.ts";
 import { rejectComposerResourceHandles } from "../../codex/resources/composerResources.ts";
 import type { MainChatPermissionMode } from "@shared/settings/permissions.ts";
-import type { SideChatRequest } from "@shared/conversation/sidechat.ts";
+import { listAttachedThreads, readAttachedThread } from "../../codex/threads/attachedThreads.ts";
+import type {
+  AttachedThreadQuery,
+  AttachedHistoryQuery,
+  SideChatRequest,
+} from "@shared/conversation/sidechat.ts";
 import { availableSendPolicies } from "../../codex/turns/permissionAdapter.ts";
 import { discoverMcpDirectory } from "../../codex/resources/mcpDirectory.ts";
 import { isArchivedRoute, rejectArchivedRoute } from "../threads/threadCatalog.ts";
@@ -61,6 +66,14 @@ export function createResourceCommands({
       };
     }
     return lastChildRoute.generation;
+  }
+  function attachedOwner({ workspacePath, parentThreadId }: AttachedThreadQuery) {
+    const owner = selectedProject(workspacePath);
+    if (!isCodexThreadId(parentThreadId) || ownedThreadId(owner) !== parentThreadId)
+      throw new Error("侧聊所属会话已切换。");
+    const catalog = store?.projectThreads(owner.path);
+    if (catalog) rejectArchivedRoute(catalog, parentThreadId);
+    return owner;
   }
   function childRoute(workspacePath: string, parent: string, ids: string[]) {
     if (
@@ -293,6 +306,25 @@ export function createResourceCommands({
 
     getPlanModeAvailability: discovery.getPlanModeAvailability,
 
+    async listAttachedThreads(this: void, query: AttachedThreadQuery) {
+      const owner = attachedOwner(query);
+      const rows = await listAttachedThreads(owner.path, query.parentThreadId, options.binary);
+      if (attachedOwner(query) !== owner) throw new Error("侧聊所属会话已切换。");
+      return rows;
+    },
+    async readAttachedThread(this: void, query: AttachedHistoryQuery) {
+      const owner = attachedOwner(query);
+      const turns = await readAttachedThread(
+        owner.path,
+        query.parentThreadId,
+        query.threadId,
+        options.binary,
+        query.before,
+        options.artifactReceipts,
+      );
+      if (attachedOwner(query) !== owner) throw new Error("侧聊所属会话已切换。");
+      return turns;
+    },
     async sendSideChat(this: void, request: SideChatRequest) {
       rejectComposerResourceHandles(request);
       const { workspacePath } = request;
@@ -302,6 +334,9 @@ export function createResourceCommands({
         sideChat.send(
           { ...request, workspacePath: owner.path },
           sideConversationTools(owner, request.requestId, request.computerUse, request.text),
+          (parentThreadId) => {
+            attachedOwner({ workspacePath, parentThreadId });
+          },
         );
       const result = await (request.requestId ? requestIds.issue(request.requestId, send) : send());
       if (!sharedSideChat && (state.windowClosed || state.current?.path !== owner.path))

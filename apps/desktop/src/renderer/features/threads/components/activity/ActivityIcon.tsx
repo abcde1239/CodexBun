@@ -14,8 +14,19 @@ const marks = {
   terminal: (
     <>
       <rect x="1.75" y="1.75" width="12.5" height="12.5" rx="2.5" />
-      <path d="m4.75 5.7 2 2.15-2 2.15" />
-      <path data-activity-part="terminal-cursor" d="M8.75 10.2H11" />
+      <path data-activity-part="terminal-prompt" d="m4.75 5.7 2 2.15-2 2.15M8.75 10.2H11" />
+      <path
+        data-activity-part="terminal-line"
+        data-activity-extra=""
+        pathLength="1"
+        d="M4.5 8H10"
+      />
+      <path
+        data-activity-part="terminal-line"
+        data-activity-extra=""
+        pathLength="1"
+        d="M4.5 11H11.5"
+      />
     </>
   ),
   read: (

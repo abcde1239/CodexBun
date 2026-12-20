@@ -24,6 +24,7 @@ import { parseResourceBrowse } from "../resources/resourceCatalog";
 import { ResourcePreview } from "../resources/ResourcePreview";
 import { LinkedFilePreview } from "../resources/LinkedFilePreview";
 import { ThreadOptions } from "./ThreadControls";
+import { ThreadStatusSheet, useThreadStatus } from "./ThreadStatus";
 import { PendingApprovals } from "../approvals/PendingApprovals";
 import { PendingQuestion } from "../questions/PendingQuestion";
 import { useThreadQuestions } from "../questions/useThreadQuestions";
@@ -134,6 +135,10 @@ export function Thread({
   const [fileLink, openFile] = useState<MobileFileLink | null>(null);
   const loadFile = useCallback(
     (link: MobileFileLink) => request<MobileFilePreview>(b, `/v1/threads/${id}/file-preview`, link),
+    [b, id],
+  );
+  const searchFiles = useCallback(
+    (query: string) => request<{ paths: string[] }>(b, `/v1/threads/${id}/file-search`, { query }),
     [b, id],
   );
   const session = useMemo(() => drafts.thread(projectId, id), [drafts, projectId, id]);
@@ -263,6 +268,10 @@ export function Thread({
   const waitingForPermission =
     permissionPending || (preference === "follow" && historyState === "loading");
   const canBrowse = active && !accessLost && canReadProjects;
+  const browseFiles = canBrowse && visible ? searchFiles : undefined;
+  const status = useThreadStatus(
+    canBrowse && visible && !directory && !editing ? session : undefined,
+  );
   const directoryContext = useMemo(
     () => ({ cache, thread: id, open: canBrowse ? setResourceHandle : undefined }),
     [cache, id, canBrowse],
@@ -641,6 +650,7 @@ export function Thread({
               thread={id}
               cache={cache}
               controls={null}
+              searchFiles={browseFiles}
               draft={editing.text}
               references={editing.references ?? []}
               editLabels={{
@@ -713,67 +723,83 @@ export function Thread({
           busy={busy || !active || !!editing}
         />
       )}
-      <Composer
-        computerAllowed
-        thread={id}
-        cache={cache}
-        attachments={attachments}
-        attachmentAccess={
-          accessLost || !canReadProjects
-            ? "denied"
-            : posting || editing
-              ? "waiting"
-              : !ready || waitingForPermission
-                ? "checking"
-                : attachmentAccess
-        }
-        attachmentPickerPaused={!active || !visible}
-        retryAttachmentAccess={retryCatalog}
-        changeAttachments={setAttachments}
-        references={references}
-        openResource={canBrowse ? setResourceHandle : undefined}
-        changeReferences={setReferences}
-        controls={
-          <ThreadOptions
-            grants={grants}
-            preference={preference ?? "read-only"}
-            permissionMode={permissionMode}
-            permissionError={permissionError}
-            permissionPending={permissionPending}
-            choosePermission={choosePermission}
-            inherited={sessionModel}
-            value={options}
-            disabled={!active || !ready || accessLost}
-            catalog={catalog}
-            error={catalogError}
-            retry={retryCatalog}
-            change={(next) => {
-              cache.preferences.set(id, next);
-              setOptions(next);
-            }}
+      <ThreadOptions
+        grants={grants}
+        preference={preference ?? "read-only"}
+        permissionMode={permissionMode}
+        permissionError={permissionError}
+        permissionPending={permissionPending}
+        choosePermission={choosePermission}
+        inherited={sessionModel}
+        value={options}
+        disabled={!active || !ready || accessLost}
+        catalog={catalog}
+        error={catalogError}
+        retry={retryCatalog}
+        change={(next) => {
+          cache.preferences.set(id, next);
+          setOptions(next);
+        }}
+      >
+        {(toolbar, commands) => (
+          <Composer
+            computerAllowed
+            thread={id}
+            cache={cache}
+            attachments={attachments}
+            attachmentAccess={
+              accessLost || !canReadProjects
+                ? "denied"
+                : posting || editing
+                  ? "waiting"
+                  : !ready || waitingForPermission
+                    ? "checking"
+                    : attachmentAccess
+            }
+            attachmentPickerPaused={!active || !visible}
+            retryAttachmentAccess={retryCatalog}
+            changeAttachments={setAttachments}
+            references={references}
+            openResource={canBrowse ? setResourceHandle : undefined}
+            changeReferences={setReferences}
+            controls={toolbar}
+            commands={status.command ? [...commands, status.command] : commands}
+            searchFiles={editing ? undefined : browseFiles}
+            draft={draft}
+            onChange={edit}
+            initialSelection={editor.selection}
+            restoreSelection={threadState.restoreSelection}
+            onSelectionChange={(selection) =>
+              session.update((state) =>
+                state.draft.selection.start === selection.start &&
+                state.draft.selection.end === selection.end
+                  ? state
+                  : { ...state, restoreSelection: undefined, draft: { ...state.draft, selection } },
+              )
+            }
+            onSend={() => void (op ? control("steer") : send())}
+            running={attempt?.phase === "pending"}
+            onStop={
+              controlMode && active && !accessLost && !busy
+                ? () => void control("interrupt")
+                : undefined
+            }
+            disabled={disabled}
           />
-        }
-        draft={draft}
-        onChange={edit}
-        initialSelection={editor.selection}
-        restoreSelection={threadState.restoreSelection}
-        onSelectionChange={(selection) =>
-          session.update((state) =>
-            state.draft.selection.start === selection.start &&
-            state.draft.selection.end === selection.end
-              ? state
-              : { ...state, restoreSelection: undefined, draft: { ...state.draft, selection } },
-          )
-        }
-        onSend={() => void (op ? control("steer") : send())}
-        running={attempt?.phase === "pending"}
-        onStop={
-          controlMode && active && !accessLost && !busy
-            ? () => void control("interrupt")
-            : undefined
-        }
-        disabled={disabled}
-      />
+        )}
+      </ThreadOptions>
+      {status.open && (
+        <ThreadStatusSheet
+          title={title ?? lastTitle}
+          project={projectName}
+          history={historyState}
+          value={options}
+          inherited={sessionModel}
+          models={catalog?.models}
+          permission={waitingForPermission ? undefined : permissionMode}
+          close={status.close}
+        />
+      )}
     </KeyboardAvoidingView>
   );
 }

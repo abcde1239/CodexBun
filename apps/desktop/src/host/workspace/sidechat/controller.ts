@@ -1,3 +1,9 @@
+import { shortTitle } from "../threads/store/catalog.ts";
+import {
+  assertAttachableParent,
+  assertAttachedThread,
+} from "../../codex/threads/attachedThreads.ts";
+import { isCodexThreadId } from "@shared/conversation/codexThreadId.ts";
 import { LostTurnReceipt, recoveryNotice } from "../../codex/turns/turnReconciliation.ts";
 import { releaseResources } from "../../platform/storage/resourceCleanup.ts";
 import {
@@ -63,20 +69,24 @@ type SideContext = {
   signal: AbortSignal;
 };
 
-function createSession({
-  binary,
-  onUsage,
-  onProgress,
-  onFirstText,
-  fullAccessAvailable,
-  readEngineOverrides,
-  artifactReceipts,
-  attachmentDirectory,
-  readExecutionObserver,
-  publish,
-}: SideChatOptions) {
+function createSession(
+  {
+    binary,
+    onUsage,
+    onProgress,
+    onFirstText,
+    fullAccessAvailable,
+    readEngineOverrides,
+    artifactReceipts,
+    attachmentDirectory,
+    readExecutionObserver,
+    publish,
+  }: SideChatOptions,
+  parentThreadId?: string,
+  restoredThreadId?: string,
+) {
   let session: ReturnType<typeof startSession> | undefined;
-  let threadId: string | undefined;
+  let threadId = restoredThreadId;
   const summary = collectSideChatSummary();
   const executionHistory = createExecutionHistory(16);
   const approvals = new Map<string, SideChatApproval>();
@@ -176,6 +186,9 @@ function createSession({
         onUsage,
         mode,
         resumeThreadId: threadId,
+        ...(parentThreadId && { attachedToThreadId: parentThreadId }),
+        ...(parentThreadId &&
+          !threadId && { initialThreadName: shortTitle(1, request.text.trim() || "侧边聊天") }),
         useProviderDefault,
         requireCanonicalWorkspace: request.conversationId !== undefined,
         fullAccessAvailable,
@@ -377,11 +390,13 @@ function createSession({
   async function send(
     request: SideChatRequest,
     configure?: (context: SideContext) => SideTools,
+    confirmOwner?: () => void,
   ): Promise<SideChatResult> {
     const { workspacePath, text, options, requestId, conversationId, expectedThreadId } = request;
     const mode = resolveSendPolicy(request.permissionMode);
     assertFullAccessAvailable(mode, fullAccessAvailable);
     if (
+      request.parentThreadId !== parentThreadId ||
       (expectedThreadId !== undefined && expectedThreadId !== (threadId ?? null)) ||
       (mode !== "read-only" && (!requestId || expectedThreadId === undefined || !conversationId))
     )
@@ -495,11 +510,31 @@ function createSession({
         await retire(old);
         if (active !== turn || closed) throw new Error("侧聊已重置。");
       }
+      if (!session && parentThreadId) {
+        confirmOwner?.();
+        if (threadId)
+          await assertAttachedThread(workspacePath, parentThreadId, threadId, binary).catch(() => {
+            throw new Error("无法确认侧聊归属，请从主会话摘要重新打开。");
+          });
+        else
+          await assertAttachableParent(workspacePath, parentThreadId, binary).catch(() => {
+            throw new Error("无法创建持久侧聊，请先保存主会话并确认 Codex CLI 支持附属会话。");
+          });
+        if (active !== turn || closed) throw new Error("侧聊已重置。");
+        confirmOwner?.();
+      }
       const reused = session;
       const owner = (session ??= startSession(request, mode, turn, configure, providerChanged));
       if (reused) owner.bindTools(request, turn, configure);
       const conversation = await owner.opening.catch((error: unknown) => {
         if (owner === session) session = undefined;
+        if (
+          parentThreadId &&
+          !threadId &&
+          error instanceof Error &&
+          /no rollout found/i.test(error.message)
+        )
+          throw new Error("请先在主会话中发送一条消息，再创建侧聊。");
         throw error;
       });
       if (owner !== session) throw new Error("侧聊已重置。");
@@ -728,6 +763,8 @@ function createSession({
     busy,
     decide,
     answerQuestion,
+    attachedId: () => (parentThreadId ? threadId : undefined),
+    hasConnection: () => !!session,
     canEvict: () => detached && !busy(),
     detach() {
       detached = true;
@@ -760,7 +797,11 @@ export function createSideChat(options: SideChatOptions = {}) {
     return JSON.stringify([path, id ?? null]);
   }
   return {
-    async send(request: SideChatRequest, configure?: (context: SideContext) => SideTools) {
+    async send(
+      request: SideChatRequest,
+      configure?: (context: SideContext) => SideTools,
+      authorizeParent?: (id: string) => void,
+    ) {
       if (closed || resetting) throw new Error("侧聊窗口正忙或已关闭。");
       if (project && project !== request.workspacePath) throw new Error("侧聊项目已改变。");
       if (
@@ -770,19 +811,52 @@ export function createSideChat(options: SideChatOptions = {}) {
         throw new Error("侧聊标识无效。");
       const id = key(request.workspacePath, request.conversationId);
       let session = sessions.get(id);
+      const firstOpen = !session;
+      const parent = request.parentThreadId;
+      const restored = request.expectedThreadId ?? undefined;
+      let confirmOwner: (() => void) | undefined;
+      if (parent !== undefined) {
+        if (
+          !authorizeParent ||
+          !request.conversationId ||
+          !request.requestId ||
+          request.expectedThreadId === undefined ||
+          !isCodexThreadId(parent) ||
+          (restored !== undefined && (!isCodexThreadId(restored) || restored === parent))
+        )
+          throw new Error("侧聊归属无效。");
+        confirmOwner = () => authorizeParent(parent);
+        if (
+          restored &&
+          [...sessions.values()].some(
+            (other) => other !== session && other.attachedId() === restored && !other.canEvict(),
+          )
+        )
+          throw new Error("此侧聊已在其他标签页打开。");
+      } else if (!session && restored !== undefined) throw new Error("侧聊已切换，未发送消息。");
       if (!session) {
-        if (typeof request.expectedThreadId === "string")
-          throw new Error("侧聊已切换，未发送消息。");
         if (sessions.size >= 24) {
           const closedTab = [...sessions].find(([, session]) => session.canEvict());
           if (!closedTab) throw new Error("侧聊数量已达上限，请先关闭或重置侧聊。");
           sessions.delete(closedTab[0]);
         }
-        session = createSession(options);
+        session = createSession(options, parent, restored);
         sessions.set(id, session);
         project = request.workspacePath;
       }
-      return session.send(request, configure);
+      try {
+        return await session.send(request, configure, confirmOwner);
+      } catch (error) {
+        if (
+          parent &&
+          firstOpen &&
+          !session.hasConnection() &&
+          !session.busy() &&
+          sessions.get(id) === session
+        )
+          sessions.delete(id);
+        throw error;
+      }
     },
     readLoadedExecution(
       path: string,

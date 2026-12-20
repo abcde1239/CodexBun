@@ -1,4 +1,6 @@
+import { compareComposerCommands } from "@codexbun/presentation/composer";
 import { FileBadge } from "../resources/FileBadge";
+import { LinkPopover } from "../resources/LinkPopover";
 import { resourceDisplayName } from "@codexbun/presentation/resources";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -28,11 +30,15 @@ import {
   composerTrigger,
   computerReference,
   nativeReplacement,
+  plainComposerOffset,
   presentComposer,
   replaceComposer,
   type ComposerSelection,
 } from "./composerEdit";
 import { composerMessages } from "./composer.messages";
+import type { IconName } from "../../shared/ui/Icon";
+import { useComposerFiles, type SearchComposerFiles } from "./useComposerFiles";
+import { useComposerPathMarkers } from "./useComposerPathMarkers";
 
 export type ComposerAttachmentAccess =
   | "available"
@@ -50,6 +56,25 @@ const attachmentReasons = {
 };
 const noAttachments: MobileChatAttachment[] = [];
 
+export type ComposerCommand = {
+  name: string;
+  label: string;
+  icon: IconName;
+  standalone?: boolean;
+  /** A standalone handler may return false to leave the draft and menu intact. */
+  run: () => boolean | void;
+};
+
+const reservedLocalCommands = new Set(["status", "pin", "archive", "rename"]);
+function isStandaloneCommand(command: ComposerCommand) {
+  return command.standalone === true || reservedLocalCommands.has(command.name.toLowerCase());
+}
+
+export type RenderComposer = (
+  controls: ReactNode,
+  commands: readonly ComposerCommand[],
+) => ReactNode;
+
 type ComposerProps = {
   editLabels?: { input: string; send: string };
   computerAllowed?: boolean;
@@ -59,6 +84,8 @@ type ComposerProps = {
   openResource?: (handle: string) => void;
   changeReferences: (items: DraftReference[]) => void;
   controls: ReactNode;
+  commands?: readonly ComposerCommand[];
+  searchFiles?: SearchComposerFiles;
   draft: string;
   onChange: (text: string) => void;
   onFocusChange?: (focused: boolean) => void;
@@ -85,6 +112,8 @@ function ThreadComposer({
   editLabels,
   computerAllowed,
   controls,
+  commands,
+  searchFiles,
   draft,
   onChange,
   onFocusChange,
@@ -159,13 +188,21 @@ function ThreadComposer({
     onSelectionChange?.(next);
   }
   const editor = presentComposer(draft, references);
+  const { markers: projectPaths, editPaths } = useComposerPathMarkers(searchFiles, draft);
+  const [pathHint, setPathHint] = useState<{ id: number; y: number }>();
+  const hintedPath = projectPaths.find((marker) => marker.id === pathHint?.id)?.path;
   const unplaced = references.filter((item) => item.draftOffset === undefined);
   const start = Math.min(selection.start, editor.text.length);
   const end = Math.min(selection.end, editor.text.length);
   const trigger = composerTrigger(editor, { start, end }, !!editLabels);
   const pickerSymbol =
-    resourceMenu === "categories" ? null : (resourceMenu ?? (focused && trigger?.symbol));
-  function updateDraft(next: ReturnType<typeof replaceComposer>, nativeText?: string) {
+    resourceMenu === "categories" ? null : (resourceMenu ?? (focused && trigger?.trigger));
+  function updateDraft(
+    next: ReturnType<typeof replaceComposer>,
+    nativeText?: string,
+    addedPath?: { path: string; start: number; end: number },
+  ) {
+    editPaths(next.draft, next.draftEdit, addedPath);
     const caret = { start: next.caret, end: next.caret };
     trackSelection(caret);
     if (nativeText !== next.rendered.text) requestSelection(caret);
@@ -173,7 +210,7 @@ function ThreadComposer({
     onChange(next.draft);
   }
   const computerMatch =
-    trigger?.symbol === "@" &&
+    trigger?.trigger === "@" &&
     composerMessages.computerLabel.toLowerCase().includes(trigger.query.toLowerCase());
   function choose(item: ResourceReference, inline: boolean) {
     const duplicate = references.some((ref) => ref.handle === item.handle);
@@ -184,7 +221,9 @@ function ThreadComposer({
     )
       return;
     const replaceTrigger =
-      trigger && (!resourceMenu || (item === computerReference && computerMatch));
+      trigger &&
+      trigger.trigger !== "/" &&
+      (!resourceMenu || (item === computerReference && computerMatch));
     const from = replaceTrigger ? trigger.start : inline ? start : end;
     const inside = editor.spans.find((span) => span.start < from && from < span.end);
     const replaceStart = from === end && inside ? inside.end : from;
@@ -245,78 +284,138 @@ function ThreadComposer({
       <Text style={{ color: c.ink }}>{composerMessages.computerLabel}</Text>
     </ControlPressable>
   );
-  const actions = [
-    {
-      id: "files",
-      label: composerMessages.addPhotosAndFiles,
-      icon: "clip",
-      enabled: pickerEnabled && !attachmentLimit,
-      run: () => void pickAttachments(),
-    },
-    {
-      id: "paste",
-      label: composerMessages.pasteImage,
-      icon: "clipboard",
-      enabled: pickerEnabled && !attachmentLimit && !imageLimit,
-      run: () => void pickAttachments(true),
-    },
-    {
-      id: "plugins",
-      label: composerMessages.plugins,
-      icon: "plugins",
-      enabled: references.length < 8,
-      run: () => setResourceMenu("@"),
-    },
-    {
-      id: "skills",
-      label: composerMessages.skillCommand,
-      icon: "skills",
-      enabled: references.length < 8,
-      run: () => setResourceMenu("$"),
-    },
-  ] as const;
-  const local = actions.filter(
-    (item) =>
-      item.enabled &&
-      (pickerSymbol === "/" || item.id === "files") &&
-      (item.id.startsWith(query.toLowerCase()) || item.label.includes(query)),
-  );
+  const commandToken = editable && !picking && pickerSymbol === "/" ? trigger : null;
+  const canRunStandalone =
+    editable &&
+    !running &&
+    !picking &&
+    !attachments.length &&
+    !references.length &&
+    !projectPaths.length;
+  const standaloneToken =
+    commandToken &&
+    canRunStandalone &&
+    !editor.text.slice(0, commandToken.start).trim() &&
+    !editor.text.slice(commandToken.end).trim();
+  const slashCommands =
+    commandToken && commands
+      ? commands
+          .filter(
+            (command) =>
+              (!isStandaloneCommand(command) || standaloneToken) &&
+              (command.name.startsWith(query.toLowerCase()) || command.label.includes(query)),
+          )
+          .sort((a, b) => compareComposerCommands(a.name, b.name, query))
+      : [];
+  const fileToken =
+    editable &&
+    !running &&
+    !picking &&
+    !selectedComputer &&
+    references.length < 8 &&
+    !resourceMenu &&
+    pickerSymbol === "@" &&
+    trigger?.query
+      ? trigger
+      : null;
+  const filePaths = useComposerFiles(searchFiles, fileToken?.query);
+  const fileChoices = fileToken
+    ? filePaths.map((path) => {
+        const before = editor.text.slice(0, fileToken.start);
+        const after = editor.text.slice(fileToken.end);
+        const leading = before && !/\s$/u.test(before) ? " " : "";
+        const quoted = JSON.stringify(path);
+        const text = `${leading}${quoted}${/^\s/u.test(after) ? "" : " "}`;
+        return {
+          path,
+          text,
+          quoteOffset: leading.length,
+          quoteLength: quoted.length,
+          disabled: draft.length - (fileToken.end - fileToken.start) + text.length > 2000,
+        };
+      })
+    : [];
+  function chooseFile({
+    path,
+    text,
+    quoteOffset,
+    quoteLength,
+    disabled,
+  }: (typeof fileChoices)[number]) {
+    if (!fileToken || disabled) return;
+    const next = replaceComposer(editor, references, fileToken.start, fileToken.end, text);
+    const start = next.draftEdit.start + quoteOffset;
+    updateDraft(next, undefined, { path, start, end: start + quoteLength });
+  }
   const showComputer = pickerSymbol === "@" && (resourceMenu || computerMatch) && computerChoice;
-  const choices =
-    local.length > 0 || showComputer ? (
+  const resourceChoices =
+    showComputer || fileChoices.length ? (
       <View>
-        <Text
-          accessibilityRole="header"
-          style={{ color: c.soft, paddingHorizontal: 10, paddingVertical: 6, fontSize: 13 }}
-        >
-          {pickerSymbol === "/" ? composerMessages.commands : composerMessages.addGroup}
-        </Text>
-        {local.map((action) => (
+        {showComputer && (
+          <>
+            <Text accessibilityRole="header" style={[styles.choiceHeading, { color: c.soft }]}>
+              {composerMessages.addGroup}
+            </Text>
+            {showComputer}
+          </>
+        )}
+        {!!fileChoices.length && (
+          <Text accessibilityRole="header" style={[styles.choiceHeading, { color: c.soft }]}>
+            {composerMessages.projectFiles}
+          </Text>
+        )}
+        {fileChoices.map((choice) => (
           <ControlPressable
-            key={action.id}
+            key={choice.path}
             accessibilityRole="button"
-            accessibilityLabel={action.label}
-            disabled={!editable || picking}
-            onPress={() => {
-              if (!resourceMenu && trigger)
-                updateDraft(replaceComposer(editor, references, trigger.start, end, ""));
-              action.run();
-            }}
-            style={({ pressed }) => [styles.category, pressed && { backgroundColor: c.tint }]}
+            accessibilityLabel={composerMessages.insertProjectFile(choice.path)}
+            focusIndicator="fill"
+            accessibilityState={{ disabled: choice.disabled }}
+            disabled={choice.disabled}
+            onPress={() => chooseFile(choice)}
+            style={({ pressed }) => [
+              styles.category,
+              { opacity: choice.disabled ? 0.5 : 1 },
+              pressed && { backgroundColor: c.tint },
+            ]}
           >
-            <Icon
-              name={action.icon}
-              size={21}
-              color={action.id === "skills" ? "#9665da" : c.blue}
-            />
-            <Text style={{ color: c.ink, fontSize: 16 }}>{action.label}</Text>
-            {pickerSymbol === "/" && <Text style={{ color: c.soft }}>/{action.id}</Text>}
+            <FileBadge name={choice.path} size={18} />
+            <Text numberOfLines={1} ellipsizeMode="middle" style={{ flex: 1, color: c.ink }}>
+              {choice.path}
+            </Text>
           </ControlPressable>
         ))}
-        {showComputer}
       </View>
     ) : null;
-  const sendDisabled = disabled || picking || (selectedComputer && (!computerAllowed || running));
+  const exactText = editor.text.trim().toLowerCase();
+  const exactDraft = draft.trim().toLowerCase();
+  const exactCommand = commands?.find(
+    (command) =>
+      (isStandaloneCommand(command) ? exactDraft : exactText) === `/${command.name.toLowerCase()}`,
+  );
+  const reservedName =
+    exactDraft.startsWith("/") && reservedLocalCommands.has(exactDraft.slice(1))
+      ? exactDraft.slice(1)
+      : undefined;
+  const localCommandName = exactCommand?.name ?? reservedName;
+  const sendDisabled = localCommandName
+    ? !exactCommand ||
+      !editable ||
+      picking ||
+      (isStandaloneCommand(exactCommand) && !canRunStandalone)
+    : disabled || picking || (selectedComputer && (!computerAllowed || running));
+  function runCommand(command: ComposerCommand, start: number, end: number) {
+    const standalone = isStandaloneCommand(command);
+    if (standalone && (!canRunStandalone || command.run() === false)) return;
+    setResourceMenu(null);
+    updateDraft(replaceComposer(editor, references, start, end, ""));
+    if (!standalone) command.run();
+  }
+  function submit() {
+    if (sendDisabled) return;
+    if (exactCommand) runCommand(exactCommand, 0, editor.text.length);
+    else if (!localCommandName) onSend();
+  }
   const dock = (
     <View style={styles.dock}>
       {!!unplaced.length && (
@@ -483,7 +582,8 @@ function ThreadComposer({
         !selectedComputer &&
         !!pickerSymbol &&
         (pickerSymbol === "/" ? (
-          choices && (
+          commandToken &&
+          slashCommands.length > 0 && (
             <ScrollView
               keyboardShouldPersistTaps="always"
               style={{
@@ -495,7 +595,28 @@ function ThreadComposer({
               }}
               contentContainerStyle={{ padding: 8 }}
             >
-              {choices}
+              <Text accessibilityRole="header" style={[styles.choiceHeading, { color: c.soft }]}>
+                {composerMessages.commands}
+              </Text>
+              {slashCommands.map((command) => (
+                <ControlPressable
+                  key={command.name}
+                  accessibilityRole="button"
+                  accessibilityLabel={`/${command.name}`}
+                  accessibilityHint={command.label}
+                  focusIndicator="fill"
+                  onPress={() => {
+                    if (isStandaloneCommand(command)) {
+                      if (standaloneToken) runCommand(command, 0, editor.text.length);
+                    } else runCommand(command, commandToken.start, commandToken.end);
+                  }}
+                  style={({ pressed }) => [styles.category, pressed && { backgroundColor: c.tint }]}
+                >
+                  <Icon name={command.icon} size={21} color={c.blue} />
+                  <Text style={{ color: c.ink, fontSize: 16 }}>{command.label}</Text>
+                  <Text style={{ color: c.soft }}>/{command.name}</Text>
+                </ControlPressable>
+              ))}
             </ScrollView>
           )
         ) : references.length < 8 ? (
@@ -503,7 +624,7 @@ function ThreadComposer({
             key={pickerSymbol}
             symbol={pickerSymbol}
             query={query}
-            localChoice={choices}
+            localChoice={resourceChoices}
             selected={references}
             cache={cache}
             thread={thread}
@@ -622,6 +743,49 @@ function ThreadComposer({
             )}
           </ScrollView>
         )}
+        {!!projectPaths.length && (
+          <ScrollView
+            horizontal
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.references}
+          >
+            {projectPaths.map((marker) => (
+              <ControlPressable
+                key={marker.id}
+                accessibilityRole="button"
+                accessibilityLabel={composerMessages.showProjectFilePath(marker.path)}
+                accessibilityState={{ expanded: pathHint?.id === marker.id }}
+                onPress={(event) => setPathHint({ id: marker.id, y: event.nativeEvent.pageY })}
+                style={styles.referenceTarget}
+              >
+                {({ pressed }) => (
+                  <View
+                    style={[
+                      styles.referenceChip,
+                      {
+                        backgroundColor:
+                          pressed || pathHint?.id === marker.id ? c.tint : c.composer,
+                        borderColor: c.line,
+                      },
+                    ]}
+                  >
+                    <FileBadge name={marker.path} size={16} />
+                    <Text
+                      numberOfLines={1}
+                      ellipsizeMode="middle"
+                      style={[styles.referenceLabel, { color: c.ink }]}
+                    >
+                      {marker.path}
+                    </Text>
+                  </View>
+                )}
+              </ControlPressable>
+            ))}
+          </ScrollView>
+        )}
+        {hintedPath && pathHint && (
+          <LinkPopover path={hintedPath} y={pathHint.y} close={() => setPathHint(undefined)} />
+        )}
         <ComposerInput
           editLabel={editLabels?.input}
           editor={editor}
@@ -644,8 +808,15 @@ function ThreadComposer({
           }}
           onEdit={(text) => {
             setResourceMenu(null);
-            if (text === editor.text) return;
             const edit = nativeReplacement(editor.text, text, nativeSelection.current);
+            if (text === editor.text) {
+              if (edit.start < edit.end) {
+                const start = plainComposerOffset(editor, edit.start);
+                const end = plainComposerOffset(editor, edit.end);
+                editPaths(draft, { start, end, length: end - start });
+              }
+              return;
+            }
             let next = replaceComposer(editor, references, edit.start, edit.end, edit.insert);
             const overflow = next.draft.length - 2000;
             if (overflow > 0) {
@@ -706,15 +877,17 @@ function ThreadComposer({
             accessibilityRole="button"
             accessibilityLabel={
               editLabels?.send ??
-              (running
-                ? composerMessages.appendToTurn
-                : attachments.length
-                  ? composerMessages.sendWithAttachments
-                  : composerMessages.sendText)
+              (localCommandName
+                ? composerMessages.runCommand(localCommandName)
+                : running
+                  ? composerMessages.appendToTurn
+                  : attachments.length
+                    ? composerMessages.sendWithAttachments
+                    : composerMessages.sendText)
             }
             accessibilityState={{ disabled: sendDisabled }}
             disabled={sendDisabled}
-            onPress={onSend}
+            onPress={submit}
             style={styles.target}
           >
             {({ pressed }) => (
@@ -804,6 +977,7 @@ const styles = StyleSheet.create({
   space: { flex: 1, minWidth: 0 },
   categoryPanel: { flexGrow: 0, maxHeight: 150, borderRadius: 16, borderWidth: 1 },
   categories: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 8 },
+  choiceHeading: { paddingHorizontal: 10, paddingVertical: 6, fontSize: 13 },
   category: {
     minHeight: 48,
     paddingHorizontal: 12,
@@ -855,6 +1029,18 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   attachmentName: { flexShrink: 1, fontSize: 12 },
+  references: { paddingHorizontal: 8, gap: 6 },
+  referenceTarget: { minHeight: 48, maxWidth: 236, justifyContent: "center", borderRadius: 14 },
+  referenceChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    gap: 6,
+  },
+  referenceLabel: { flexShrink: 1, fontSize: 12 },
   target: {
     width: 48,
     height: 48,

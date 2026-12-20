@@ -3,6 +3,9 @@ import { fileColors } from "./fileIcons";
 export { fileIcon } from "./fileIcons";
 import type { ReactNode } from "react";
 import { sourceFileGlyphs } from "./sourceFileGlyphs";
+const chatBubble = (
+  <path d="M21.8 11.6c0 5.1-4.4 9.2-9.8 9.2a10.3 10.3 0 0 1-4.5-1l-4.1 1.3a.55.55 0 0 1-.69-.7l1.2-3.7a8.8 8.8 0 0 1-1.71-5.1C2.2 6.5 6.6 2.4 12 2.4s9.8 4.1 9.8 9.2Z" />
+);
 const marks = {
   browser: (
     <>
@@ -20,9 +23,10 @@ const marks = {
       <path d="M15 4v16" />
     </>
   ),
+  chat: chatBubble,
   sidechat: (
     <>
-      <path d="M20 11a8 8 0 0 1-8 8H8l-4 2 1-5a8 8 0 1 1 15-5Z" />
+      {chatBubble}
       <path d="M9 11h6m-3-3v6" />
     </>
   ),

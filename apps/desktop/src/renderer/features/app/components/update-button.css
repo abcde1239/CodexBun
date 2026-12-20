@@ -1,0 +1,89 @@
+.sidebar-settings-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sidebar-settings-actions .appearance-settings {
+  flex: 1;
+}
+button.workbench-update {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin: 4px;
+  border: 0;
+  border-radius: 50%;
+  padding: 5px;
+  background: var(--text-selected);
+  color: var(--surface-page);
+  cursor: pointer;
+  transition:
+    opacity 120ms,
+    transform 120ms;
+}
+.workbench-update svg {
+  width: 16px;
+  height: 16px;
+}
+.workbench-update:is(:hover, :has(+ :popover-open)) {
+  opacity: 0.84;
+}
+.workbench-update:active {
+  transform: scale(0.94);
+}
+.workbench-updates {
+  position: fixed;
+  margin: 0;
+  padding: 5px;
+  box-sizing: border-box;
+  width: min(252px, 100vw - 16px);
+  background: var(--surface-page);
+  color: var(--text-selected);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  box-shadow: 0 5px 24px rgb(0 0 0 / 14%);
+}
+.workbench-updates button {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  text-align: start;
+  cursor: pointer;
+  font: 500 14px/1.4 var(--font-ui);
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+}
+.workbench-updates span {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.workbench-updates button:is(:hover, :active, :focus-visible) {
+  background: var(--surface-hover);
+}
+.workbench-update:focus-visible,
+.workbench-updates button:focus-visible {
+  outline: 2px solid var(--text-selected);
+  outline-offset: 1px;
+}
+@keyframes update-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-motion="on"] .update-spin {
+    transform-origin: center;
+    animation: update-spin 900ms linear infinite;
+  }
+}
+@media (forced-colors: active) {
+  button.workbench-update {
+    border: 1px solid ButtonText;
+  }
+}

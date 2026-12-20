@@ -10,6 +10,7 @@ import {
   type ResourceBrowseRequest,
   type ResourceBrowseResult,
   type MobileApprovalDecision,
+  type MobileFileSearchResult,
   type MobileQuestion,
   type QuestionAnswers,
   MobileCreationError,
@@ -65,6 +66,7 @@ export type DesktopChatBridge = {
   threads(project: string): Promise<ChatEntry[]>;
   history(route: string): Promise<{ lines: Line[] }>;
   resourceBrowse?(route: string, request: ResourceBrowseRequest): Promise<ResourceBrowseResult>;
+  fileSearch?(route: string, query: string): Promise<MobileFileSearchResult>;
   filePreview?(
     route: string,
     ticket: string,
@@ -199,6 +201,7 @@ export function localBridge(
       threads: (id) => call("threads", id),
       history: (r) => call("history", r),
       resourceBrowse: (route, request) => call("resourceBrowse", route, undefined, request),
+      fileSearch: (route, query) => call("fileSearch", route, undefined, query),
       filePreview: (route, ticket, href) => call("filePreview", route, ticket, href),
       send: (r, o, t, options, version) => call("send", r, o, t, options, version),
       control: (r, o, command) => call("control", r, o, command),

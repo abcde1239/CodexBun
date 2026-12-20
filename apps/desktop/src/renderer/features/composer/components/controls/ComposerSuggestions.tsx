@@ -1,7 +1,9 @@
+import { ThemeIcon } from "./ThemeIcon";
 import { useLayoutEffect, useRef } from "react";
 import type { ComposerSuggestion } from "../../hooks/useComposerSuggestions";
 import { resourceKindLabel } from "../resources/resourceDraftTypes";
 import { ResourceIcon } from "../resources/ResourceMention";
+import { ToolIcon, fileIcon } from "@renderer/features/projectTools/components/ToolIcon";
 import { ComputerIcon } from "./ComputerIcon";
 import "./composer-suggestions.css";
 
@@ -19,13 +21,16 @@ const paths: Record<string, string> = {
   skills: "M4 7l4-4 4 4-4 4-4-4zm8 8 4-4 4 4-4 4-4-4zM4 17l3-3m3-3 3-3m3-3 2-2",
   side: "M3 4h18v16H3zM15 4v16m3-11v6",
   new: "M3 4h18v16H3zM8 12h8m-4-4v8",
+  status: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 11v6m0-10h.01",
+  rename: "M13.5 6.5l4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20z",
+  pin: "M16 9V4H8v5l-3 3v2h14v-2zM12 14v7",
+  archive: "M3 4h18v5H3zM5 9v11h14V9m-9 4h4",
   command: "M4 4h16v16H4zM7 9l3 3-3 3m6 0h4",
-  "theme-create":
-    "M12 3a9 9 0 0 0 0 18h1a2 2 0 0 0 1.5-3.3A2.2 2.2 0 0 1 16 14h2a3 3 0 0 0 3-3c0-4.4-4-8-9-8ZM7 12h.5M9 8h.5m4-1h.5m3 3h.5",
   check: "m5 12 4 4L19 6",
 };
 
 function SuggestionIcon({ name }: { name: string }) {
+  if (name === "theme-create") return <ThemeIcon />;
   if (name === "computer") return <ComputerIcon />;
   if (name === "plugins") return <ResourceIcon kind="plugins" />;
   return (
@@ -45,6 +50,7 @@ function SuggestionIcon({ name }: { name: string }) {
 
 function groupLabel(group: ComposerSuggestion["group"]) {
   if (group === "commands") return undefined;
+  if (group === "files") return "项目文件";
   return group === "add" ? "添加" : resourceKindLabel(group);
 }
 
@@ -53,6 +59,7 @@ export function ComposerSuggestions({
   trigger,
   items,
   status,
+  quietStatus,
   activeIndex,
   highlightAt,
   choose,
@@ -61,6 +68,7 @@ export function ComposerSuggestions({
   trigger: "@" | "$" | "/";
   items: readonly ComposerSuggestion[];
   status?: string;
+  quietStatus?: string;
   activeIndex: number;
   highlightAt: (index: number) => void;
   choose: (id: string) => void;
@@ -68,6 +76,7 @@ export function ComposerSuggestions({
   const panel = useRef<HTMLDivElement>(null);
   const activeOption = useRef<HTMLDivElement>(null);
   const activeId = items[activeIndex]?.id;
+  const visible = items.length > 0 || Boolean(status);
   useLayoutEffect(() => {
     const node = panel.current;
     const anchor = node?.parentElement;
@@ -89,7 +98,7 @@ export function ComposerSuggestions({
       window.removeEventListener("scroll", size, true);
       window.removeEventListener("resize", size);
     };
-  }, []);
+  }, [visible]);
   useLayoutEffect(() => {
     const node = panel.current;
     const option = activeOption.current;
@@ -109,6 +118,13 @@ export function ComposerSuggestions({
     else groups.set(item.group, [{ item, index }]);
   });
 
+  if (!visible)
+    return quietStatus ? (
+      <p className="chat-sr-only" role="status">
+        {quietStatus}
+      </p>
+    ) : null;
+
   return (
     <div className="composer-suggestions-panel" ref={panel}>
       {items.length > 0 && (
@@ -124,6 +140,7 @@ export function ComposerSuggestions({
                 aria-selected={index === activeIndex}
                 aria-disabled={"disabled" in item && item.disabled ? true : undefined}
                 className="composer-suggestion"
+                title={"path" in item ? item.path : undefined}
                 data-icon={"reference" in item ? item.group : item.icon}
                 onMouseDown={(event) => event.preventDefault()}
                 onPointerDown={(event) => event.preventDefault()}
@@ -132,6 +149,8 @@ export function ComposerSuggestions({
               >
                 {"reference" in item ? (
                   <ResourceIcon {...item.reference} />
+                ) : "path" in item ? (
+                  <ToolIcon file name={fileIcon(item.path)} />
                 ) : (
                   <SuggestionIcon name={item.icon ?? "command"} />
                 )}

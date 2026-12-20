@@ -1,7 +1,8 @@
+import { useSentBubble } from "@renderer/features/threads/hooks/useSentBubble";
 import { turnStatus } from "@renderer/features/threads/locale";
 import { ConnectionStatus } from "@renderer/features/threads/components/ConnectionStatus";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
-import { locale } from "@codexbun/presentation/locale";
+import { locale, notificationTitle } from "@codexbun/presentation/locale";
 import { ComputerIcon } from "@renderer/features/composer/components/controls/ComputerIcon";
 import { changedRange } from "@renderer/features/composer/components/resources/inlineResourceDraft";
 import { createRequestId } from "@renderer/services/conversations/requestId";
@@ -55,8 +56,20 @@ import {
   decideFileApproval,
 } from "@renderer/services/conversations/conversation";
 import { preferredApprovalMode } from "@shared/settings/permissions";
-import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { resetSideChat, sendSideChat } from "@renderer/services/conversations/sidechat";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import {
+  readAttachedThread,
+  resetSideChat,
+  sendSideChat,
+} from "@renderer/services/conversations/sidechat";
 import {
   SIDE_CHAT_PROMPT_LIMIT,
   SIDE_CHAT_VISIBLE_TURNS,
@@ -67,6 +80,7 @@ import { AnsweredQuestions } from "@renderer/features/threads/components/approva
 import { ComputerApprovalReceipts } from "@renderer/features/threads/components/approvals/ComputerApprovalReceipts";
 import { mergeComputerApprovalReceipts } from "@renderer/features/threads/utils/computerApprovalReceipts";
 import { mergeAnsweredQuestions } from "@renderer/features/threads/utils/answeredQuestions";
+import { restoreSideChatTurn } from "../utils/restoreSideChatTurn";
 import "./sidechat.css";
 
 type Props = {
@@ -74,6 +88,10 @@ type Props = {
   workspaceName?: string;
   onOpenChanges?: () => void;
   conversationId?: string;
+  parentThreadId?: string;
+  attachedThreadId?: string;
+  onThreadBound?: (id: string) => void;
+  onThreadReset?: () => void;
   active?: boolean;
   drafts?: Map<string, string>;
   projectSelectionPending?: boolean;
@@ -84,7 +102,7 @@ function sideChatScope(workspace: string, id?: string) {
   return JSON.stringify([workspace, id]);
 }
 
-// Hiding/remounting the panel keeps its state. Only the tab owner knows when its ID is retired.
+// Legacy tabs cache local history; the tab owner retires that cache on close.
 export function forgetSideChat(workspace: string, id: string, drafts?: Map<string, string>) {
   const scope = sideChatScope(workspace, id);
   opened.delete(scope);
@@ -93,7 +111,45 @@ export function forgetSideChat(workspace: string, id: string, drafts?: Map<strin
 
 export function SideChatPanel(props: Props) {
   const scope = sideChatScope(props.workspacePath, props.conversationId);
-  return <ProjectSideChat key={scope} scope={scope} {...props} />;
+  return <SideChatRoute key={scope} scope={scope} {...props} />;
+}
+
+function SideChatRoute({ attachedThreadId, ...props }: Props & { scope: string }) {
+  const { parentThreadId } = props;
+  const [route, setRoute] = useState({
+    parentThreadId,
+    requested: attachedThreadId,
+    initial: attachedThreadId,
+    confirmed: undefined as string | undefined,
+    version: 0,
+  });
+  if (route.requested !== attachedThreadId || route.parentThreadId !== parentThreadId) {
+    // Echoing a confirmed bind from the tab owner must not remount a streaming turn.
+    setRoute(
+      parentThreadId === route.parentThreadId && attachedThreadId === route.confirmed
+        ? { ...route, requested: attachedThreadId }
+        : {
+            parentThreadId,
+            requested: attachedThreadId,
+            initial: attachedThreadId,
+            confirmed: undefined,
+            version: route.version + 1,
+          },
+    );
+  }
+  const setConfirmed = useCallback((id?: string) => {
+    setRoute((current) => ({ ...current, confirmed: id }));
+  }, []);
+  // A replacement route can't reuse a still-detaching host session from the old route.
+  return (
+    <ProjectSideChat
+      key={route.version}
+      initialThreadId={route.initial}
+      setConfirmed={setConfirmed}
+      {...props}
+      freshSession={route.version > 0}
+    />
+  );
 }
 const opened = new Map<
   string,
@@ -107,19 +163,38 @@ const opened = new Map<
 >();
 const emptySummary: SideChatSummary = { files: [], servers: [], children: [] };
 const ignoreContentChange = () => {};
+const publishAttachedThreadsChanged = () =>
+  window.dispatchEvent(new Event("codexbun:attached-threads-changed"));
 
 function ProjectSideChat({
   workspacePath,
   workspaceName,
   onOpenChanges,
-  conversationId,
+  conversationId: tabId,
+  parentThreadId,
+  initialThreadId,
+  freshSession,
+  onThreadBound,
+  onThreadReset,
+  setConfirmed,
   active = true,
   scope,
   drafts,
   projectSelectionPending,
   onProjectNavigationLock,
-}: Props & { scope: string }) {
-  const saved = conversationId ? opened.get(scope) : undefined;
+}: Props & {
+  scope: string;
+  initialThreadId?: string;
+  freshSession: boolean;
+  setConfirmed: (id?: string) => void;
+}) {
+  const [generatedTabId] = useState(() =>
+    freshSession || (parentThreadId && !tabId) ? createRequestId() : undefined,
+  );
+  const conversationId = generatedTabId ?? tabId;
+  // An attached chat reopens from the host, not from the cache of ephemeral side tabs.
+  const saved = conversationId && !parentThreadId && !freshSession ? opened.get(scope) : undefined;
+  const draftCache = parentThreadId ? undefined : drafts;
   const pickerModels = useComposerModels(workspacePath, "side");
   const availability = useApprovalAvailability(workspacePath, active);
   const allowReadOnly = useReadOnlyModePreference().enabled;
@@ -144,6 +219,24 @@ function ProjectSideChat({
   const [receipt, setReceipt] = useState(saved?.receipt);
   const [turns, setTurns] = useState<SideChatTurn[]>(saved?.turns ?? []);
   const [threadId, setThreadId] = useState(saved?.threadId);
+  const boundThread = useRef(saved?.threadId);
+  const onThreadBoundRef = useRef(onThreadBound);
+  useLayoutEffect(() => {
+    onThreadBoundRef.current = onThreadBound;
+  }, [onThreadBound]);
+  const confirmThread = useCallback(
+    (id: string, newBind = true) => {
+      if (boundThread.current === id) return;
+      boundThread.current = id;
+      setThreadId(id);
+      if (parentThreadId) {
+        setConfirmed(id);
+        onThreadBoundRef.current?.(id);
+        if (newBind) publishAttachedThreadsChanged();
+      }
+    },
+    [parentThreadId, setConfirmed],
+  );
   const [summary, setSummary] = useState(saved?.summary ?? emptySummary);
   const [summaryOpen, setSummaryOpen] = useState(saved?.summaryOpen ?? false);
   const repository = useSummaryRepository(
@@ -151,12 +244,12 @@ function ProjectSideChat({
     active && summaryOpen && threadId && onOpenChanges ? threadId : null,
   );
   const [approvals, setApprovals] = useState<SideChatApproval[]>([]);
-  const hostApproval = useHostApprovals().find(
+  const routedHostApproval = useHostApprovals().find(
     ({ route }) =>
       !!threadId && route?.workspacePath === workspacePath && route.threadId === threadId,
   );
   const draftKey = conversationId ? scope : workspacePath;
-  const [draft, setDraft] = useState(() => drafts?.get(draftKey) ?? "");
+  const [draft, setDraft] = useState(() => draftCache?.get(draftKey) ?? "");
   const [computerDraft, setComputerDraft] = useState<string>();
   const [caret, setCaret] = useState(0);
   const computerSelected = !!draft && draft === computerDraft;
@@ -191,11 +284,11 @@ function ProjectSideChat({
   const hasInput = Boolean(draft.trim() || attachments.items.length);
   const revision = useRef(0);
   useLayoutEffect(() => {
-    if (draft) drafts?.set(draftKey, draft);
-    else drafts?.delete(draftKey);
-  }, [draft, drafts, draftKey]);
+    if (draft) draftCache?.set(draftKey, draft);
+    else draftCache?.delete(draftKey);
+  }, [draft, draftCache, draftKey]);
   useLayoutEffect(() => {
-    if (!conversationId) return;
+    if (!conversationId || parentThreadId) return;
     opened.set(scope, {
       threadId,
       turns: turns.filter((turn) => turn.elapsed !== undefined),
@@ -204,21 +297,90 @@ function ProjectSideChat({
       summaryOpen,
     });
     while (opened.size > 48) opened.delete(opened.keys().next().value!);
-  }, [conversationId, scope, threadId, turns, receipt, summary, summaryOpen]);
+  }, [conversationId, parentThreadId, scope, threadId, turns, receipt, summary, summaryOpen]);
   const [error, setError] = useState("");
   const [webLink, setWebLink] = useState<ExternalWebLink>();
   const [pending, setPending] = useState<"send" | "reset" | null>(null);
+  const sentBubble = useSentBubble<HTMLDivElement>(turns.at(-1)?.id);
   const locked = useRef(false);
   const { operation, activeRequest } = useSideChatProgress({
     workspacePath,
     conversationId,
     lastTurnId: turns.at(-1)?.id ?? 0,
-    setThreadId,
+    confirmThread,
     setSummary,
     setApprovals,
     setTurns,
   });
   const transcriptScroll = useTranscriptScroll(turns, 12);
+  const { viewportRef, pauseFollowing } = transcriptScroll;
+  const [hasOpened, setHasOpened] = useState(active);
+  if (active && !hasOpened) setHasOpened(true);
+  const [readingHistory, setReadingHistory] = useState(Boolean(parentThreadId && initialThreadId));
+  const [readingEarlier, setReadingEarlier] = useState(false);
+  const [historyError, setHistoryError] = useState(
+    initialThreadId && !parentThreadId ? "缺少侧聊所属会话。" : "",
+  );
+  const [before, setBefore] = useState<string>();
+  const historySequence = useRef(0);
+  const scrollAnchor = useRef<{ top: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const anchor = scrollAnchor.current;
+    const viewport = viewportRef.current;
+    scrollAnchor.current = null;
+    if (anchor && viewport) viewport.scrollTop = anchor.top + viewport.scrollHeight - anchor.height;
+  }, [turns, before, viewportRef]);
+
+  const loadHistory = useCallback(
+    async (id: string, cursor?: string) => {
+      if (!parentThreadId) return;
+      const read = ++operation.current;
+      locked.current = true;
+      if (cursor) setReadingEarlier(true);
+      else setReadingHistory(true);
+      setHistoryError("");
+      try {
+        const rows = await readAttachedThread({
+          workspacePath,
+          parentThreadId,
+          threadId: id,
+          ...(cursor && { before: cursor }),
+        });
+        if (read !== operation.current) return;
+        if (
+          rows.some((row) => row.threadId !== id) ||
+          (cursor && rows[0]?.historyBefore === cursor)
+        )
+          throw new Error("侧聊记录与当前会话不匹配。");
+        const restored = rows.map((row) => restoreSideChatTurn(row, --historySequence.current));
+        if (cursor && viewportRef.current) {
+          const viewport = viewportRef.current;
+          pauseFollowing();
+          scrollAnchor.current = { top: viewport.scrollTop, height: viewport.scrollHeight };
+        }
+        setTurns((current) => {
+          if (!cursor) return restored;
+          const existing = new Set(current.map((row) => row.sourceTurnId));
+          return [...restored.filter((row) => !existing.has(row.sourceTurnId)), ...current];
+        });
+        setBefore(rows[0]?.historyBefore);
+        confirmThread(id, false);
+      } catch (cause) {
+        if (read === operation.current)
+          setHistoryError(cause instanceof Error ? cause.message : "无法读取侧聊记录，请重试。");
+      } finally {
+        if (read === operation.current) {
+          locked.current = false;
+          setReadingHistory(false);
+          setReadingEarlier(false);
+        }
+      }
+    },
+    [confirmThread, operation, parentThreadId, pauseFollowing, viewportRef, workspacePath],
+  );
+  useEffect(() => {
+    if (hasOpened && initialThreadId) void loadHistory(initialThreadId);
+  }, [hasOpened, initialThreadId, loadHistory]);
   const questionTurn = pending === "send" ? turns.at(-1) : undefined;
   const question = questionTurn?.questions?.[0];
   const waitingForAnswer = Boolean(question);
@@ -233,9 +395,13 @@ function ProjectSideChat({
     onProjectNavigationLock?.(lockReason);
     return () => onProjectNavigationLock?.("");
   }, [lockReason, onProjectNavigationLock]);
-  const actionsBlocked = Boolean(projectSelectionPending || pending);
+  const historyBlocked = readingHistory || (Boolean(historyError) && !threadId);
+  const actionsBlocked = Boolean(
+    projectSelectionPending || pending || historyBlocked || readingEarlier,
+  );
   const cannotAdd = actionsBlocked || attachments.reading;
-  const approval = approvals[0];
+  const approval = pending === "send" ? approvals[0] : undefined;
+  const hostApproval = pending !== "reset" ? routedHostApproval : undefined;
   const approvalRequestId = activeRequest.current?.requestId;
   const showingQuestion = waitingForAnswer && !(approval && approvalRequestId) && !hostApproval;
   const replacingInput = Boolean((approval && approvalRequestId) || hostApproval || question);
@@ -257,7 +423,8 @@ function ProjectSideChat({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
-      projectSelectionPending ||
+      !active ||
+      actionsBlocked ||
       locked.current ||
       !hasInput ||
       attachments.reading ||
@@ -274,6 +441,7 @@ function ProjectSideChat({
     const submitted = attachments.items;
     const images = attachments.images.map(({ url }) => url);
     const files = attachments.files.map(({ file }) => file);
+    sentBubble.submitted.current = id;
     activeRequest.current = { requestId, id, threadId };
     setTurns((previous) => [
       ...previous,
@@ -302,6 +470,7 @@ function ProjectSideChat({
         ...(computerSelected && { computerUse: true as const }),
         ...(images.length ? { images } : {}),
         ...(files.length ? { attachments: files } : {}),
+        ...(parentThreadId && { parentThreadId }),
         ...(conversationId &&
           mode && { conversationId, permissionMode: mode, expectedThreadId: threadId ?? null }),
         ...(pickerModels.options ? { options: pickerModels.options } : {}),
@@ -313,13 +482,13 @@ function ProjectSideChat({
         result.threadId !== activeRequest.current.threadId
       )
         throw new Error("侧聊回执与当前会话不匹配。");
-      if (result.threadId) setThreadId(result.threadId);
+      if (result.threadId) confirmThread(result.threadId);
       if (result.summary) setSummary(result.summary);
       attachments.consume(submitted);
       setReceipt(result.modelDisplay);
       const elapsed = Math.max(0, Date.now() - started);
       setTurns((rows) =>
-        rows.slice(-SIDE_CHAT_VISIBLE_TURNS).map((row) =>
+        (parentThreadId ? rows : rows.slice(-SIDE_CHAT_VISIBLE_TURNS)).map((row) =>
           row.id === id
             ? {
                 ...row,
@@ -339,6 +508,7 @@ function ProjectSideChat({
             : row,
         ),
       );
+      if (parentThreadId && boundThread.current) publishAttachedThreadsChanged();
     } catch (cause) {
       if (id === operation.current) {
         if (revision.current === submittedRevision) setDraft(draft);
@@ -346,6 +516,17 @@ function ProjectSideChat({
         setTurns((rows) =>
           rows.flatMap((row) => {
             if (row.id !== id) return [row];
+            if (row.retryHistory) {
+              return [
+                {
+                  ...row,
+                  questions: undefined,
+                  connection: undefined,
+                  elapsed,
+                  restoredStatus: "failed" as const,
+                },
+              ];
+            }
             if (!row.answeredQuestions?.length) return [];
             return [{ ...row, questions: undefined, elapsed }];
           }),
@@ -363,10 +544,13 @@ function ProjectSideChat({
   }
 
   async function reset() {
-    if (projectSelectionPending) return;
-    ++operation.current;
+    if (!active || projectSelectionPending || pending === "reset") return;
+    const resetOperation = ++operation.current;
     activeRequest.current = null;
-    setTurns((rows) => rows.filter((row) => row.elapsed !== undefined));
+    setTurns((rows) => rows.filter((row) => row.restoredStatus || row.elapsed !== undefined));
+    setApprovals([]);
+    setReadingHistory(false);
+    setReadingEarlier(false);
     const submittedRevision = revision.current;
     locked.current = true;
     setPending("reset");
@@ -375,9 +559,17 @@ function ProjectSideChat({
       await (conversationId
         ? resetSideChat(workspacePath, conversationId)
         : resetSideChat(workspacePath));
+      if (resetOperation !== operation.current) return;
       setTurns([]);
       setReceipt(undefined);
+      boundThread.current = undefined;
       setThreadId(undefined);
+      setBefore(undefined);
+      setHistoryError("");
+      if (parentThreadId) {
+        setConfirmed(undefined);
+        onThreadReset?.();
+      }
       setSummary(emptySummary);
       setSummaryOpen(false);
       setApprovals([]);
@@ -385,10 +577,15 @@ function ProjectSideChat({
       attachments.clear();
       transcriptScroll.resumeFollowing();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "侧聊重置失败，请重试。");
+      if (resetOperation === operation.current) {
+        setError(cause instanceof Error ? cause.message : "侧聊重置失败，请重试。");
+        if (readingHistory) setHistoryError("无法读取侧聊记录，请重试。");
+      }
     } finally {
-      locked.current = false;
-      setPending(null);
+      if (resetOperation === operation.current) {
+        locked.current = false;
+        setPending(null);
+      }
     }
   }
 
@@ -427,6 +624,9 @@ function ProjectSideChat({
                 !attachments.items.length &&
                 !attachments.reading &&
                 !turns.length &&
+                !threadId &&
+                !readingHistory &&
+                !historyError &&
                 !error &&
                 !pending)
             }
@@ -469,18 +669,53 @@ function ProjectSideChat({
         role="log"
         aria-label="侧聊记录"
         onScroll={transcriptScroll.onScroll}
-        aria-busy={pending === "send" && !waitingForAnswer}
+        aria-busy={readingHistory || readingEarlier || (pending === "send" && !waitingForAnswer)}
       >
-        {turns.slice(-SIDE_CHAT_VISIBLE_TURNS).map((turn) => (
-          <div className="sidechat-turn" key={turn.id}>
-            <time className="sidechat-time" dateTime={new Date(turn.started).toISOString()}>
-              {new Date(turn.started).toLocaleString(locale, {
-                month: "numeric",
-                day: "numeric",
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </time>
+        {readingHistory && <LoadingSkeleton scene="chat" label="正在读取侧聊记录" />}
+        {historyError && (
+          <p className="chat-error" role="alert">
+            {historyError}
+          </p>
+        )}
+        {(before || (parentThreadId && historyError && !threadId)) && (
+          <button
+            className="sidechat-earlier"
+            type="button"
+            disabled={
+              !active ||
+              Boolean(pending) ||
+              readingHistory ||
+              readingEarlier ||
+              projectSelectionPending
+            }
+            onClick={() => {
+              const id = threadId ?? initialThreadId;
+              if (id && !locked.current) void loadHistory(id, before);
+            }}
+          >
+            {readingEarlier
+              ? "正在读取…"
+              : historyError
+                ? "重试读取侧聊记录"
+                : "加载更早的侧聊记录"}
+          </button>
+        )}
+        {(parentThreadId ? turns : turns.slice(-SIDE_CHAT_VISIBLE_TURNS)).map((turn) => (
+          <div
+            className="sidechat-turn"
+            key={turn.id}
+            ref={turn === turns.at(-1) ? sentBubble.lastTurn : undefined}
+          >
+            {turn.started !== undefined && (
+              <time className="sidechat-time" dateTime={new Date(turn.started).toISOString()}>
+                {new Date(turn.started).toLocaleString(locale, {
+                  month: "numeric",
+                  day: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </time>
+            )}
             <div className="chat-user-message">
               <span className="chat-sr-only">你：</span>
               <UserAttachments images={turn.imageAttachments} files={turn.fileAttachments} />
@@ -492,21 +727,34 @@ function ProjectSideChat({
               )}
             </div>
             <div className="sidechat-prompt-tools">
-              <time>
-                {new Date(turn.started).toLocaleTimeString(locale, {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </time>
+              {turn.started !== undefined && (
+                <time>
+                  {new Date(turn.started).toLocaleTimeString(locale, {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </time>
+              )}
               <CopyAction text={turn.prompt} label="复制消息" />
             </div>
             <AnsweredQuestions items={turn.answeredQuestions} />
             <ComputerApprovalReceipts items={turn.computerApprovalReceipts} />
-            {turn.elapsed !== undefined && (
-              <span className="sidechat-elapsed">用时 {formatTurnDuration(turn.elapsed)}</span>
+            {turn.restoredStatus && turn.restoredStatus !== "completed" && (
+              <span className="sidechat-turn-status">{notificationTitle(turn.restoredStatus)}</span>
             )}
-            {turn.elapsed !== undefined
-              ? (turn.reply || !turn.generatedArtifacts?.length) && (
+            {turn.elapsed !== undefined &&
+              (turn.retryHistory ? (
+                <ConnectionStatus
+                  history={turn.retryHistory}
+                  duration={formatTurnDuration(turn.elapsed)}
+                />
+              ) : (
+                <span className="sidechat-elapsed">用时 {formatTurnDuration(turn.elapsed)}</span>
+              ))}
+            {turn.restoredStatus || turn.elapsed !== undefined
+              ? (turn.reply ||
+                  (!turn.generatedArtifacts?.length &&
+                    (!turn.restoredStatus || turn.restoredStatus === "completed"))) && (
                   <AssistantReply
                     speaker="助手："
                     text={turn.reply || "（没有文本回复）"}
@@ -525,14 +773,17 @@ function ProjectSideChat({
             {turn.generatedArtifacts?.map((artifact) => (
               <GeneratedArtifactPreview key={artifact.itemId} artifact={artifact} />
             ))}
-            {turn.elapsed !== undefined && turn.reply && (
+            {(turn.restoredStatus || turn.elapsed !== undefined) && turn.reply && (
               <CopyAction text={turn.reply} label="复制回复" />
             )}
           </div>
         ))}
       </div>
       {questionTurn?.connection && !waitingForAnswer && !approval ? (
-        <ConnectionStatus connection={questionTurn.connection} />
+        <ConnectionStatus
+          connection={questionTurn.connection}
+          history={questionTurn.retryHistory}
+        />
       ) : (
         <p
           className={
@@ -559,6 +810,13 @@ function ProjectSideChat({
           approval={approval}
           editingDraft={hasInput}
           onDecide={async (decision, computerApproval) => {
+            const target = activeRequest.current;
+            if (
+              target?.requestId !== approvalRequestId ||
+              target.threadId !== approval.threadId ||
+              target.turnId !== approval.turnId
+            )
+              throw new Error("审批已失效。");
             const answer = {
               workspacePath,
               requestId: approvalRequestId,
@@ -579,7 +837,7 @@ function ProjectSideChat({
         />
       ) : hostApproval ? (
         <HostApprovalCard key={hostApproval.id} request={hostApproval} editingDraft={hasInput} />
-      ) : !question ? (
+      ) : !question && !readingHistory ? (
         <form
           className="composer-input-area composer-input-row"
           onSubmit={submit}

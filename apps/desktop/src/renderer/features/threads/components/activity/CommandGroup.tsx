@@ -214,6 +214,7 @@ function ActivitySegment({
     if (counts.failed)
       return renderFailedCommand(firstItem, true, segmentRef, readCheck?.(firstItem));
   }
+  const sweep = counts.running && !motionBlocked ? "command-activity-sweep" : undefined;
   const runningSingle = single && runningItem !== undefined;
   const completedSingle = single && firstItem.kind === "command" && counts.completed === 1;
   const activity = runningItem?.activity ?? (completedSingle ? firstItem.activity : undefined);
@@ -252,17 +253,22 @@ function ActivitySegment({
         ) : toolGroup ? (
           <ActivityIcon variant="wrench" />
         ) : (
-          <CommandActivityIcon activity={activity} />
+          <CommandActivityIcon
+            key={activity ? undefined : runningItem?.itemId}
+            activity={activity}
+          />
         )}
         <span className="command-activity-heading">
           <span className="command-activity-title">
             {callingTool ? (
-              "调用工具中"
+              <span className={sweep}>调用工具中</span>
             ) : toolGroup ? (
               `${items.length} 项工具活动`
             ) : activity ? (
               <>
-                {commandActivities[activity][runningItem ? "running" : "completed"]}
+                <span className={sweep}>
+                  {commandActivities[activity][runningItem ? "running" : "completed"]}
+                </span>
                 {readFile && (
                   <>
                     {" "}
@@ -273,7 +279,7 @@ function ActivitySegment({
               </>
             ) : runningItem ? (
               <>
-                <span className="chat-sr-only">{"正在运行 "}</span>
+                <span className={sweep}>正在运行</span>{" "}
                 <bdi>{commandPreview(runningItem.command)}</bdi>
               </>
             ) : (
@@ -291,7 +297,7 @@ function ActivitySegment({
                 data-state={state}
                 key={state}
               >
-                {commandStatusLabels[state]}
+                <span className={sweep}>{commandStatusLabels[state]}</span>
                 {!single && ` ${count}`}
               </span>
             );

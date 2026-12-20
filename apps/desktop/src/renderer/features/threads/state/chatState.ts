@@ -1,3 +1,4 @@
+import { recordRetry, type RetryHistory } from "@renderer/features/threads/utils/retryHistory";
 import type { ComposerResourceReference } from "@renderer/services/composer/composerResources";
 import { inlineImageLabels } from "@renderer/features/messages/attachmentDisplay";
 import { composeResourcePrompt, type ResourceLabel } from "@shared/resources/resourceLabels";
@@ -8,6 +9,7 @@ import {
   type DesktopConversationEvent,
   type InterruptTurn,
   type RestoredTurn,
+  type TurnContextUsage,
 } from "@shared/conversation/conversation.ts";
 import type { TurnOptions, ModelDisplay } from "@shared/composer/composerModel";
 import type { ChildThreadRoute, RouteHistory } from "@shared/workspace/workspace";
@@ -41,6 +43,7 @@ type FollowUp = FollowUpInput & {
 };
 export type QueuedDraft = FollowUpInput & {
   computerTask?: true;
+  themeTask?: true;
   origin: InterruptTurn;
   acknowledged?: true;
   abandoned?: boolean;
@@ -58,9 +61,11 @@ type PendingPlanQuestion = Extract<
 type ChatTurn = {
   historyBefore?: string;
   connection?: import("@shared/conversation/conversation").TurnConnection;
+  retryHistory?: RetryHistory;
   interruptedExternally?: boolean;
   computerProgress?: string;
   computerTask?: true;
+  themeTask?: true;
   // Local command approvals have a display route even when the task has no engine turn.
   editablePrompt?: true;
   editResend?: true;
@@ -84,6 +89,7 @@ type ChatTurn = {
   childThreadIds?: string[];
   childCompletionId?: string;
   durationMs?: number;
+  contextUsage?: TurnContextUsage;
   startedAtMs?: number;
   threadId?: string;
   turnId?: string;
@@ -357,6 +363,7 @@ export type ChatAction =
   | {
       type: "submit";
       computerUse?: true;
+      themeTask?: true;
       replaceFailedRequest?: string;
       images?: string[];
       imageNames?: string[];
@@ -595,18 +602,21 @@ function reduceChatState(state: ChatState, action: ChatAction): ChatState {
         },
       };
     const reviewUpdate = state.detachedReviewUpdate;
-    const confirmedModels = new Map(
+    // A same-route history refresh can keep live metadata in memory, but cannot supply it.
+    const confirmedTurns = new Map(
       state.turns
-        .filter((turn) => turn.threadId === threadId && turn.turnId && turn.modelDisplay)
-        .map(({ turnId, modelDisplay, previousModelDisplay }) => [
-          turnId,
-          { modelDisplay, previousModelDisplay },
-        ]),
+        .filter((turn) => turn.threadId === threadId && turn.turnId)
+        .map((turn) => [turn.turnId, turn]),
     );
     const turns = action.turns.map((turn) => {
       const hydrated = hydrateTurn(turn);
-      const model = turn.threadId === threadId ? confirmedModels.get(turn.turnId) : undefined;
-      if (model) Object.assign(hydrated, model);
+      const live = turn.threadId === threadId ? confirmedTurns.get(turn.turnId) : undefined;
+      if (live?.modelDisplay) {
+        hydrated.modelDisplay = live.modelDisplay;
+        hydrated.previousModelDisplay = live.previousModelDisplay;
+      }
+      if (live?.contextUsage && (turn.status === "completed" || turn.status === "interrupted"))
+        hydrated.contextUsage = live.contextUsage;
       return reviewUpdate ? applyDetachedReviewUpdate(hydrated, reviewUpdate) : hydrated;
     });
     return {
@@ -684,7 +694,9 @@ function reduceChatState(state: ChatState, action: ChatAction): ChatState {
       return {
         ...state,
         queue: state.queue.map((row) =>
-          row.id === entry.id ? { ...row, prompt: action.text, computerTask: undefined } : row,
+          row.id === entry.id
+            ? { ...row, prompt: action.text, computerTask: undefined, themeTask: undefined }
+            : row,
         ),
       };
     }
@@ -819,6 +831,7 @@ function reduceChatState(state: ChatState, action: ChatAction): ChatState {
         {
           requestId: action.requestId,
           prompt: prompt.text,
+          ...(action.themeTask && { themeTask: true as const }),
           ...(action.computerUse
             ? { computerTask: true as const, computerProgress: "正在准备电脑任务…" }
             : {}),
@@ -1011,6 +1024,7 @@ function reduceChatState(state: ChatState, action: ChatAction): ChatState {
           prompt: entry.prompt,
           imageCount: entry.imageCount,
           queued: true,
+          ...(entry.themeTask && { themeTask: true as const }),
           ...(entry.computerTask && { computerTask: true as const }),
           ...(entry.imageAttachments?.length ? { imageAttachments: entry.imageAttachments } : {}),
           ...(entry.fileAttachments?.length ? { fileAttachments: entry.fileAttachments } : {}),
@@ -1099,8 +1113,10 @@ function reduceChatState(state: ChatState, action: ChatAction): ChatState {
     if (current.computerProgress !== undefined && event.type !== "turn" && event.type !== "thread")
       return state;
     delete next.computerProgress;
-    if (event.type === "connection") next.connection = event.connection;
-    else if (event.type !== "thread" && event.type !== "turn") delete next.connection;
+    if (event.type === "connection") {
+      next.connection = event.connection;
+      next.retryHistory = recordRetry(current.retryHistory, event.connection, current.connection);
+    } else if (event.type !== "thread" && event.type !== "turn") delete next.connection;
     next.threadId = event.threadId;
     if (event.type === "turn") {
       if (event.fileAttachments) next.fileAttachments = event.fileAttachments;
@@ -1180,6 +1196,12 @@ function reduceChatState(state: ChatState, action: ChatAction): ChatState {
       if (event.type === "interrupted" && !current.stop) next.interruptedExternally = true;
       next.status = event.type;
       if (event.durationMs !== undefined) next.durationMs = event.durationMs;
+      if (
+        event.contextUsage &&
+        current.threadId === event.threadId &&
+        current.turnId === event.turnId
+      )
+        next.contextUsage = event.contextUsage;
       next.stop = undefined;
       next.approvals = [];
       next.planQuestions = undefined;

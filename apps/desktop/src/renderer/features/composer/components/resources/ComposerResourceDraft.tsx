@@ -1,6 +1,6 @@
 import { resourceDisplayName } from "@codexbun/presentation/resources";
 import { useResourceNavigation } from "../../resourceNavigation";
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { resourceKindLabel } from "./resourceDraftTypes";
 import { iconSpace, type projectDraft } from "./inlineResourceDraft";
 import { ResourceIcon } from "./ResourceMention";
@@ -9,16 +9,18 @@ import "./composer-resource-draft.css";
 export function ComposerResourceText({
   draft,
   workspacePath,
+  renderText = (start, end) => <span aria-hidden="true">{draft.value.slice(start, end)}</span>,
 }: {
   draft: ReturnType<typeof projectDraft>;
   workspacePath?: string;
+  renderText?: (start: number, end: number) => ReactNode;
 }) {
   const navigate = useResourceNavigation();
   let end = 0;
   return (
     <>
       {draft.mentions.map((mention) => {
-        const before = draft.value.slice(end, mention.start);
+        const before = renderText(end, mention.start);
         end = mention.end;
         const { kind, handle, name, presentation } = mention.reference;
         const label = resourceDisplayName(name, presentation?.displayName);
@@ -33,7 +35,7 @@ export function ComposerResourceText({
         );
         return (
           <Fragment key={handle}>
-            <span aria-hidden="true">{before}</span>
+            {before}
             {workspacePath && kind !== "apps" ? (
               <button
                 type="button"
@@ -52,7 +54,7 @@ export function ComposerResourceText({
           </Fragment>
         );
       })}
-      <span aria-hidden="true">{draft.value.slice(end)}</span>
+      {renderText(end, draft.value.length)}
     </>
   );
 }

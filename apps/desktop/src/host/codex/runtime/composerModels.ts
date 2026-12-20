@@ -1,5 +1,5 @@
 import type { ComposerCatalog, ComposerModel } from "@shared/composer/composerModel.ts";
-import { desktopProviderStore, hasCcsMarker } from "./providerStore.ts";
+import { desktopProviderStore, hasCcsMarker } from "../providers/providerStore.ts";
 import { officialProvider } from "./accountLogin.ts";
 import { modelDisplay } from "../turns/planMode.ts";
 import { openAppServer } from "../client/appServer.ts";

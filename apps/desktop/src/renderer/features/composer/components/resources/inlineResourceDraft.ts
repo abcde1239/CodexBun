@@ -24,6 +24,13 @@ export function projectDraft(text: string, references: readonly ComposerResource
 
 type Projection = ReturnType<typeof projectDraft>;
 
+export function plainDraftOffset(draft: Projection, index: number) {
+  return (
+    index -
+    draft.mentions.reduce((sum, m) => sum + Math.max(0, Math.min(index, m.end) - m.start), 0)
+  );
+}
+
 // Identity comes only from explicit selections. A pasted or typed label is ordinary text.
 export function replaceRange(
   draft: Projection,
@@ -33,14 +40,8 @@ export function replaceRange(
   add?: ComposerResourceReference,
   locked = false,
 ) {
-  function plainIndex(index: number) {
-    return (
-      index -
-      draft.mentions.reduce((sum, m) => sum + Math.max(0, Math.min(index, m.end) - m.start), 0)
-    );
-  }
-  const left = plainIndex(start);
-  const right = plainIndex(end);
+  const left = plainDraftOffset(draft, start);
+  const right = plainDraftOffset(draft, end);
   const references: ComposerResourceReference[] = [];
   let caret = left + inserted.length;
   for (const m of draft.mentions) {

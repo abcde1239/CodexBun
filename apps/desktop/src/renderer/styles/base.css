@@ -300,7 +300,6 @@ main {
     & :is(.sidebar-thread-dialog, .project-editor):modal::backdrop {
       animation: surface-appear 130ms ease-out;
     }
-    & .chat-transcript:not([aria-busy="true"]) > .chat-column > .chat-turn:last-of-type,
     & .sidebar-threads:not([hidden]) > [role="group"],
     & .reply-image-preview img {
       animation: reading-enter 150ms ease-out;

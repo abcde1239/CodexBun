@@ -43,10 +43,20 @@ import "./project-tools.css";
 
 export type ProjectToolRequest =
   | { tool: "browser"; url: string; remember: boolean }
-  | { tool: "changes" | "sidechat" | "terminal" }
+  | { tool: "changes" | "terminal" }
+  | { tool: "sidechat"; parentThreadId?: string; thread?: never }
+  | { tool: "sidechat"; parentThreadId: string; thread: { id: string; title: string } }
   | { tool: "files"; path: string; line?: number; endLine?: number }
   | { tool: "skill-file"; file: SkillFile }
   | { tool: "turn-review"; route: string };
+
+type SideChatRoute = {
+  parentThreadId?: string;
+  // Hydration input is fixed at creation; a live tab reports its bound identity separately.
+  attachedThreadId?: string;
+  threadId?: string;
+  label: string;
+};
 
 type SkillTab = `file:skill:${string}`;
 type BlankTab = `blank-${number}`;
@@ -57,7 +67,7 @@ function isSkillTab(tab: ToolTab | null): tab is SkillTab {
 }
 
 type Props = {
-  onSideChatPresence?: (present: boolean) => void;
+  parentThreadId?: string;
   onChangesActive?: (active: boolean) => void;
   workspace: Workspace;
   sideDrafts?: Map<string, string>;
@@ -81,7 +91,7 @@ export function ProjectTools(props: Props) {
   return <WorkspaceTools key={props.workspace.path} {...props} />;
 }
 function WorkspaceTools({
-  onSideChatPresence,
+  parentThreadId,
   onChangesActive,
   workspace,
   sideDrafts,
@@ -112,15 +122,37 @@ function WorkspaceTools({
     setReviewVisible?.(visible && active === "turn-review");
   }, [visible, active, setReviewVisible]);
   const sideChatSequence = useRef(0);
-  const [sideChatNames, setSideChatNames] = useState<Partial<Record<SideChatTab, string>>>({});
+  const [sideChats, setSideChats] = useState(() => new Map<SideChatTab, SideChatRoute>());
   const [lastSideChat, setLastSideChat] = useState<SideChatTab>();
-  const hasSideChat = tabs.some(isSideChatTab);
-  useLayoutEffect(() => onSideChatPresence?.(hasSideChat), [onSideChatPresence, hasSideChat]);
+  const bindSideChat = useCallback((tab: SideChatTab, threadId?: string) => {
+    setSideChats((routes) => {
+      const route = routes.get(tab);
+      if (!route) return routes;
+      if (threadId === undefined) {
+        if (!route.attachedThreadId && !route.threadId) return routes;
+        return new Map(routes).set(tab, {
+          parentThreadId: route.parentThreadId,
+          label: tools.sidechat,
+        });
+      }
+      return route.threadId === threadId
+        ? routes
+        : new Map(routes).set(tab, { ...route, threadId });
+    });
+  }, []);
   const sideChatLocks = useRef(new Map<SideChatTab, string>());
+  const [busySideChats, setBusySideChats] = useState<ReadonlySet<SideChatTab>>(() => new Set());
   const reportSideChatLock = useCallback(
-    (tab: SideChatTab, reason: string) => {
+    (tab: SideChatTab, reason: string, busy: boolean) => {
       if (reason) sideChatLocks.current.set(tab, reason);
       else sideChatLocks.current.delete(tab);
+      setBusySideChats((current) => {
+        if (current.has(tab) === busy) return current;
+        const next = new Set(current);
+        if (busy) next.add(tab);
+        else next.delete(tab);
+        return next;
+      });
       onProjectNavigationLock?.(sideChatLocks.current.values().next().value ?? "");
     },
     [onProjectNavigationLock],
@@ -165,24 +197,61 @@ function WorkspaceTools({
     },
     [select],
   );
+  const openSideChat = useCallback(
+    (
+      parent: string | undefined,
+      replaceBlank?: BlankTab,
+      thread?: { id: string; title: string },
+    ) => {
+      if (projectless || projectSelectionPending) return;
+      const sideTabs = opened.filter(isSideChatTab);
+      let existing: SideChatTab | undefined;
+      if (thread) existing = sideTabs.find((tab) => sideChats.get(tab)?.threadId === thread.id);
+      else if (!replaceBlank) {
+        const owner = lastSideChat && sideChats.get(lastSideChat);
+        existing =
+          owner && owner.parentThreadId === parent
+            ? lastSideChat
+            : sideTabs.findLast((tab) => sideChats.get(tab)?.parentThreadId === parent);
+      }
+      if (existing) {
+        const tab = existing;
+        if (thread) {
+          setSideChats((routes) => {
+            const route = routes.get(tab);
+            if (!route || route.label === thread.title) return routes;
+            return new Map(routes).set(tab, { ...route, label: thread.title });
+          });
+        }
+        openTab(tab, replaceBlank);
+        return;
+      }
+      const tab: SideChatTab = `sidechat:${createRequestId()}`;
+      let label = thread?.title ?? tools.sidechat;
+      if (!thread && ++sideChatSequence.current > 1) label += ` ${sideChatSequence.current}`;
+      setSideChats((routes) =>
+        new Map(routes).set(tab, {
+          parentThreadId: parent,
+          attachedThreadId: thread?.id,
+          threadId: thread?.id,
+          label,
+        }),
+      );
+      openTab(tab, replaceBlank);
+    },
+    [lastSideChat, openTab, opened, projectSelectionPending, projectless, sideChats],
+  );
   const open = useCallback(
     (tool: Tool, replaceBlank?: BlankTab) => {
       if ((projectless || projectSelectionPending) && tool !== "turn-review") return;
       if (tool === "sidechat") {
-        const existing = replaceBlank ? undefined : lastSideChat;
-        const tab: SideChatTab = existing ?? `sidechat:${createRequestId()}`;
-        if (!existing) {
-          const number = ++sideChatSequence.current;
-          const label = number > 1 ? `${tools.sidechat} ${number}` : tools.sidechat;
-          setSideChatNames((names) => ({ ...names, [tab]: label }));
-        }
-        openTab(tab, replaceBlank);
+        openSideChat(parentThreadId, replaceBlank);
         return;
       }
       if (tool === "changes") setChangesVisited(true);
       openTab(tool, replaceBlank);
     },
-    [lastSideChat, openTab, projectSelectionPending, projectless],
+    [openSideChat, openTab, parentThreadId, projectSelectionPending, projectless],
   );
   const showChanges = useCallback(() => open("changes"), [open]);
   const openFile = useCallback(
@@ -241,6 +310,8 @@ function WorkspaceTools({
         setSkillFiles((files) => ({ ...files, [tab]: request.file }));
         openTab(tab);
       } else if (request.tool === "browser") openBrowser(request.url, request.remember);
+      else if (request.tool === "sidechat")
+        openSideChat(request.parentThreadId, undefined, request.thread);
       else open(request.tool);
       return;
     }
@@ -266,12 +337,17 @@ function WorkspaceTools({
     request,
     openFile,
     openBrowser,
+    openSideChat,
     openTab,
     turnReview,
     onClose,
   ]);
 
+  function canCloseTab(tool: ToolTab) {
+    return !isSideChatTab(tool) || !busySideChats.has(tool);
+  }
   function closeTab(tool: ToolTab) {
+    if (!canCloseTab(tool)) return;
     const index = tabs.indexOf(tool);
     const next = tabs.filter((t) => t !== tool);
     setTabs(next);
@@ -291,9 +367,9 @@ function WorkspaceTools({
     if (tool === "terminal") setTerminalDirectory(undefined);
     if (isSideChatTab(tool)) {
       forgetSideChat(workspace.path, tool.slice("sidechat:".length), sideDrafts);
-      setSideChatNames((names) => {
-        const next = { ...names };
-        delete next[tool];
+      setSideChats((routes) => {
+        const next = new Map(routes);
+        next.delete(tool);
         return next;
       });
       if (tool === lastSideChat) setLastSideChat(next.findLast(isSideChatTab));
@@ -353,11 +429,12 @@ function WorkspaceTools({
             focusRequest={
               request?.tool === "terminal" ||
               request?.tool === "skill-file" ||
-              request?.tool === "changes"
+              request?.tool === "changes" ||
+              (request?.tool === "sidechat" && request.thread)
                 ? request
                 : undefined
             }
-            sideChatLabel={(tab) => sideChatNames[tab] ?? tools.sidechat}
+            sideChatLabel={(tab) => sideChats.get(tab)?.label ?? tools.sidechat}
             browserLabel={(tab) => {
               const browser = browsers[tab];
               return browser?.name || parseBrowserAddress(browser?.url)?.host;
@@ -368,6 +445,7 @@ function WorkspaceTools({
               return file ? `${file.name} · SKILL.md` : undefined;
             }}
             onSelect={select}
+            canClose={canCloseTab}
             onClose={closeTab}
           />
         )}
@@ -512,6 +590,9 @@ function WorkspaceTools({
             active={visible && active === tab}
             workspacePath={workspace.path}
             drafts={sideDrafts}
+            parentThreadId={sideChats.get(tab)?.parentThreadId}
+            attachedThreadId={sideChats.get(tab)?.attachedThreadId}
+            bindThread={bindSideChat}
             projectSelectionPending={projectSelectionPending}
             workspaceName={workspace.name}
             onOpenChanges={
@@ -600,6 +681,9 @@ function SideChatTool({
   onOpenChanges,
   drafts,
   projectSelectionPending,
+  parentThreadId,
+  attachedThreadId,
+  bindThread,
   reportLock,
 }: {
   tab: SideChatTab;
@@ -609,15 +693,27 @@ function SideChatTool({
   onOpenChanges?: () => void;
   drafts?: Map<string, string>;
   projectSelectionPending?: boolean;
-  reportLock: (tab: SideChatTab, reason: string) => void;
+  parentThreadId?: string;
+  attachedThreadId?: string;
+  bindThread: (tab: SideChatTab, threadId?: string) => void;
+  reportLock: (tab: SideChatTab, reason: string, busy: boolean) => void;
 }) {
   const onProjectNavigationLock = useCallback(
-    (reason: string) => reportLock(tab, reason),
-    [reportLock, tab],
+    (reason: string, busy = Boolean(reason)) => reportLock(tab, reason, !!parentThreadId && busy),
+    [parentThreadId, reportLock, tab],
   );
+  const onThreadBound = useCallback(
+    (id: string | undefined) => bindThread(tab, id),
+    [bindThread, tab],
+  );
+  // Both panel reset signals clear the same tab binding during the contract transition.
+  const binding = { onThreadBound, onThreadReset: () => onThreadBound(undefined) };
   return (
     <SideChatPanel
       conversationId={tab.slice("sidechat:".length)}
+      parentThreadId={parentThreadId}
+      attachedThreadId={attachedThreadId}
+      {...binding}
       active={active}
       workspacePath={workspacePath}
       workspaceName={workspaceName}

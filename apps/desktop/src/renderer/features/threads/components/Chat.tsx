@@ -1,3 +1,4 @@
+import { useSentBubble } from "@renderer/features/threads/hooks/useSentBubble";
 import { parkedHistoryBytes } from "../state/parkedHistory";
 import { useThreadOccupancy } from "../hooks/useThreadOccupancy";
 import type { ComposerResourceReference } from "@renderer/services/composer/composerResources";
@@ -195,6 +196,8 @@ export function Chat({
     projectlessThreadId !== undefined ||
     !!projectPicker?.projectless ||
     workspacePath.startsWith("local-chat:");
+  const projectFilesEnabled =
+    isDesktop && foreground && registeredProject && !projectless && !navigationPending;
   const allowReadOnly = showReadOnly;
   const [review, setReview] = useState<{
     requestId: string;
@@ -307,6 +310,7 @@ export function Chat({
   const hasRunningCommand =
     working &&
     last.items.some((item) => item.kind === "command" && commandStatus(item, true) === "running");
+  const sentBubble = useSentBubble(state.turns.at(-1)?.requestId);
   const sending = useRef(false);
   const sendOptions = useRef<TurnOptions>(undefined);
   const editFlight = useRef<{ requestId: string; resolve: (started: boolean) => void }>(null);
@@ -810,6 +814,7 @@ export function Chat({
       references?: ComposerResourceReference[];
       promptOverride?: string;
       computerUse?: true;
+      themeTask?: true;
       replaceFailedRequest?: string;
     },
   ) {
@@ -870,6 +875,7 @@ export function Chat({
       isDesktop && foreground && registeredProject && expectedThreadId === null
         ? readAgentsConcurrencyPreference(workspacePath)
         : "inherit";
+    sentBubble.submitted.current = requestId;
     dispatch({
       type: "submit",
       requestId,
@@ -877,6 +883,7 @@ export function Chat({
       imageNames: attachmentInput?.imageNames,
       fileAttachments: fileAttachmentLabels(attachments),
       computerUse: origin?.computerUse,
+      themeTask: origin?.themeTask,
       replaceFailedRequest: origin?.replaceFailedRequest,
       references: origin?.references,
       ...(promptOverride === undefined ? {} : { promptOverride }),
@@ -998,6 +1005,7 @@ export function Chat({
     options?: TurnOptions,
     attachmentInput?: ComposerAttachmentInput,
     computerUse?: true,
+    themeTask?: true,
   ) {
     const attachments = attachmentInput?.files;
     if (
@@ -1025,6 +1033,7 @@ export function Chat({
       id: createRequestId(),
       prompt: state.draft,
       ...(computerUse && { computerTask: true as const }),
+      ...(themeTask && { themeTask: true as const }),
       imageCount: images.length,
       imageAttachments: inlineImageLabels(images, attachmentInput?.imageNames),
       fileAttachments: fileAttachmentLabels(attachments),
@@ -1410,7 +1419,12 @@ export function Chat({
                     {modelChanged && previousModel && turn.modelDisplay && (
                       <ModelChangeNotice from={previousModel} to={turn.modelDisplay} />
                     )}
-                    <article className="chat-turn" data-turn-index={index} tabIndex={-1}>
+                    <article
+                      ref={index === state.turns.length - 1 ? sentBubble.lastTurn : undefined}
+                      className="chat-turn"
+                      data-turn-index={index}
+                      tabIndex={-1}
+                    >
                       <TurnMessages
                         checkChanges={checkChanges}
                         revealCommandId={
@@ -1438,6 +1452,7 @@ export function Chat({
                         }
                         turn={turn}
                         workspacePath={workspacePath}
+                        projectFilesEnabled={projectFilesEnabled}
                         onOpenProjectFile={navigationPending ? undefined : onOpenProjectFile}
                         onConfirmWebLink={isDesktop && !navigationPending ? setWebLink : undefined}
                         previewProjectImages={
@@ -1543,7 +1558,7 @@ export function Chat({
                 }
               >
                 {working && last?.connection ? (
-                  <ConnectionStatus connection={last.connection} />
+                  <ConnectionStatus connection={last.connection} history={last.retryHistory} />
                 ) : (
                   <p
                     role="status"
@@ -1734,6 +1749,8 @@ export function Chat({
               !!nextPermissionMode &&
               nextPermissionMode !== "read-only"
             }
+            projectFilesEnabled={projectFilesEnabled}
+            onOpenProjectFile={projectFilesEnabled ? onOpenProjectFile : undefined}
             catalogEnabled={
               (registeredProject || projectless) && foreground && isDesktop && !navigationPending
             }
@@ -1856,7 +1873,8 @@ export function Chat({
             }
             onQueue={
               !childRoute && target
-                ? (images, options, attachments) => followUp("queue", images, options, attachments)
+                ? (images, options, attachments, origin) =>
+                    followUp("queue", images, options, attachments, undefined, origin?.themeTask)
                 : undefined
             }
             onSteer={

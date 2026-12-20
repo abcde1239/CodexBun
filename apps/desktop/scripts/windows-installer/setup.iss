@@ -48,6 +48,9 @@ Root: HKCU; Subkey: "Software\Classes\codexbun-notice\shell\open\command"; Value
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "com.xiaoyou.codexbun.windows"; ValueType: string; ValueData: """{app}\bin\launcher.exe"""; Tasks: loginautostart; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "com.xiaoyou.codexbun.windows"; ValueType: none; Tasks: not loginautostart; Flags: deletevalue
 
+[Run]
+Filename: "{app}\bin\launcher.exe"; WorkingDir: "{app}\bin"; Flags: nowait; Check: IsAppUpdate
+
 [UninstallRun]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\Resources\app\chromium-native\install-host.ps1"" -Action Uninstall"; Flags: runhidden; RunOnceId: "CodexBunChromiumBridge"; Check: HasChromiumBridge
 
@@ -124,6 +127,16 @@ function CreateFile(Name: String; Access, ShareMode, Security, Creation, Flags, 
   external 'CreateFileW@kernel32.dll stdcall';
 function CloseHandle(Handle: THandle): Boolean;
   external 'CloseHandle@kernel32.dll stdcall';
+
+function OpenProcess(Access: DWORD; Inherit: Boolean; ProcessId: DWORD): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Milliseconds: DWORD): DWORD;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+
+function IsAppUpdate(): Boolean;
+begin
+  Result := WizardSilent and (StrToIntDef(ExpandConstant('{param:CODEXBUNUPDATE|0}'), 0) > 0);
+end;
 
 function HasChromiumBridge(): Boolean;
 begin
@@ -556,8 +569,29 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
   Handler: String;
+  HostProcess: THandle;
 begin
   Result := '';
+  if IsAppUpdate() then begin
+    HostProcess := OpenProcess($00100000, False, StrToInt(ExpandConstant('{param:CODEXBUNUPDATE|0}')));
+    if HostProcess = 0 then begin
+      Code := DLLGetLastError();
+      { ERROR_INVALID_PARAMETER means the host already exited. }
+      if Code <> 87 then begin
+        Result := SysErrorMessage(Code);
+        Exit;
+      end;
+    end else begin
+      try
+        if WaitForSingleObject(HostProcess, 60000) <> 0 then begin
+          Result := 'CodexBun is still running. Close it and retry the update.';
+          Exit;
+        end;
+      finally
+        CloseHandle(HostProcess);
+      end;
+    end;
+  end;
   if RegQueryStringValue(HKCU, NoticeCommandKey, '', Handler) and
     not IsCodexBunNoticeHandler(Handler) then begin
     Result := 'The codexbun-notice protocol is already registered to another application.';

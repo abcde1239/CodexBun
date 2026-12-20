@@ -101,7 +101,8 @@ export function ComputerStepGroup({
         <ActivityIcon variant="computer" />
         <span className="command-activity-heading">
           <span className="command-activity-title">
-            {title} · {items.length} 步
+            <span className={animate ? "command-activity-sweep" : undefined}>{title}</span> ·{" "}
+            {items.length} 步
           </span>
         </span>
         <CommandChevron />

@@ -1,3 +1,7 @@
+import { ThemeIcon } from "@renderer/features/composer/components/controls/ThemeIcon";
+import { themeMention } from "@renderer/features/composer/hooks/useComposerToolMention";
+import { replaceWithProjectPath } from "@renderer/features/composer/projectPathReference";
+import { useResourceNavigation } from "@renderer/features/composer/resourceNavigation";
 import type { ComposerResourceReference } from "@renderer/services/composer/composerResources";
 import { useId, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
@@ -45,8 +49,10 @@ type Props = {
   messageKey: string;
   text: string;
   computerTask?: boolean;
+  themeTask?: boolean;
   resourceLabels?: ResourceLabel[];
   workspacePath?: string;
+  projectFilesEnabled?: boolean;
   startedAtMs?: number;
   edit?: (text: string, references?: ComposerResourceReference[]) => Promise<boolean>;
   children?: ReactNode;
@@ -98,12 +104,15 @@ export function UserMessage({
   messageKey,
   text,
   computerTask,
+  themeTask,
   resourceLabels,
   workspacePath,
+  projectFilesEnabled = false,
   startedAtMs,
   edit,
   children,
 }: Props) {
+  const navigate = useResourceNavigation();
   const snapshot = useSyncExternalStore(subscribe, () => drafts.get(messageKey));
   const draft = snapshot?.original === text ? snapshot : undefined;
   const inputId = useId();
@@ -220,6 +229,7 @@ export function UserMessage({
           draft={draft}
           messageKey={messageKey}
           workspacePath={workspacePath ?? ""}
+          projectFilesEnabled={projectFilesEnabled}
           composing={composing}
         />
         {draft.failed && (
@@ -246,10 +256,26 @@ export function UserMessage({
   const timestamp = startedAtMs === undefined ? undefined : new Date(startedAtMs);
   const time = timestamp && Number.isFinite(timestamp.getTime()) ? timestamp : undefined;
   const { content, copyText } = promptContent(text, resourceLabels, workspacePath);
+  const themeIndex = themeTask ? text.indexOf(themeMention) : -1;
   const marker = computerTask ? text.search(/@computer\b/iu) : -1;
   const bubble = copyText && (
     <p className="chat-prompt chat-user-prompt" dir="auto">
-      {marker >= 0 ? (
+      {themeIndex >= 0 ? (
+        <>
+          {text.slice(0, themeIndex)}
+          <button
+            type="button"
+            className="resource-mention"
+            data-kind="theme-create"
+            title="查看主题与壁纸"
+            onClick={() => navigate("theme")}
+          >
+            <ThemeIcon />
+            {themeMention.slice(1)}
+          </button>
+          {text.slice(themeIndex + themeMention.length)}
+        </>
+      ) : marker >= 0 ? (
         <>
           {text.slice(0, marker)}
           <bdi className="resource-mention" data-kind="computer" title="电脑操控">
@@ -302,6 +328,7 @@ function EditField({
   draft,
   messageKey,
   workspacePath,
+  projectFilesEnabled,
   composing,
 }: {
   inputId: string;
@@ -309,6 +336,7 @@ function EditField({
   draft: Draft;
   messageKey: string;
   workspacePath: string;
+  projectFilesEnabled: boolean;
   composing: RefObject<boolean>;
 }) {
   const selected = draft.references ?? [];
@@ -333,6 +361,20 @@ function EditField({
     referencesEnabled: selected.length < 8,
     draft: draft.text,
     selected,
+    files:
+      projectFilesEnabled && workspacePath
+        ? {
+            onReference: (path, selection) => {
+              const { text, caret } = replaceWithProjectPath(draft.text, path, selection);
+              update(text, caret);
+              const field = input.current;
+              requestAnimationFrame(() => {
+                if (field && field === document.activeElement && field.value === text)
+                  field.setSelectionRange(caret, caret);
+              });
+            },
+          }
+        : undefined,
     allowNewChat: false,
     commands:
       selected.length >= 8
@@ -378,6 +420,7 @@ function EditField({
           trigger={menu.trigger}
           items={menu.matches}
           status={menu.status}
+          quietStatus={menu.quietStatus}
           activeIndex={menu.activeIndex}
           highlightAt={menu.highlightAt}
           choose={(id) => menu.choose(id, input.current)}

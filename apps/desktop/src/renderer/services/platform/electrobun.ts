@@ -1,4 +1,5 @@
 import type { DesktopConversationEvent } from "@shared/conversation/conversation.ts";
+import { publishCliUpdate } from "./cliUpdateNotice";
 import { publishProvider } from "../composer/providerEvents";
 import { publishResourceChange } from "../composer/resourceEvents";
 import { publishDesktopNotice } from "./desktopNoticeStore";
@@ -68,6 +69,7 @@ async function connect() {
       messages: {
         dismissHostApproval,
         desktopProviderChanged: publishProvider,
+        cliUpdateChanged: publishCliUpdate,
         appUpdateChanged: () => {
           window.dispatchEvent(new Event("codexbun-app-update"));
         },

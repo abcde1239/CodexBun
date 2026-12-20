@@ -36,6 +36,18 @@ export async function matchesWorkspace(cwd: unknown, workspace: string, paths?: 
   return (await resolved) === workspace;
 }
 
+export function threadTitle(name: unknown, preview: unknown) {
+  const title = [name, preview].find(
+    (value): value is string => typeof value === "string" && !!value.trim(),
+  );
+  return (
+    Array.from(title?.trim().split(/[\r\n\u2028\u2029]/u, 1)[0] ?? "")
+      .slice(0, 48)
+      .join("")
+      .trimEnd() || "未命名会话"
+  );
+}
+
 export async function readRow(
   value: unknown,
   workspace: string,
@@ -53,6 +65,7 @@ export async function readRow(
     ephemeral,
     archived,
     parentThreadId,
+    attachedToThreadId,
     updatedAt,
   } = value as Record<string, unknown>;
   if (
@@ -60,6 +73,7 @@ export async function readRow(
     ephemeral !== false ||
     (archived !== undefined && archived !== false) ||
     parentThreadId != null ||
+    attachedToThreadId != null ||
     (source !== "cli" &&
       source !== "vscode" &&
       (source !== "appServer" ||
@@ -68,16 +82,9 @@ export async function readRow(
   )
     return;
   if (!(await matchesWorkspace(cwd, workspace, paths))) return;
-  const title = [name, preview].find(
-    (value): value is string => typeof value === "string" && !!value.trim(),
-  );
   return {
     id,
-    title:
-      Array.from(title?.trim().split(/[\r\n\u2028\u2029]/u, 1)[0] ?? "")
-        .slice(0, 48)
-        .join("")
-        .trimEnd() || "未命名会话",
+    title: threadTitle(name, preview),
     ...(typeof updatedAt === "number" && Number.isSafeInteger(updatedAt) && updatedAt >= 0
       ? { updatedAt }
       : {}),

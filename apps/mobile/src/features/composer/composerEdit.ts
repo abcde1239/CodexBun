@@ -1,3 +1,4 @@
+import { findComposerToken } from "@codexbun/presentation/composer";
 import { resourceDisplayName } from "@codexbun/presentation/resources";
 import type { DraftReference } from "../resources/ResourceMention";
 
@@ -42,6 +43,13 @@ export function presentComposer(draft: string, references: readonly DraftReferen
 }
 
 export type ComposerPresentation = ReturnType<typeof presentComposer>;
+
+export function plainComposerOffset(editor: ComposerPresentation, offset: number) {
+  return editor.spans.reduce(
+    (plain, span) => plain - Math.max(0, Math.min(offset, span.end) - span.start),
+    offset,
+  );
+}
 
 // Prefer the actual native selection when repeated characters make the change ambiguous.
 export function nativeReplacement(before: string, after: string, selection: ComposerSelection) {
@@ -122,7 +130,18 @@ export function replaceComposer(
   }
   const rendered = presentComposer(draft, next);
   const added = add && rendered.spans.find((span) => span.item.handle === add.handle);
-  return { draft, references: next, caret: added ? added.end : start + insert.length, rendered };
+  return {
+    draft,
+    references: next,
+    caret: added ? added.end : start + insert.length,
+    rendered,
+    draftEdit: {
+      start: plainComposerOffset(editor, start),
+      end: plainComposerOffset(editor, end),
+      length: insert.length,
+      invalidateInterior: added !== undefined,
+    },
+  };
 }
 
 export function composerTrigger(
@@ -130,19 +149,23 @@ export function composerTrigger(
   { start, end }: ComposerSelection,
   editing = false,
 ) {
-  if (start !== end || (!editing && editor.text[end] && !/\s/.test(editor.text[end]))) return null;
   let segmentStart = 0;
   for (const span of editor.spans) {
     if (span.start < end && end < span.end) return null;
     if (span.end <= end) segmentStart = span.end;
   }
-  const match = /(?:^|[\s\u3400-\u9fff，。！？：])([@＠$/])([^\s@＠$/]*)$/.exec(
-    editor.text.slice(segmentStart, end),
+  const segment = editor.text.slice(segmentStart);
+  const token = findComposerToken(
+    segment,
+    { start: start - segmentStart, end: end - segmentStart },
+    editing,
   );
-  if (!match) return null;
-  return {
-    symbol: (match[1] === "＠" ? "@" : match[1]) as "@" | "$" | "/",
-    query: match[2],
-    start: end - match[2].length - 1,
-  };
+  // A span is a mention boundary, but it still occupies this line for slash commands.
+  if (
+    token?.trigger === "/" &&
+    segmentStart &&
+    !(editing ? token.start > 0 : segment.slice(0, token.start).includes("\n"))
+  )
+    return null;
+  return token && { ...token, start: token.start + segmentStart, end: token.end + segmentStart };
 }

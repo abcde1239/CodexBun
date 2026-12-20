@@ -71,3 +71,14 @@ export async function getHistoricalDocument(
 ): Promise<HistoricalDocument> {
   return (await getDesktopRpc()).request.getHistoricalDocument(request);
 }
+
+/** The host ranks composer matches by basename and path in a bounded, path-only lookup. */
+export async function searchProjectPaths(workspacePath: string, query: string) {
+  const rpc = await getDesktopRpc();
+  // A cold path scan can outlast the renderer's default RPC timeout.
+  const result = await rpc.request.searchProjectIndex(
+    { workspacePath, query, contents: false, composer: true },
+    { maxRequestTime: 15_000 },
+  );
+  return result.matches.slice(0, 12).map(({ path }) => path);
+}

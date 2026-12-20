@@ -32,6 +32,14 @@ export class MobileCreationError extends Error {
   }
 }
 export type ChatProject = ChatEntry & { threads: ChatEntry[] };
+export type MobileFileSearchResult = { paths: string[] };
+
+export function isFileSearchQuery(value: unknown): value is string {
+  if (typeof value !== "string" || /\p{Cc}/u.test(value)) return false;
+  const length = value.trim().length;
+  return length >= 1 && length <= 96;
+}
+
 export type MobileFileLink = { href: string; ticket: string; image?: true };
 export type MobileFilePreview = { relativePath: string; line?: number; endLine?: number } & (
   | { text: string; document?: true }

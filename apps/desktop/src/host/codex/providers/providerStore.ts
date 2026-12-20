@@ -1,3 +1,5 @@
+import { readProviderModels, validModel } from "./modelDiscovery.ts";
+import { providerSnapshot } from "./providerLaunch.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,6 +20,9 @@ function profile(
   input: Omit<ProviderProfile, "id" | "models"> & { models?: string[] },
 ): ProviderProfile {
   if (
+    (input.protocol !== undefined &&
+      input.protocol !== "responses" &&
+      input.protocol !== "chat-completions") ||
     typeof id !== "string" ||
     !uuid.test(id) ||
     typeof input.name !== "string" ||
@@ -38,21 +43,13 @@ function profile(
   return {
     id,
     name: input.name.trim(),
+    protocol: input.protocol ?? "responses",
     baseUrl: baseAddress(input.baseUrl),
     model: input.model,
     models: [...new Set(models)],
   };
 }
 
-function validModel(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= 200 &&
-    value.trim() === value &&
-    !/[\p{C}\p{Zl}\p{Zp}]/u.test(value)
-  );
-}
 function baseAddress(baseUrl: string) {
   if (typeof baseUrl !== "string" || baseUrl.length > 512 || /[\s?#@\\]/.test(baseUrl))
     throw new Error("请填写有效的 API 基础地址。");
@@ -71,60 +68,6 @@ function baseAddress(baseUrl: string) {
   const address = url.href.replace(/\/+$/, "");
   if (address.length > 512) throw new Error("请填写有效的 API 基础地址。");
   return address;
-}
-
-async function readProviderModels(baseUrl: string, apiKey: string, owner?: AbortSignal) {
-  const timeout = AbortSignal.timeout(15_000);
-  const signal = owner ? AbortSignal.any([owner, timeout]) : timeout;
-  const url = new URL(baseUrl + "/models");
-  const models = new Set<string>();
-  const cursors = new Set<string>();
-  let bytes = 0;
-  for (;;) {
-    let payload: { data?: unknown; has_more?: boolean; last_id?: string };
-    try {
-      const response = await fetch(url, {
-        headers: { Authorization: "Bearer " + apiKey, Accept: "application/json" },
-        redirect: "error",
-        signal,
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        throw new Error("HTTP " + response.status);
-      }
-      if (!response.body) throw new Error();
-      const reader = response.body.getReader();
-      const chunks: Uint8Array[] = [];
-      for (;;) {
-        const item = await reader.read();
-        if (item.done) break;
-        bytes += item.value.length;
-        if (bytes > 2 * 1024 * 1024) {
-          await reader.cancel();
-          throw new Error();
-        }
-        chunks.push(item.value);
-      }
-      payload = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    } catch (error) {
-      const status =
-        error instanceof Error && /^HTTP \d{3}$/.test(error.message)
-          ? "（" + error.message + "）"
-          : "";
-      throw new Error("无法获取供应商模型列表" + status + "，请检查基础地址和密钥后重试。");
-    }
-    if (!Array.isArray(payload?.data)) throw new Error("供应商未返回兼容的模型列表。");
-    for (const entry of payload.data) if (validModel(entry?.id)) models.add(entry.id);
-    if (models.size > 4096) throw new Error("供应商模型列表过大。");
-    if (payload.has_more !== true) break;
-    const cursor = payload.last_id ?? payload.data.at(-1)?.id;
-    if (!validModel(cursor) || cursors.has(cursor) || cursors.size >= 64)
-      throw new Error("供应商模型分页无效。");
-    cursors.add(cursor);
-    url.searchParams.set("after", cursor);
-  }
-  if (!models.size) throw new Error("供应商尚未返回可选模型，请检查地址或稍后重试。");
-  return [...models];
 }
 
 export function createProviderStore(
@@ -262,40 +205,7 @@ export function createProviderStore(
   }
   async function launch(p: ProviderProfile, savedProvider?: string) {
     const key = await secret(p);
-    // Codex requires the stored provider ID on resume. This ID is a transport
-    // slot; only the currently selected profile supplies its URL and key.
-    const providerId =
-      savedProvider?.startsWith("codexbun-") && uuid.test(savedProvider.slice("codexbun-".length))
-        ? savedProvider
-        : "codexbun-private";
-    const envKey = "CODEXBUN_TOKEN_" + p.id.replaceAll("-", "").toUpperCase();
-    // The child and any threads it opens share the same default provider.
-    const table =
-      "model_providers." +
-      providerId +
-      "={name=" +
-      JSON.stringify(p.name) +
-      ",base_url=" +
-      JSON.stringify(p.baseUrl) +
-      ',wire_api="responses",requires_openai_auth=false,env_key=' +
-      JSON.stringify(envKey) +
-      "}";
-    return {
-      providerId,
-      envKey,
-      models: p.models,
-      baseUrl: p.baseUrl,
-      model: p.model,
-      args: [
-        "-c",
-        table,
-        "-c",
-        "model_provider=" + JSON.stringify(providerId),
-        "-c",
-        "model=" + JSON.stringify(p.model),
-      ],
-      env: { [envKey]: key },
-    };
+    return providerSnapshot(p, key, savedProvider);
   }
   return { settings, save, select, active, launch, discover, updateDefault };
 }

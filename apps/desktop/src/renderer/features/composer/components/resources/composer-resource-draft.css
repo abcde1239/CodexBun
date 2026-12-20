@@ -36,15 +36,34 @@
   height: 1.1667em;
 }
 /* Reserve first-line space in both layers without inserting characters in the command. */
-.composer-text-field:has([data-kind="computer"]) :is(textarea, .composer-text-mirror) {
+.composer-text-field:has([data-kind="computer"], [data-kind="theme-create"])
+  :is(textarea, .composer-text-mirror) {
   text-indent: 0.4em;
 }
-.composer-inline-mention[data-kind="computer"] .computer-icon {
+.composer-inline-mention:is([data-kind="computer"], [data-kind="theme-create"])
+  .composer-mention-icon
+  svg {
   inset-inline-start: -0.4em;
 }
 /* The hidden @ retains its exact advance for caret, selection and wrapping. */
 .composer-mention-marker {
   visibility: hidden;
+}
+.composer-inline-mention[data-kind="file"] {
+  cursor: pointer;
+  pointer-events: auto;
+}
+.composer-inline-mention[data-kind="file"] .composer-mention-icon svg {
+  inline-size: 0.85em;
+  block-size: 0.85em;
+  inset-inline-start: -0.25em;
+}
+.composer-inline-mention[data-kind="file"]:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.composer-inline-mention[data-kind="file"]:focus-visible {
+  outline: 1px solid var(--focus-ring);
 }
 .composer-remove-mention:not(:focus-visible) {
   position: absolute;
@@ -67,5 +86,8 @@
   }
   .composer-inline-mention {
     color: LinkText;
+  }
+  .composer-inline-mention[data-kind="file"]:focus-visible {
+    outline-color: Highlight;
   }
 }

@@ -1,6 +1,7 @@
 import type { ComposerResourceReference } from "@renderer/services/composer/composerResources";
 import { classifyTurnFailure, turnFailureHints } from "@shared/conversation/turnFailureKind";
 import { Fragment, memo, useId, useLayoutEffect, useState, useMemo } from "react";
+import { ConnectionStatus, RetryReasons } from "../ConnectionStatus";
 import { McpOwner } from "../activity/McpResource";
 import { CopyAction } from "@renderer/features/projectTools/components/CopyAction";
 import { AssistantReply } from "@renderer/features/messages/components/AssistantReply";
@@ -43,6 +44,7 @@ export const TurnMessages = memo(function TurnMessages({
   onOpenProjectFile,
   onConfirmWebLink,
   previewProjectImages,
+  projectFilesEnabled,
   editMessage,
   editFailedPrompt,
   onImplementPlan,
@@ -50,6 +52,7 @@ export const TurnMessages = memo(function TurnMessages({
   turn: ChatState["turns"][number];
   checkChanges?: ReadonlySet<string>;
   revealCommandId?: string;
+  projectFilesEnabled?: boolean;
   editMessage?: (
     turnId: string,
     text: string,
@@ -120,8 +123,10 @@ export const TurnMessages = memo(function TurnMessages({
   const disclosureId = useId();
   const firstFold = rows.findIndex(({ fold }) => fold);
   const duration = turnDuration(turn);
+  const retries = turn.status !== "pending" ? turn.retryHistory : undefined;
   const controls = rows
     .flatMap(({ fold }, index) => (fold ? [`${disclosureId}-${index}`] : []))
+    .concat(retries && firstFold >= 0 ? [`${disclosureId}-retries`] : [])
     .join(" ");
   return (
     <McpOwner.Provider value={turnOwner}>
@@ -131,8 +136,10 @@ export const TurnMessages = memo(function TurnMessages({
         messageKey={messageKey}
         text={turn.prompt}
         computerTask={turn.computerTask}
+        themeTask={turn.themeTask}
         resourceLabels={turn.resourceLabels}
         workspacePath={workspacePath}
+        projectFilesEnabled={projectFilesEnabled}
         startedAtMs={turn.startedAtMs}
         edit={edit ?? editFailedPrompt}
       >
@@ -149,6 +156,16 @@ export const TurnMessages = memo(function TurnMessages({
         ) : undefined}
       </UserMessage>
       <h3 className="chat-sr-only">Codex</h3>
+      {retries && firstFold < 0 && (
+        <ConnectionStatus
+          history={retries}
+          duration={
+            turn.status === "completed" && duration !== undefined
+              ? foldDuration(duration)
+              : undefined
+          }
+        />
+      )}
       {rows
         .flatMap(({ item, fold, motion, index: activityIndex }, index) => {
           const key = rowKey(item, activityIndex);
@@ -272,6 +289,17 @@ export const TurnMessages = memo(function TurnMessages({
                   <path d="m6 4 4 4-4 4" />
                 </svg>
               </button>
+            ),
+            index === firstFold && retries && (
+              <div
+                key="retry-history"
+                id={`${disclosureId}-retries`}
+                hidden={!revealed}
+                className="retry-history"
+              >
+                重新连接 {retries.total} 次
+                <RetryReasons history={retries} />
+              </div>
             ),
             <div
               key={key}

@@ -90,6 +90,7 @@ export function createDesktopMobileRuntime() {
             ...workspace,
             answerPlanQuestion: workspace.answerPlanQuestion,
             attachmentDirectory: join(userData, "composer-attachments"),
+            fileIndexDirectory: join(homedir(), ".codexbun", "file-index"),
             fullAccessAvailable,
             getMobileThreads: (path, repair) =>
               mobileThreads.readManagementThreads(path, undefined, {

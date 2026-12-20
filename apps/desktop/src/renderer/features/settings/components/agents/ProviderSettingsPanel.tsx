@@ -156,7 +156,10 @@ export function ProviderSettingsPanel({
               </span>
               <div className="provider-info">
                 <strong title={p.name}>{p.name}</strong>
-                <span title={p.baseUrl}>{p.baseUrl}</span>
+                <span title={p.baseUrl}>
+                  {p.protocol === "chat-completions" ? "Chat Completions · " : ""}
+                  {p.baseUrl}
+                </span>
               </div>
               <div className="provider-tools">
                 <SettingsSelect
@@ -224,8 +227,8 @@ export function ProviderSettingsPanel({
           onSubmit={(event) => {
             event.preventDefault();
             const form = event.currentTarget;
+            const data = new FormData(form);
             void run(async () => {
-              const data = new FormData(form);
               const value = (key: string) => {
                 const field = data.get(key);
                 return typeof field === "string" ? field : "";
@@ -244,6 +247,8 @@ export function ProviderSettingsPanel({
               const updated = await rpc.request.saveProviderProfile(
                 {
                   name: value("name"),
+                  protocol:
+                    value("protocol") === "chat-completions" ? "chat-completions" : "responses",
                   baseUrl,
                   model: value("model"),
                   apiKey,
@@ -296,6 +301,18 @@ export function ProviderSettingsPanel({
               />
             </label>
           ))}
+          <label className="settings-text-field">
+            <strong>API 协议</strong>
+            <SettingsSelect
+              name="protocol"
+              defaultValue="responses"
+              disabled={busy}
+              options={[
+                { value: "responses", label: "OpenAI Responses" },
+                { value: "chat-completions", label: "OpenAI Chat Completions" },
+              ]}
+            />
+          </label>
           {found.length > 0 && (
             <label className="settings-text-field">
               <strong>默认模型</strong>
@@ -308,7 +325,6 @@ export function ProviderSettingsPanel({
             </label>
           )}
           <div className="provider-submit">
-            <span>OpenAI Responses API</span>
             <button
               type="submit"
               className="settings-center-action"

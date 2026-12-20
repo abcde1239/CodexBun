@@ -48,7 +48,7 @@ export function ToolCard({
         {status === "inProgress" && (
           <span className="command-activity-state" data-state={status}>
             <span className="chat-sr-only"> · </span>
-            {label}
+            <span className="command-activity-sweep">{label}</span>
           </span>
         )}
         <CommandChevron />

@@ -16,7 +16,7 @@ import type {
   GitHubPullRequestGeneration,
   CancelGitHubPullRequestGeneration,
 } from "@shared/git/githubPullRequests.ts";
-import type { FileMutation } from "@shared/workspace/fileManagement.ts";
+import type { FileManagementRequests, FileMutation } from "@shared/workspace/fileManagement.ts";
 import {
   prepareRepositoryAction,
   repositoryState,
@@ -441,15 +441,12 @@ export function createProjectTools({
         contents,
         cursor,
         refresh,
-      }: {
-        workspacePath: string;
-        query: string;
-        contents: boolean;
-        cursor?: number;
-        refresh?: boolean;
-      }) =>
+        composer,
+      }: FileManagementRequests["searchProjectIndex"]["params"]) =>
         readSelectedProject(workspacePath, (cwd) =>
-          index.search(cwd, query, contents, cursor, refresh),
+          composer === true
+            ? index.suggest(cwd, query)
+            : index.search(cwd, query, contents, cursor, refresh),
         ),
       mutateProjectFile: async ({
         workspacePath,

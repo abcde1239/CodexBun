@@ -21,6 +21,8 @@ function status(state: UpdateState) {
       return "已是最新版本";
     case "available":
       return `可更新至 ${state.version}`;
+    case "installing":
+      return `准备更新至 ${state.version}`;
     case "ready":
       return `版本 ${state.version} 已下载并验证`;
     case "downloading":
@@ -28,7 +30,7 @@ function status(state: UpdateState) {
     case "error":
       return "更新未完成，请重试";
     case "checking":
-      return "正在验证更新";
+      return "正在检查更新";
     case "idle":
       return "应用更新";
   }
@@ -39,11 +41,11 @@ export function AboutSettings() {
   );
   const [notesError, setNotesError] = useState(false);
   const [error, setError] = useState(false);
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<UpdateAction["action"]>();
   const ticket = useRef(0);
   async function send(command: UpdateAction) {
     const id = ++ticket.current;
-    if (command.action !== "read") setPending(true);
+    if (command.action !== "read") setPending(command.action);
     try {
       const result = await (await getDesktopRpc()).request.appUpdate(command);
       if (ticket.current === id) {
@@ -53,7 +55,7 @@ export function AboutSettings() {
     } catch {
       if (ticket.current === id) setError(true);
     } finally {
-      if (ticket.current === id) setPending(false);
+      if (ticket.current === id) setPending(undefined);
     }
   }
   useEffect(() => {
@@ -74,6 +76,9 @@ export function AboutSettings() {
     };
   }, []);
   const downloading = state?.phase === "downloading";
+  const checking = pending === "check" || (!error && state?.phase === "checking");
+  const installing = pending === "install" || (!error && state?.phase === "installing");
+  const busy = checking || installing;
   async function notes() {
     setNotesError(false);
     const url = `${releases}/latest`;
@@ -100,15 +105,15 @@ export function AboutSettings() {
       </header>
       <div className="settings-center-form-row">
         <span aria-live="polite">
-          {(!state && !error) || (state?.phase === "checking" && !error) ? (
+          {!state && !error ? (
             <LoadingSkeleton scene="label" label="正在检查更新" />
           ) : (
-            <strong>{error ? "暂时无法获取更新状态" : state && status(state)}</strong>
+            <strong>
+              {checking ? "正在检查更新" : error ? "暂时无法获取更新状态" : state && status(state)}
+            </strong>
           )}
           {state?.phase === "downloading" ? (
             <progress aria-label="下载进度" max={100} value={state.progress} />
-          ) : ready ? (
-            <span>退出 CodexBun 后运行安装程序。</span>
           ) : state?.checkedAt ? (
             <span>
               上次检查：
@@ -123,7 +128,8 @@ export function AboutSettings() {
           <button
             className="settings-center-action"
             type="button"
-            disabled={pending || (!error && (!state || state.phase === "checking"))}
+            aria-busy={busy}
+            disabled={!!pending || busy || (!error && !state)}
             onClick={() =>
               void send({
                 action: error
@@ -131,22 +137,27 @@ export function AboutSettings() {
                   : downloading
                     ? "cancel"
                     : ready
-                      ? "reveal"
+                      ? "install"
                       : available
                         ? "download"
                         : "check",
               })
             }
           >
-            {error
-              ? "重试"
-              : downloading
-                ? "取消下载"
-                : ready
-                  ? "显示安装包"
-                  : available
-                    ? "下载更新"
-                    : "检查更新"}
+            {busy && <span className="about-update-spinner" aria-hidden="true" />}
+            {checking
+              ? "检查中…"
+              : installing
+                ? "准备安装…"
+                : error
+                  ? "重试"
+                  : downloading
+                    ? "取消下载"
+                    : ready
+                      ? "重启并更新"
+                      : available
+                        ? "下载更新"
+                        : "检查更新"}
           </button>
         )}
       </div>
@@ -155,12 +166,22 @@ export function AboutSettings() {
           title="更新方式"
           options={modes}
           value={state.mode}
-          disabled={pending || downloading}
+          disabled={!!pending || busy || downloading}
           onChange={(value) => {
             const mode = modes.find((entry) => entry.value === value);
             if (mode) void send({ action: "mode", mode: mode.value });
           }}
         />
+      )}
+      {ready && !error && (
+        <button
+          type="button"
+          className="about-release-link"
+          disabled={!!pending}
+          onClick={() => void send({ action: "reveal" })}
+        >
+          显示安装包
+        </button>
       )}
       <button type="button" className="about-release-link" onClick={() => void notes()}>
         查看发行说明

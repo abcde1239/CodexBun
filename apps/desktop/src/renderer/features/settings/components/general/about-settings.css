@@ -16,6 +16,14 @@
   font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
 }
+.about-settings .settings-center-action[aria-busy] {
+  min-inline-size: 7rem;
+  justify-content: center;
+}
+.about-settings .settings-center-action[aria-busy="true"] {
+  opacity: 1;
+  cursor: progress;
+}
 .about-settings progress {
   display: block;
   inline-size: min(18rem, 100%);
@@ -58,6 +66,7 @@
     outline-offset: 2px;
   }
 }
+.about-update-spinner,
 .about-diagnostics-spinner {
   display: inline-block;
   inline-size: 0.75em;
@@ -69,6 +78,7 @@
   border-radius: 50%;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .about-update-spinner,
   .about-diagnostics-spinner {
     animation: about-diagnostics-spin 0.8s linear infinite;
   }

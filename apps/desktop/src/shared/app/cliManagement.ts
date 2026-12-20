@@ -1,3 +1,4 @@
+export type CliUpdateNotice = { phase: "updating"; version: string } | null;
 export type CliUpdateState = {
   enabled: boolean;
   phase: "idle" | "checking" | "updating" | "error";

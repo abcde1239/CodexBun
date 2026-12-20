@@ -25,6 +25,9 @@
   --suggestions-surface: color-mix(in srgb, var(--input-surface) 75%, var(--surface-page));
   --suggestions-selected: color-mix(in srgb, var(--suggestions-surface), var(--text-selected) 7.5%);
 }
+.composer-suggestions-panel > [role="listbox"] {
+  container: composer-suggestions / inline-size;
+}
 .composer-suggestions-heading,
 .composer-suggestions-status {
   margin: 10px 12px 5px;
@@ -79,6 +82,19 @@
 .composer-suggestion svg:not(:first-child) {
   margin-inline-start: auto;
 }
+@container composer-suggestions (max-width: 22rem) {
+  .composer-suggestion[data-icon="file"] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 2px;
+  }
+  .composer-suggestion[data-icon="file"] > svg {
+    grid-row: span 2;
+  }
+  .composer-suggestion[data-icon="file"] > bdi {
+    max-inline-size: none;
+  }
+}
 .composer-suggestion[aria-selected="true"] {
   background: var(--suggestions-selected);
 }
@@ -117,7 +133,8 @@
   font-size: 0.8125rem;
 }
 @media (forced-colors: none) {
-  .composer-suggestion:not([aria-disabled="true"]) > svg:first-child:not(.computer-icon) {
+  .composer-suggestion:not([aria-disabled="true"], [data-icon="file"])
+    > svg:first-child:not(.computer-icon) {
     color: color-mix(in srgb, var(--item-tone, #4285ed) 80%, var(--text-primary));
   }
   .composer-suggestion:is(

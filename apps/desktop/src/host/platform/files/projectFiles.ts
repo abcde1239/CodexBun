@@ -101,7 +101,12 @@ function sameNode(a: BigIntStats, b: BigIntStats) {
   );
 }
 
-export async function inspectProjectPath(cwd: string, names: string[], directory: boolean) {
+export async function inspectProjectPath(
+  cwd: string,
+  names: string[],
+  directory: boolean,
+  signal?: AbortSignal,
+) {
   if (!isAbsolute(cwd) || (process.platform === "win32" && !/^[a-z]:[\\/]/i.test(cwd)))
     fail(invalid);
   const root = normalize(cwd);
@@ -113,6 +118,7 @@ export async function inspectProjectPath(cwd: string, names: string[], directory
   // outside the workspace, e.g. in the system temp directory, as workspace edits.
   let path = volume;
   for (const ancestor of rootParts.slice(0, -1)) {
+    signal?.throwIfAborted();
     path = join(path, ancestor);
     const stat = await lstat(path);
     if (stat.isSymbolicLink() || !stat.isDirectory()) fail(invalid);
@@ -120,6 +126,7 @@ export async function inspectProjectPath(cwd: string, names: string[], directory
   if (rootParts.length) path = join(path, rootParts[rootParts.length - 1]);
   const chain: BigIntStats[] = [];
   for (let i = 0; i <= names.length; i++) {
+    signal?.throwIfAborted();
     if (i > 0) path = join(path, names[i - 1]);
     const stat = await lstat(path, { bigint: true });
     const wantDir = i < names.length || directory;
@@ -131,21 +138,64 @@ export async function inspectProjectPath(cwd: string, names: string[], directory
     chain.push(stat);
   }
   // Also reject redirects above the selected root and normalized filesystem aliases.
+  signal?.throwIfAborted();
   if (relative(path, await realpath(path)) !== "") fail(invalid);
   return { path, chain };
 }
 const inspect = inspectProjectPath;
+const pathValidationBatchSize = 12;
+
+function skippableWalkError(error: unknown) {
+  // Hard links and entries removed during enumeration are outside the readable index.
+  return error instanceof PreviewError || (error as NodeJS.ErrnoException).code === "ENOENT";
+}
+
+async function* validateWalkBatch(cwd: string, paths: readonly string[], signal: AbortSignal) {
+  signal.throwIfAborted();
+  const results = await Promise.allSettled(
+    paths.map(async (path) => {
+      await inspect(cwd, parts(path, false), false, signal);
+      return { path };
+    }),
+  );
+  // Keep the same order and error policy as the sequential walk. Wait for all started
+  // checks to settle, so a cancelled or capped scan leaves no detached validation.
+  for (const result of results) {
+    signal.throwIfAborted();
+    if (result.status === "fulfilled") yield result.value;
+    else if (!skippableWalkError(result.reason)) throw result.reason;
+  }
+}
+
+export function walkProjectFiles(
+  cwd: string,
+  signal: AbortSignal,
+): AsyncGenerator<{ path: string; revision: string }>;
+export function walkProjectFiles(
+  cwd: string,
+  signal: AbortSignal,
+  mode?: "paths",
+): AsyncGenerator<{ path: string; revision?: string }>;
 export async function* walkProjectFiles(
   cwd: string,
   signal: AbortSignal,
-): AsyncGenerator<{ path: string; revision: string }> {
+  mode?: "paths",
+): AsyncGenerator<{ path: string; revision?: string }> {
+  const pathsOnly = mode === "paths";
   const pending = [""];
   const excluded = new Set(["node_modules", "dist", "build", "target", "coverage", "artifacts"]);
   while (pending.length) {
     signal.throwIfAborted();
     const relativePath = pending.pop()!;
-    const before = await inspect(cwd, parts(relativePath, true), true);
+    const before = await inspect(
+      cwd,
+      parts(relativePath, true),
+      true,
+      pathsOnly ? signal : undefined,
+    );
+    if (pathsOnly) signal.throwIfAborted();
     const directory = await opendir(before.path);
+    const batch: string[] = [];
     for await (const entry of directory) {
       signal.throwIfAborted();
       const path = relativePath ? `${relativePath}/${entry.name}` : entry.name;
@@ -153,19 +203,24 @@ export async function* walkProjectFiles(
       if (entry.isDirectory()) {
         if (!excluded.has(entry.name)) pending.push(path);
       } else if (entry.isFile()) {
+        if (pathsOnly) {
+          batch.push(path);
+          if (batch.length === pathValidationBatchSize) {
+            yield* validateWalkBatch(cwd, batch, signal);
+            batch.length = 0;
+          }
+          continue;
+        }
         try {
           const value = await projectEntry(cwd, path);
           yield { path, revision: value.revision };
         } catch (error) {
-          // Hard links and entries removed during enumeration are outside the readable index.
-          if (
-            !(error instanceof PreviewError) &&
-            (error as NodeJS.ErrnoException).code !== "ENOENT"
-          )
-            throw error;
+          if (!skippableWalkError(error)) throw error;
         }
       }
     }
+    if (batch.length) yield* validateWalkBatch(cwd, batch, signal);
+    if (pathsOnly) signal.throwIfAborted();
     if (relative(before.path, await realpath(before.path)) !== "") fail(changed);
   }
 }

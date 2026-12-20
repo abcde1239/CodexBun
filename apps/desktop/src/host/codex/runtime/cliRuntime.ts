@@ -9,10 +9,13 @@ export function createCliRuntime(
   pinned: string | undefined,
   pick: () => Promise<string[]>,
   resourcesChanged: () => void = () => {},
+  onNotice?: (notice: import("../../../shared/app/cliManagement.ts").CliUpdateNotice) => void,
 ) {
   let closed = false;
   const paths = createCliPathSetting(userData, pick);
-  const updater = createCliUpdater(userData);
+  const updater = createCliUpdater(userData, (notice) => {
+    if (!closed) onNotice?.(notice);
+  });
   const selected = () => pinned || paths.read() || updater.activeBinary();
   installCliPathReader(selected);
 
@@ -65,7 +68,11 @@ export function createCliRuntime(
       return updater.read();
     },
     update: () => withEngineChange(() => updater.check(true)),
-    useSystem: () => withEngineChange(() => updater.useSystem()),
+    useSystem: async () => {
+      const state = await withEngineChange(() => updater.useSystem());
+      if (!closed) onNotice?.(null);
+      return state;
+    },
     pruneUnused: () => {
       const protectedPaths = [pinned, paths.read()].filter((path): path is string => !!path);
       return updater.pruneAtStartup(protectedPaths);
