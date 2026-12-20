@@ -2,6 +2,7 @@
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { Composer } from "../../src/features/composer/Composer";
+import { KeyboardSafeAreaView } from "../../src/platform/KeyboardLayout";
 import { ThreadOptions } from "../../src/features/conversation/ThreadControls";
 import { ActivityRow, CommandRow } from "../../src/features/transcript/ToolRows";
 import type { ChatOptions } from "@codexbun/mobile-protocol/chats";
@@ -36,12 +37,39 @@ const setNativeSelection = vi.fn();
 const dismissKeyboard = vi.fn();
 let closeModal: (() => void) | undefined;
 
+const platform = vi.hoisted(() => ({ OS: "android" }));
 vi.mock("react-native", () => ({
+  Platform: platform,
+  KeyboardAvoidingView: ({
+    children,
+    behavior,
+    enabled = true,
+  }: {
+    children?: ReactNode;
+    behavior?: string;
+    enabled?: boolean;
+  }) => (
+    <div data-keyboard={behavior} data-enabled={enabled}>
+      {children}
+    </div>
+  ),
   View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   SectionList: ({ ListHeaderComponent }: { ListHeaderComponent: ReactNode }) => (
     <div data-catalog>{ListHeaderComponent}</div>
   ),
-  ScrollView: ({ children }: { children?: ReactNode }) => <div data-legacy>{children}</div>,
+  ScrollView: ({
+    children,
+    keyboardDismissMode,
+    keyboardShouldPersistTaps,
+  }: {
+    children?: ReactNode;
+    keyboardDismissMode?: string;
+    keyboardShouldPersistTaps?: string;
+  }) => (
+    <div data-legacy data-dismiss={keyboardDismissMode} data-taps={keyboardShouldPersistTaps}>
+      {children}
+    </div>
+  ),
   Text: ({ children, style }: { children?: ReactNode; style?: { fontFamily?: string } }) => (
     <span data-font={style?.fontFamily}>{children}</span>
   ),
@@ -147,9 +175,11 @@ function Fixture({
   initial,
   thread,
   registerReset,
+  editing,
 }: {
   initial: string;
   thread: string;
+  editing?: boolean;
   registerReset?: (reset: () => void) => void;
 }) {
   const [draft, onChange] = useState(initial);
@@ -162,6 +192,7 @@ function Fixture({
   return (
     <Composer
       thread={thread}
+      editLabels={editing ? { input: "Edit", send: "Resend" } : undefined}
       draft={draft}
       references={references}
       changeReferences={changeReferences}
@@ -194,8 +225,45 @@ afterEach(() => {
   picker = undefined;
   closeModal = undefined;
   font.family = "CodexBunComposerIcons";
+  platform.OS = "android";
   vi.clearAllMocks();
   vi.useRealTimers();
+});
+
+test.each(["ios", "android"])(
+  "routes %s keyboard avoidance without duplicating the composer",
+  (os) => {
+    platform.OS = os;
+    const initial = "A long draft\n".repeat(21);
+    mount(initial);
+    expect(host.querySelector("[data-keyboard]")).toBeNull();
+
+    act(() => root.render(<Fixture initial={initial} thread="synthetic" editing />));
+    expect(host.querySelectorAll("[data-editor]")).toHaveLength(1);
+    expect(editorText()).toBe(initial);
+    const scroll = host.querySelector('[data-keyboard="padding"] [data-dismiss="interactive"]');
+    if (os === "ios") {
+      expect(scroll?.getAttribute("data-taps")).toBe("handled");
+      expect(scroll?.querySelector("[data-editor]")).toBeTruthy();
+      expect(scroll?.querySelector('[aria-label="Resend"]')).toBeTruthy();
+    } else {
+      expect(host.querySelector("[data-keyboard]")).toBeNull();
+    }
+  },
+);
+
+test("enables the iOS shell avoider only when no screen owns avoidance", () => {
+  platform.OS = "ios";
+  mount();
+  const render = (avoidKeyboard: boolean) =>
+    act(() =>
+      root.render(<KeyboardSafeAreaView avoidKeyboard={avoidKeyboard}>shell</KeyboardSafeAreaView>),
+    );
+  render(true);
+  const shell = host.querySelector('[data-keyboard="padding"][data-enabled="true"]');
+  expect(shell?.textContent).toBe("shell");
+  render(false);
+  expect(host.querySelector('[data-keyboard="padding"][data-enabled="false"]')).toBe(shell);
 });
 
 test("composer separates model and permission panels and resets effort for a different model", () => {

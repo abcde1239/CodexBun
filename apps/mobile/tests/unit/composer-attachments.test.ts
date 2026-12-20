@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vite-plus/test";
+import { beforeEach, expect, test, vi } from "vite-plus/test";
 import { fromByteArray } from "base64-js";
 import { attachmentTextPreview } from "../../src/shared/attachments/attachmentData";
 import {
@@ -9,19 +9,29 @@ import {
   mobileChatAttachmentMaxImageBytes,
 } from "@codexbun/mobile-protocol/chats";
 
-const { getImageAsync, getDocumentAsync, files } = vi.hoisted(() => ({
+const { getImageAsync, getDocumentAsync, manipulate, files } = vi.hoisted(() => ({
   getImageAsync: vi.fn(),
   getDocumentAsync: vi.fn(),
+  manipulate: vi.fn(),
   files: new Map<string, { chunks: Uint8Array[]; size: number }>(),
 }));
 vi.mock("expo-clipboard", () => ({ getImageAsync }));
 vi.mock("expo-document-picker", () => ({ getDocumentAsync }));
-vi.mock("expo-image-manipulator", () => ({}));
+vi.mock("expo-image-manipulator", () => ({
+  ImageManipulator: { manipulate },
+  SaveFormat: { JPEG: "jpeg" },
+}));
 vi.mock("expo-file-system", () => ({
   File: class {
     constructor(readonly uri: string) {}
     get size() {
       return files.get(this.uri)?.size ?? 3;
+    }
+    get exists() {
+      return files.has(this.uri);
+    }
+    delete() {
+      files.delete(this.uri);
     }
     readableStream() {
       const chunks = files.get(this.uri)?.chunks ?? [new Uint8Array([65, 66, 67])];
@@ -178,6 +188,130 @@ test("bounds unknown-size streams and enforces image count and total item count 
     "two.txt",
   ]);
   expect(result.warning).toBe("每条消息最多添加 4 个附件。");
+});
+
+beforeEach(() => {
+  manipulate.mockReset();
+  files.clear();
+});
+
+const imageSourceLimit = 24 * 1024 * 1024;
+const jpegBytes = new Uint8Array([255, 216, 255]);
+
+function mockJpegSave(...sizes: number[]) {
+  const releaseImage = vi.fn();
+  const releaseContext = vi.fn();
+  const saveAsync = vi.fn();
+  const savedUris = sizes.map((size, index) => {
+    const uri = `file:///cache/normalized-${index}.jpg`;
+    files.set(uri, { chunks: [jpegBytes], size });
+    saveAsync.mockResolvedValueOnce({ uri });
+    return uri;
+  });
+  manipulate.mockReturnValue({
+    renderAsync: async () => ({ saveAsync, release: releaseImage }),
+    release: releaseContext,
+  });
+  return { saveAsync, savedUris, releaseImage, releaseContext };
+}
+
+test.each([
+  ["photo.bin", " IMAGE/HEIC ; charset=binary", "photo.jpg"],
+  ["photo.HEIF", "application/octet-stream", "photo.jpg"],
+  ["photo.HEIC", undefined, "photo.jpg"],
+  ["photo", "image/heif", "photo.jpg"],
+])("normalizes %s (%s) to a JPEG using the original picker URI", async (name, mime, output) => {
+  const source = asset(name, mime, new Uint8Array([1, 2, 3]));
+  const { saveAsync, savedUris, releaseImage, releaseContext } = mockJpegSave(
+    mobileChatAttachmentMaxImageBytes + 1,
+    jpegBytes.length,
+  );
+  getDocumentAsync.mockResolvedValueOnce({ canceled: false, assets: [source] });
+
+  expect(await pickComposerAttachments([])).toEqual({
+    items: [{ name: output, mimeType: "image/jpeg", base64: "/9j/" }],
+    warning: undefined,
+  });
+  expect(manipulate).toHaveBeenCalledExactlyOnceWith(source.uri, {
+    maxWidth: 1600,
+    maxHeight: 1600,
+  });
+  expect(saveAsync.mock.calls).toEqual([
+    [{ compress: 0.82, format: "jpeg" }],
+    [{ compress: 0.62, format: "jpeg" }],
+  ]);
+  expect(savedUris.every((uri) => !files.has(uri))).toBe(true);
+  expect(files.has(source.uri)).toBe(true);
+  expect(releaseImage).toHaveBeenCalledOnce();
+  expect(releaseContext).toHaveBeenCalledOnce();
+});
+
+test.each([
+  [0, "无法读取所选文件。"],
+  [imageSourceLimit + 1, "图片原文件超过 24 MB。"],
+])("does not decode an oversized HEIF source with reported size %i", async (size, warning) => {
+  const source = asset("large.heif", undefined, new Uint8Array(imageSourceLimit + 1), size);
+  getDocumentAsync.mockResolvedValueOnce({ canceled: false, assets: [source] });
+
+  expect(await pickComposerAttachments([])).toEqual({ items: [], warning });
+  expect(manipulate).not.toHaveBeenCalled();
+  expect(files.has(source.uri)).toBe(true);
+});
+
+test("counts HEIC as an image before attempting conversion", async () => {
+  const draft = ["one.jpg", "two.jpg"].map((name) => ({
+    name,
+    mimeType: "image/jpeg",
+    base64: "/9j/",
+  }));
+  getDocumentAsync.mockResolvedValueOnce({
+    canceled: false,
+    assets: [asset("third.heic", undefined, new Uint8Array([1]))],
+  });
+
+  expect(await pickComposerAttachments(draft)).toEqual({
+    items: draft,
+    warning: "每条消息最多添加 2 张图片。",
+  });
+  expect(manipulate).not.toHaveBeenCalled();
+});
+
+test("releases the conversion context and retains the draft after a HEIC decode failure", async () => {
+  const existing = { name: "notes.txt", mimeType: "text/plain", base64: "QUJD" };
+  const draft = [existing];
+  const source = asset("unreadable.heic", "image/heic", new Uint8Array([1]));
+  const release = vi.fn();
+  manipulate.mockReturnValue({
+    renderAsync: vi.fn().mockRejectedValue(new Error("Cannot decode HEIC")),
+    release,
+  });
+  getDocumentAsync.mockResolvedValueOnce({ canceled: false, assets: [source] });
+
+  expect(await pickComposerAttachments(draft)).toEqual({
+    items: [existing],
+    warning: "Cannot decode HEIC",
+  });
+  expect(draft).toEqual([existing]);
+  expect(release).toHaveBeenCalledOnce();
+  expect(files.has(source.uri)).toBe(true);
+});
+
+test("cleans up conversion outputs that never meet the JPEG byte limit", async () => {
+  const { saveAsync, savedUris, releaseImage, releaseContext } = mockJpegSave(
+    ...Array<number>(3).fill(mobileChatAttachmentMaxImageBytes + 1),
+  );
+  getDocumentAsync.mockResolvedValueOnce({
+    canceled: false,
+    assets: [asset("large.heic", "image/heic", new Uint8Array([1]))],
+  });
+  expect(await pickComposerAttachments([])).toEqual({
+    items: [],
+    warning: "图片压缩后仍超过 512 KB。",
+  });
+  expect(saveAsync).toHaveBeenCalledTimes(3);
+  expect(savedUris.every((uri) => !files.has(uri))).toBe(true);
+  expect(releaseImage).toHaveBeenCalledOnce();
+  expect(releaseContext).toHaveBeenCalledOnce();
 });
 
 test("zero-byte documents round trip through upload, history and live progress, unlike empty images", () => {

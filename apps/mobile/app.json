@@ -4,7 +4,19 @@
     "slug": "codexbun-companion",
     "version": "0.1.9",
     "icon": "../../asset/CodexBun-mobile.png",
-    "platforms": ["android"],
+    "platforms": ["android", "ios"],
+    "ios": {
+      "bundleIdentifier": "dev.codexbun.companion",
+      "buildNumber": "1",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "允许 CodexBun 连接到本地网络中已配置的桌面中继。",
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": false,
+          "NSAllowsLocalNetworking": true
+        }
+      }
+    },
     "android": {
       "package": "dev.codexbun.companion",
       "versionCode": 10,
@@ -17,9 +29,15 @@
     "plugins": [
       "./plugins/withPlainAndroidSplash.cjs",
       "./plugins/withWorkDatabase.cjs",
-      ["expo-camera", { "recordAudioAndroid": false }],
-      "expo-secure-store",
-      "expo-notifications",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "允许 CodexBun 使用相机扫描桌面端的配对二维码。",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      ["expo-secure-store", { "faceIDPermission": false }],
       "expo-background-task"
     ]
   }

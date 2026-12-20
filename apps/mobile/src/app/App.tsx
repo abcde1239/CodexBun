@@ -8,11 +8,13 @@ import {
   disableNotifications,
   enableNotifications,
   notificationsEnabled,
+  notificationsMessages,
   refreshNotificationPush,
   supported,
   syncNotifications,
 } from "../platform/notifications/systemNotifications";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { KeyboardSafeAreaView } from "../platform/KeyboardLayout";
 import { Action, Header, SettingSwitch, usePalette } from "../shared/ui/Controls";
 import { Projects } from "../features/projects/Projects";
 import { LoadingSkeleton } from "../shared/ui/LoadingSkeleton";
@@ -37,7 +39,6 @@ import {
   readInvitation,
   type DevicePermissions,
 } from "@codexbun/mobile-protocol/pairing";
-import { notificationsMessages } from "../platform/notifications/notifications";
 import { pairingMessages } from "../features/pairing/pairing";
 import { sameBinding } from "../infrastructure/relay/relayBinding";
 import { LanUpgradeRequired, lanPinFor } from "../infrastructure/relay/relayTransport";
@@ -261,7 +262,11 @@ function Companion() {
   const activePushStatus = backgroundEnabled ? pushStatus : undefined;
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={{ flex: 1, backgroundColor: c.page }}>
+      {/* Bound conversation screens already handle keyboard avoidance. */}
+      <KeyboardSafeAreaView
+        avoidKeyboard={page.kind !== "bound"}
+        style={{ flex: 1, backgroundColor: c.page }}
+      >
         <StatusBar barStyle={c.page === "#ffffff" ? "dark-content" : "light-content"} />
         <View style={{ flex: 1, display: settings ? "none" : "flex" }}>
           {page.kind === "bound" ? (
@@ -583,7 +588,7 @@ function Companion() {
                   />
                 ) : (
                   <SettingSwitch
-                    title={notificationsMessages.androidSystemNotifications}
+                    title={notificationsMessages.systemNotifications}
                     description={
                       activePushStatus === "accepted"
                         ? notificationsMessages.wakeRequestReceived
@@ -597,7 +602,7 @@ function Companion() {
                                 ? notificationsMessages.backgroundChecksRestricted
                                 : supported
                                   ? notificationsMessages.backgroundNotificationHint
-                                  : notificationsMessages.androidInstallRequired
+                                  : notificationsMessages.installRequired
                     }
                     value={backgroundEnabled === true}
                     disabled={
@@ -661,7 +666,7 @@ function Companion() {
             }
           />
         )}
-      </SafeAreaView>
+      </KeyboardSafeAreaView>
     </SafeAreaProvider>
   );
 }

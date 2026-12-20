@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Linking, ToastAndroid, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
+import { showActionFeedback } from "../../platform/actionFeedback";
 import { ControlPressable, IconButton, usePalette } from "../../shared/ui/Controls";
 import { MotionModal } from "../../shared/ui/MotionPreferences";
 import { copyMessage } from "../../shared/clipboard";
@@ -85,7 +86,7 @@ export function LinkPopover({
               label={transcriptMessages.openUrl}
               onPress={() => {
                 void Linking.openURL(path).then(close, () =>
-                  ToastAndroid.show(transcriptMessages.openUrlFailed, ToastAndroid.SHORT),
+                  showActionFeedback(transcriptMessages.openUrlFailed, { kind: "error" }),
                 );
               }}
             />

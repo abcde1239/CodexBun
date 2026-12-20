@@ -1,0 +1,28 @@
+{
+  "cli": {
+    "appVersionSource": "local"
+  },
+  "build": {
+    "ios-simulator": {
+      "distribution": "internal",
+      "node": "24.12.0",
+      "pnpm": "12.23.0",
+      "autoIncrement": false,
+      "ios": {
+        "simulator": true,
+        "buildConfiguration": "Release"
+      }
+    },
+    "ios-device": {
+      "distribution": "internal",
+      "node": "24.12.0",
+      "pnpm": "12.23.0",
+      "autoIncrement": false,
+      "ios": {
+        "simulator": false,
+        "enterpriseProvisioning": "adhoc",
+        "buildConfiguration": "Release"
+      }
+    }
+  }
+}

@@ -1,5 +1,5 @@
 import { transcriptMessages } from "./messages/transcript";
-import { AccessibilityInfo, ToastAndroid } from "react-native";
+import { showActionFeedback } from "../platform/actionFeedback";
 import { setStringAsync } from "expo-clipboard";
 
 export async function copyMessage(text: string) {
@@ -10,6 +10,5 @@ export async function copyMessage(text: string) {
     // Native clipboard access can be unavailable even when the menu is visible.
   }
   const message = copied ? transcriptMessages.copied : transcriptMessages.copyFailed;
-  ToastAndroid.show(message, ToastAndroid.SHORT);
-  AccessibilityInfo.announceForAccessibility(message);
+  showActionFeedback(message, { kind: copied ? "success" : "error", announce: true });
 }

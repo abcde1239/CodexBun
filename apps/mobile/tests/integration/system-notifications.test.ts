@@ -30,6 +30,7 @@ const {
   expo: {
     executionEnvironment: "standalone",
     easConfig: undefined as { projectId: string } | undefined,
+    expoConfig: { extra: {} as { androidPushEnabled?: boolean } },
   },
   pushRegister: vi.fn(),
   pushUnregister: vi.fn(),
@@ -104,6 +105,7 @@ afterEach(() => {
   vi.clearAllMocks();
   disk.clear();
   expo.easConfig = undefined;
+  delete expo.expoConfig.extra.androidPushEnabled;
 });
 
 it("registers the wake task, rotates Expo destinations, and shares one local cursor across wake and polling", async () => {
@@ -328,4 +330,19 @@ it("uses the saved LAN pin for notification feed, wake and push lifecycle withou
     ["/v1/notifications/push", owner.lanPin, "POST", `Bearer ${owner.token}`, "1-2", null],
   ]);
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+it("keeps Android polling but skips push registration when androidPushEnabled is explicitly false", async () => {
+  const owner = { token: "a".repeat(43), origin: "https://host.example" };
+  const instance = crypto.randomUUID();
+  disk.set(bindingSlot, JSON.stringify(owner));
+  expo.easConfig = { projectId: "fixture-project" };
+  expo.expoConfig.extra.androidPushEnabled = false;
+  const fetch = vi.fn(async () => Response.json({ instance, latest: 0, events: [] }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(enableNotifications(owner)).resolves.toBe("unconfigured");
+  expect(register).toHaveBeenCalledOnce();
+  expect(pushRegister).not.toHaveBeenCalled();
+  expect(pushToken).not.toHaveBeenCalled();
+  expect(fetch).toHaveBeenCalledOnce();
 });

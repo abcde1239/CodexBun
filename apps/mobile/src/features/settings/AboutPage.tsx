@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Image, Text, View } from "react-native";
+import { ActivityIndicator, Image, Text, View } from "react-native";
 import { Action, SettingSwitch, usePalette } from "../../shared/ui/Controls";
 import {
   changeAuto,
+  mobilePlatform,
   mobileVersion,
   showReleases,
   updateMobile,
@@ -27,7 +28,10 @@ export function AboutPage() {
         <Text accessibilityRole="header" style={{ fontSize: 21, color: c.ink, fontWeight: "600" }}>
           CodexBun
         </Text>
-        <Text style={{ fontSize: 14, color: c.soft }}>{mobileVersion} · Android</Text>
+        <Text style={{ fontSize: 14, color: c.soft }}>
+          {mobileVersion}
+          {mobilePlatform && ` · ${mobilePlatform}`}
+        </Text>
       </View>
       {phase !== "unsupported" && (
         <View
@@ -49,20 +53,28 @@ export function AboutPage() {
           />
           <View style={{ height: 1, backgroundColor: c.line }} />
           {phase !== "idle" && (
-            <Text accessibilityLiveRegion="polite" style={{ fontSize: 15, color: c.soft }}>
-              {text.updateStatus[phase]}
-              {phase === "available" ? ` ${update.target?.version}` : ""}
-            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              {busy && <ActivityIndicator size="small" color={c.soft} />}
+              <Text
+                accessibilityLiveRegion="polite"
+                style={{ flexShrink: 1, fontSize: 15, color: c.soft }}
+              >
+                {text.updateStatus[phase]}
+                {phase === "available" ? ` ${update.target?.version}` : ""}
+              </Text>
+            </View>
           )}
           <Action
             label={
-              phase === "available"
-                ? text.download
-                : phase === "ready" || phase === "permission" || phase === "installing"
-                  ? text.install
-                  : phase === "downloading"
-                    ? text.downloading
-                    : text.check
+              phase === "checking"
+                ? text.checking
+                : phase === "available"
+                  ? text.download
+                  : phase === "ready" || phase === "permission" || phase === "installing"
+                    ? text.install
+                    : phase === "downloading"
+                      ? text.downloading
+                      : text.check
             }
             primary={!!update.target}
             busy={busy}

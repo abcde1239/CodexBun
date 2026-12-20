@@ -31,17 +31,27 @@ const provider = Bun.serve({
 let feed: ResponseFeed = { instance, latest: 2, events: [{ sequence: 2, status: "completed" }] };
 let beforeRead: (() => void) | undefined;
 let time = 0;
-const push = notificationPush(
-  db,
-  grants.get,
-  grants.active,
-  async () => {
-    beforeRead?.();
-    return feed;
-  },
-  expoWakeSender(provider.url.href),
-  () => time,
-);
+// A legacy relay database stores no platform metadata.
+db.run(`CREATE TABLE notification_push (
+  id INTEGER PRIMARY KEY CHECK(id=1), device TEXT NOT NULL, token TEXT NOT NULL,
+  instance TEXT NOT NULL, sequence INTEGER NOT NULL,
+  startInstance TEXT NOT NULL, startSequence INTEGER NOT NULL
+)`);
+function createPush(database: Database) {
+  const owner = catalogGrant(database);
+  return notificationPush(
+    database,
+    owner.get,
+    owner.active,
+    async () => {
+      beforeRead?.();
+      return feed;
+    },
+    expoWakeSender(provider.url.href),
+    () => time,
+  );
+}
+let push = createPush(db);
 const session = pairing("Fixture", "https://example.test", {
   get: grants.get,
   set(hash) {
@@ -91,6 +101,10 @@ try {
   assert.equal((await api("a".repeat(43), { token })).status, 403);
   assert.equal((await api(device, { token: "invalid" })).status, 400);
   assert.equal(await status(device, { token }), "registered");
+  assert.deepEqual(await (await api(device)).json(), {
+    status: "registered",
+    iosAlert: "available",
+  });
   await push.tick();
   assert.equal(deliveries.length, 0);
   feed = {
@@ -108,13 +122,37 @@ try {
   ]);
   assert.equal(await status(device), "accepted");
 
-  assert.equal(await status(device, { token: newToken }), "registered");
-  feed = { instance, latest: 5, events: [{ sequence: 5, status: "fileApproval" }] };
+  assert.equal((await api(device, { token, platform: "unknown" })).status, 400);
+  // Adding the platform for an unchanged token must persist without replaying delivered events.
+  const iosRegistration = await api(device, { token, platform: "ios" });
+  assert.equal(iosRegistration.status, 200);
+  assert.deepEqual(await iosRegistration.json(), { status: "registered", iosAlert: "registered" });
+  const reopened = Database.deserialize(db.serialize());
+  try {
+    const restoredPush = createPush(reopened);
+    await restoredPush.tick();
+    assert.equal(deliveries.length, 1);
+    feed = { instance, latest: 5, events: [{ sequence: 5, status: "fileApproval" }] };
+    await restoredPush.tick();
+    assert.deepEqual(deliveries.pop(), {
+      to: token,
+      priority: "high",
+      ttl: 60,
+      title: "CodexBun",
+      body: "电脑上的会话有新动态，请打开查看。",
+    });
+  } finally {
+    reopened.close();
+  }
+  assert.equal(await status(device, { token: newToken, platform: "ios" }), "registered");
   providerReply = { status: "error" };
   await push.tick();
   await push.tick();
   assert.equal(deliveries.length, 2);
-  assert.equal(await status(device), "provider-error");
+  assert.deepEqual(await (await api(device)).json(), {
+    status: "provider-error",
+    iosAlert: "registered",
+  });
   time += 2000;
   providerReply = { status: "ok", id: "synthetic-ticket-2" };
   await push.tick();
@@ -122,7 +160,8 @@ try {
     to: newToken,
     priority: "high",
     ttl: 60,
-    data: { kind: notificationWake },
+    title: "CodexBun",
+    body: "电脑上的会话有新动态，请打开查看。",
   });
 
   feed = { instance, latest: 6, events: [{ sequence: 6, status: "completed" }] };

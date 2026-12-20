@@ -1,1 +1,5 @@
-{ "platforms": ["android"], "android": { "modules": ["dev.codexbun.lan.LanModule"] } }
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["LanModule"] },
+  "android": { "modules": ["dev.codexbun.lan.LanModule"] }
+}

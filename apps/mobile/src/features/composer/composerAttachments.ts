@@ -24,7 +24,13 @@ function mimeFor({ name, mimeType }: DocumentPickerAsset) {
   if (mime && mime !== "application/octet-stream") return mime;
   if (/\.png$/i.test(name)) return "image/png";
   if (/\.jpe?g$/i.test(name)) return "image/jpeg";
+  if (/\.heic$/i.test(name)) return "image/heic";
+  if (/\.heif$/i.test(name)) return "image/heif";
   return "application/octet-stream";
+}
+
+function isHeifImageMimeType(mimeType: string) {
+  return mimeType === "image/heic" || mimeType === "image/heif";
 }
 
 async function boundedBase64(file: File, limit: number) {
@@ -78,7 +84,7 @@ async function jpegAttachment(uri: string, name: string): Promise<MobileChatAtta
   throw new Error(composerMessages.compressedImageTooLarge);
 }
 
-async function readAttachment(asset: DocumentPickerAsset, fileBudget: number) {
+async function readAttachment(asset: DocumentPickerAsset, mimeType: string, fileBudget: number) {
   if (!/^(?:content|file):\/\//.test(asset.uri))
     throw new Error(composerMessages.selectedFileUnreadable);
   const file = new File(asset.uri);
@@ -87,10 +93,13 @@ async function readAttachment(asset: DocumentPickerAsset, fileBudget: number) {
     .slice(0, 160)
     .trim()
     .replace(/[. ]+$/, "");
-  const mimeType = mimeFor(asset);
-  const size = file.size || asset.size;
+  const size = file.size || asset.size || 0;
   const image = isMobileChatImageMimeType(mimeType);
-  if (image && size && size > mobileChatAttachmentMaxImageBytes) {
+  const heif = isHeifImageMimeType(mimeType);
+  // The native decoder opens the URI directly, bypassing the bounded stream below.
+  if (heif && (!Number.isSafeInteger(size) || size <= 0))
+    throw new Error(composerMessages.selectedFileUnreadable);
+  if (heif || (image && size > mobileChatAttachmentMaxImageBytes)) {
     if (size > imageSourceLimit) throw new Error(composerMessages.originalImageTooLarge);
     return jpegAttachment(file.uri, name);
   }
@@ -113,9 +122,10 @@ export async function pickComposerAttachments(current: MobileChatAttachment[]) {
       warning = composerMessages.attachmentLimit;
       break;
     }
+    const mimeType = mimeFor(asset);
     const images = items.filter((item) => isMobileChatImageMimeType(item.mimeType));
     if (
-      isMobileChatImageMimeType(mimeFor(asset)) &&
+      (isMobileChatImageMimeType(mimeType) || isHeifImageMimeType(mimeType)) &&
       images.length >= mobileChatAttachmentMaxImages
     ) {
       warning ??= composerMessages.imageLimit;
@@ -127,7 +137,7 @@ export async function pickComposerAttachments(current: MobileChatAttachment[]) {
       0,
     );
     try {
-      const item = await readAttachment(asset, mobileChatAttachmentMaxFilesBytes - used);
+      const item = await readAttachment(asset, mimeType, mobileChatAttachmentMaxFilesBytes - used);
       if (!isMobileChatAttachments([...items, item]))
         throw new Error(composerMessages.invalidAttachment);
       if (!items.some((existing) => existing.name === item.name && existing.base64 === item.base64))

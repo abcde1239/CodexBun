@@ -11,23 +11,37 @@ import {
   type NotificationPushStatus,
 } from "@codexbun/mobile-protocol/notifications";
 import { request, RequestError } from "../../infrastructure/relay/request";
-import { notificationsMessages } from "./notifications";
+import { notificationMessagesFor } from "./notifications";
 import { sameBinding } from "../../infrastructure/relay/relayBinding";
+import {
+  iosAlertOwnsDelivery,
+  pushProject,
+  pushTask,
+  registerPush,
+  type PushRegistration,
+} from "./pushRegistration";
 
+const isIOS = Platform.OS === "ios";
+export const notificationsMessages = notificationMessagesFor(isIOS);
 export const bindingSlot = "codexbun.binding.v1";
 const preference = "codexbun.backgroundResponses.v1";
 const pendingRevoke = "codexbun.notificationPushRevoke.v1";
 export const responseTask = "codexbun-response-sync";
-export const pushTask = "codexbun-push-wake";
+export { pushTask };
 const channel = "desktop-responses";
-const pushProject = () =>
-  Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
-export const supported =
-  Platform.OS === "android" &&
-  Constants.executionEnvironment !== "storeClient" &&
-  !!requireOptionalNativeModule("ExpoBackgroundTask") &&
-  !!requireOptionalNativeModule("ExpoTaskManager");
-type Saved = { owner: Binding; instance: string; latest: number; push?: NotificationPushStatus };
+const nativeApp =
+  (Platform.OS === "android" || isIOS) && Constants.executionEnvironment !== "storeClient";
+const taskManagerSupported = nativeApp && !!requireOptionalNativeModule("ExpoTaskManager");
+const hasBackgroundPolling =
+  taskManagerSupported && !!requireOptionalNativeModule("ExpoBackgroundTask");
+export const supported = isIOS
+  ? nativeApp &&
+    !!requireOptionalNativeModule("ExpoNotificationPermissionsModule") &&
+    !!requireOptionalNativeModule("ExpoNotificationScheduler")
+  : hasBackgroundPolling;
+export const backgroundPollingSupported = supported && hasBackgroundPolling;
+export const pushWakeSupported = !isIOS && supported;
+type Saved = PushRegistration & { instance: string; latest: number; push?: NotificationPushStatus };
 const current = async () => readBinding(await Store.getItemAsync(bindingSlot));
 let queue = Promise.resolve();
 function serialize<T>(work: () => Promise<T>) {
@@ -60,8 +74,35 @@ export async function notificationsEnabled(owner: Binding) {
 async function canNotify() {
   const n = await import("expo-notifications");
   const permissions = await n.getPermissionsAsync();
+  if (isIOS) return canNotifyOnIOS(n, permissions);
   const systemChannel = await n.getNotificationChannelAsync(channel);
   return permissions.granted && systemChannel?.importance !== n.AndroidImportance.NONE;
+}
+function canNotifyOnIOS(
+  n: typeof import("expo-notifications"),
+  permissions: import("expo-notifications").NotificationPermissionsStatus,
+) {
+  return permissions.granted || permissions.ios?.status === n.IosAuthorizationStatus.PROVISIONAL;
+}
+async function requestNotificationPermission() {
+  const n = await import("expo-notifications");
+  if (isIOS) {
+    const permissions = await n.getPermissionsAsync();
+    if (canNotifyOnIOS(n, permissions)) return;
+    if (
+      permissions.canAskAgain &&
+      canNotifyOnIOS(n, await n.requestPermissionsAsync({ ios: { allowAlert: true } }))
+    )
+      return;
+  } else {
+    await n.setNotificationChannelAsync(channel, {
+      name: notificationsMessages.channelName,
+      importance: n.AndroidImportance.HIGH,
+      lockscreenVisibility: n.AndroidNotificationVisibility.PRIVATE,
+    });
+    if ((await n.requestPermissionsAsync()).granted && (await canNotify())) return;
+  }
+  throw Error(notificationsMessages.permissionRequired);
 }
 async function feed(owner: Binding) {
   const result = await request<unknown>(owner, "/v1/notifications");
@@ -69,7 +110,7 @@ async function feed(owner: Binding) {
   return result;
 }
 async function unregister() {
-  if (!supported) return;
+  if (!backgroundPollingSupported) return;
   const tasks = await import("expo-task-manager");
   if (await tasks.isTaskRegisteredAsync(responseTask))
     await (await import("expo-background-task")).unregisterTaskAsync(responseTask);
@@ -81,14 +122,17 @@ export function disableNotifications(owner: Binding) {
   });
 }
 async function stop(owner: Binding, revoked = false) {
+  const hasPush =
+    !!pushProject(isIOS) || (isIOS && (await saved(owner))?.iosAlertRegistered === true);
   await Store.deleteItemAsync(preference);
-  const hasPush = !!pushProject();
   try {
     if (hasPush) {
       if (!revoked) await Store.setItemAsync(pendingRevoke, JSON.stringify(owner));
-      const tasks = await import("expo-task-manager");
-      if (await tasks.isTaskRegisteredAsync(pushTask))
-        await (await import("expo-notifications")).unregisterTaskAsync(pushTask);
+      if (pushWakeSupported) {
+        const tasks = await import("expo-task-manager");
+        if (await tasks.isTaskRegisteredAsync(pushTask))
+          await (await import("expo-notifications")).unregisterTaskAsync(pushTask);
+      }
     }
   } finally {
     // A native teardown failure must not skip the other delivery channels.
@@ -125,40 +169,7 @@ function isPushWake(payload: unknown) {
 }
 
 export async function syncNotificationWake(payload: unknown) {
-  if (isPushWake(payload)) await syncNotifications();
-}
-
-async function registerPush(
-  owner: Binding,
-  devicePushToken?: import("expo-notifications").DevicePushToken,
-) {
-  const projectId = pushProject();
-  if (!projectId) return "unconfigured" as const;
-  try {
-    const relay = await request<{ status: NotificationPushStatus }>(owner, notificationPushPath);
-    if (relay.status === "unconfigured") return relay.status;
-    const n = await import("expo-notifications");
-    await n.registerTaskAsync(pushTask);
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    const token = await Promise.race([
-      n.getExpoPushTokenAsync({ projectId, devicePushToken }),
-      new Promise<never>((_, reject) => {
-        timeout = setTimeout(() => reject(Error("Push registration timed out")), 8000);
-      }),
-    ]).finally(() => clearTimeout(timeout));
-    if (!sameBinding(await current(), owner)) return "unregistered";
-    const { status } = await request<{ status: NotificationPushStatus }>(
-      owner,
-      notificationPushPath,
-      {
-        token: token.data,
-      },
-    );
-    return status;
-  } catch (e) {
-    if (e instanceof RequestError && [404, 405, 426].includes(e.status)) return "unconfigured";
-    return "provider-error" as const;
-  }
+  if (pushWakeSupported && isPushWake(payload)) await syncNotifications();
 }
 
 export function refreshNotificationPush(
@@ -167,14 +178,18 @@ export function refreshNotificationPush(
 ) {
   return serialize(async () => {
     const state = await saved(owner);
-    if (!state || !(await canNotify()) || !sameBinding(await current(), owner)) return;
-    state.push = await registerPush(owner, devicePushToken);
+    if (!supported || !state || !(await canNotify()) || !sameBinding(await current(), owner))
+      return;
+    state.push = await registerPush(state, isIOS, current, devicePushToken);
     await Store.setItemAsync(preference, JSON.stringify(state));
     return state.push;
   });
 }
 export async function backgroundNotificationAvailability() {
-  if (!supported || !(await (await import("expo-task-manager")).isAvailableAsync()))
+  if (
+    !backgroundPollingSupported ||
+    !(await (await import("expo-task-manager")).isAvailableAsync())
+  )
     return "unsupported" as const;
   const background = await import("expo-background-task");
   return (await background.getStatusAsync()) === background.BackgroundTaskStatus.Available
@@ -182,30 +197,38 @@ export async function backgroundNotificationAvailability() {
     : ("restricted" as const);
 }
 
+async function registerBackgroundPolling(
+  availability?: "available" | "restricted" | "unsupported",
+) {
+  if ((availability ?? (await backgroundNotificationAvailability())) !== "available") return false;
+  await (
+    await import("expo-background-task")
+  ).registerTaskAsync(responseTask, {
+    minimumInterval: 15,
+  });
+  return true;
+}
+
 export function enableNotifications(owner: Binding) {
   return serialize(async () => {
-    const availability = await backgroundNotificationAvailability();
-    if (!supported) throw Error(notificationsMessages.androidBuildRequired);
-    const notifications = await import("expo-notifications");
-    const background = await import("expo-background-task");
-    await notifications.setNotificationChannelAsync(channel, {
-      name: notificationsMessages.channelName,
-      importance: notifications.AndroidImportance.HIGH,
-      lockscreenVisibility: notifications.AndroidNotificationVisibility.PRIVATE,
-    });
-    if (!(await notifications.requestPermissionsAsync()).granted || !(await canNotify()))
-      throw Error(notificationsMessages.androidPermissionRequired);
+    if (!supported) throw Error(notificationsMessages.buildRequired);
+    const availability = isIOS ? undefined : await backgroundNotificationAvailability();
+    await requestNotificationPermission();
     const snapshot = await feed(owner);
     if (!sameBinding(await current(), owner)) throw Error(notificationsMessages.bindingChanged);
-    if (availability === "available")
-      await background.registerTaskAsync(responseTask, { minimumInterval: 15 });
+    // Visible iOS alerts do not depend on the optional BGTaskScheduler polling task.
+    const polling = isIOS
+      ? await registerBackgroundPolling().catch(() => false)
+      : await registerBackgroundPolling(availability);
     try {
       const state: Saved = { owner, instance: snapshot.instance, latest: snapshot.latest };
       await Store.setItemAsync(preference, JSON.stringify(state));
       await Store.deleteItemAsync(pendingRevoke);
-      state.push = await registerPush(owner);
-      if (availability !== "available" && !["registered", "accepted"].includes(state.push))
-        throw Error(notificationsMessages.noDeliveryMethod);
+      state.push = await registerPush(state, isIOS, current);
+      const pushRegistered = isIOS
+        ? state.iosAlertRegistered === true
+        : ["registered", "accepted"].includes(state.push);
+      if (!polling && !pushRegistered) throw Error(notificationsMessages.noDeliveryMethod);
       await Store.setItemAsync(preference, JSON.stringify(state));
       return state.push;
     } catch (error) {
@@ -248,6 +271,12 @@ export function syncNotifications() {
       state.latest = 0;
     }
     const fresh = snapshot.events.filter((e) => e.sequence > state.latest);
+    if (isIOS && fresh.length && (await iosAlertOwnsDelivery(state))) {
+      // APNs presents the generic alert. Consume these events without posting local copies.
+      if (!sameBinding(await current(), owner)) return false;
+      await Store.setItemAsync(preference, JSON.stringify({ ...state, latest: snapshot.latest }));
+      return true;
+    }
     if (fresh.length) {
       const n = await import("expo-notifications");
       for (const event of fresh) {
@@ -258,7 +287,7 @@ export function syncNotifications() {
             title: "CodexBun",
             body: notificationTitle(event.status, event.subagent),
           },
-          trigger: { channelId: channel },
+          trigger: isIOS ? null : { channelId: channel },
         });
         state.latest = event.sequence;
         await Store.setItemAsync(preference, JSON.stringify(state));

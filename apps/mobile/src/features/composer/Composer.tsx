@@ -17,6 +17,7 @@ import {
   attachmentTextPreview,
 } from "../../shared/attachments/attachmentData";
 import { MotionModal } from "../../shared/ui/MotionPreferences";
+import { ModalComposerKeyboardLayout } from "../../platform/KeyboardLayout";
 import type { ChatCache } from "../../infrastructure/storage/chatCache";
 import { ResourcePicker } from "../resources/ResourcePicker";
 import { ResourceMention, type DraftReference } from "../resources/ResourceMention";
@@ -316,7 +317,7 @@ function ThreadComposer({
       </View>
     ) : null;
   const sendDisabled = disabled || picking || (selectedComputer && (!computerAllowed || running));
-  return (
+  const dock = (
     <View style={styles.dock}>
       {!!unplaced.length && (
         <ScrollView
@@ -750,6 +751,7 @@ function ThreadComposer({
       </View>
     </View>
   );
+  return editLabels ? <ModalComposerKeyboardLayout>{dock}</ModalComposerKeyboardLayout> : dock;
 }
 
 function DraftAttachmentPreview({

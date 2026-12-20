@@ -129,9 +129,15 @@ function Box({
   );
 }
 vi.mock("expo-image", async () => ({ Image: (await import("react-native")).Image }));
-const openWebUrl = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+const { openWebUrl, platform, showToast } = vi.hoisted(() => ({
+  openWebUrl: vi.fn().mockResolvedValue(undefined),
+  platform: { OS: "android" },
+  showToast: vi.fn(),
+}));
 vi.mock("react-native", () => ({
   Alert: { alert: confirmAlert },
+  Platform: platform,
+  ToastAndroid: { show: showToast, SHORT: 0 },
   Linking: { openURL: openWebUrl },
   View: Box,
   ActivityIndicator: ({ accessibilityLabel }: { accessibilityLabel: string }) => (
@@ -2010,7 +2016,40 @@ test("discloses web targets before opening, copies the actual URL and leaves non
   await press("资料");
   await press("打开网址");
   expect(openWebUrl).toHaveBeenCalledExactlyOnceWith(url);
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
 });
+
+test.each(["ios", "android"])(
+  "reports a rejected web launch on %s and keeps copy available",
+  async (os) => {
+    platform.OS = os;
+    const url = "https://example.org/unavailable";
+    openWebUrl.mockRejectedValueOnce(new Error("launch denied"));
+    showToast.mockClear();
+    confirmAlert.mockClear();
+    history.a = [{ role: "assistant", text: url }];
+    try {
+      await act(async () => render());
+      await visit();
+      await press("example.org");
+      await press("打开网址");
+      const failure = "无法打开网址，可复制后在浏览器中打开";
+      if (os === "ios") {
+        expect(confirmAlert).toHaveBeenCalledExactlyOnceWith(failure);
+        expect(showToast).not.toHaveBeenCalled();
+      } else {
+        expect(showToast).toHaveBeenCalledExactlyOnceWith(failure, 0);
+        expect(confirmAlert).not.toHaveBeenCalled();
+      }
+      expect(host.querySelector('[role="dialog"]')?.textContent).toContain(url);
+      await press("复制网址");
+      expect(copyMessage).toHaveBeenLastCalledWith(url);
+      expect(host.querySelector('[role="dialog"]')).toBeNull();
+    } finally {
+      platform.OS = "android";
+    }
+  },
+);
 
 function finishedCommand(id: string): Extract<TimelineLine, { role: "command" }> {
   return {

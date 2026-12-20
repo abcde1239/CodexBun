@@ -34,6 +34,7 @@ vi.mock("expo-secure-store", () => ({
   deleteItemAsync: fixture.remove,
 }));
 vi.mock("react-native", () => ({
+  Platform: { OS: "android" },
   AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) },
   BackHandler: { addEventListener: () => ({ remove() {} }) },
   Alert: {},
@@ -105,13 +106,18 @@ vi.mock("../../src/features/projects/Projects", () => ({
     </>
   ),
 }));
-vi.mock("../../src/platform/notifications/systemNotifications", () => ({
-  bindingSlot: "codexbun.binding.v1",
-  disableNotifications: fixture.disableNotifications,
-  supported: false,
-  backgroundNotificationAvailability: async () => false,
-  notificationsEnabled: async () => false,
-}));
+vi.mock("../../src/platform/notifications/systemNotifications", async () => {
+  const { notificationMessagesFor } =
+    await import("../../src/platform/notifications/notifications");
+  return {
+    bindingSlot: "codexbun.binding.v1",
+    disableNotifications: fixture.disableNotifications,
+    supported: false,
+    backgroundNotificationAvailability: async () => "unsupported",
+    notificationsEnabled: async () => false,
+    notificationsMessages: notificationMessagesFor(false),
+  };
+});
 
 const slot = "codexbun.binding.v1";
 const origin = "https://desktop.example";
