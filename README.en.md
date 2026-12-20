@@ -41,7 +41,6 @@
   <a href="#getting-started">Getting Started</a> ·
   <a href="#codex-integration">Codex/ChatGPT Integration</a> ·
   <a href="#mobile">Mobile</a> ·
-  <a href="#tech-stack">Tech Stack</a> ·
   <a href="#roadmap">Roadmap</a>
 </p>
 
@@ -65,25 +64,25 @@
 
 #### Required Components
 
-| Component | Purpose and setup                                                                                                       |
-| --------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Codex CLI | Runs conversations and tasks. The installer checks for the CLI and prompts you to install the latest version if needed. |
+| Component | Purpose and installation check                                                                                                                 |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Codex CLI | Starts conversations and runs tasks. The installer automatically checks for Codex CLI and prompts you to install the latest version if needed. |
 
-#### Optional Components
+#### Install as Needed
 
-| Use case                                          | Component                   | Notes                                                                                                                       |
-| ------------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Install or run Codex CLI via npm                  | Node.js + npm               | The installer tries WinGet first, then falls back to npm. Keep Node.js installed if you launch the CLI through `codex.cmd`. |
-| Review diffs, commit changes, or create worktrees | Git                         | —                                                                                                                           |
-| Control desktop apps                              | cua-driver                  | Select this component in the CodexBun installer.                                                                            |
-| Connect to browser tabs                           | CodexBun Chromium extension | Install and enable the extension in the browser you want to use.                                                            |
-| Access your computer from your phone              | CodexBun mobile app         | Connect over a local network, a temporary tunnel, or your own HTTPS endpoint.                                               |
-| Connect via Cloudflare Tunnel                     | cloudflared                 | Run the tunnel on your computer. Skip this if you already have another HTTPS endpoint.                                      |
+| Use case                                             | Required component          | Notes                                                                                                                                              |
+| ---------------------------------------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Install or run Codex CLI via npm                     | Node.js + npm               | The installer uses WinGet first and falls back to npm if WinGet is unavailable. Keep Node.js installed if you start Codex CLI through `codex.cmd`. |
+| View code diffs, commit changes, or create worktrees | Git                         | —                                                                                                                                                  |
+| Control desktop apps                                 | cua-driver                  | You can select this optional component in the CodexBun installer.                                                                                  |
+| Connect to browser tabs                              | CodexBun Chromium extension | Install and enable the extension in the browser you want to connect to.                                                                            |
+| Access your computer from your phone                 | CodexBun mobile app         | Connect directly over the LAN, through a temporary tunnel, or via a custom HTTPS address.                                                          |
+| Connect your phone via Cloudflare Tunnel             | cloudflared                 | Run the tunnel on your computer. If you already have another HTTPS endpoint, you don’t need to install cloudflared.                                |
 
 ### Installation and Launch
 
-1. Run the installer and follow the prompts.
-2. Launch CodexBun, then start a conversation or open a local project folder.
+1. Run the installer and follow the prompts to complete the installation.
+2. Launch CodexBun and start a new conversation or open a local project folder.
 
 <a id="codex-integration"></a>
 
@@ -93,16 +92,16 @@ Run both clients on the same device using the same system user and Codex account
 
 ### Link Projects
 
-Go to **Settings → Coding → Projects** and click **View projects** under **Codex projects and conversations**.
+Open **Settings → Coding → Projects**. Under **Codex projects and conversations** (Codex 项目与会话), click **View projects** (查看项目).
 
-| Direction        | Action                                                                            |
-| ---------------- | --------------------------------------------------------------------------------- |
-| Codex → CodexBun | Choose **Link to CodexBun** next to the project listed in the official Codex app. |
-| CodexBun → Codex | Choose **Link to Codex** next to the local CodexBun project.                      |
+| Direction        | Action                                                                                              |
+| ---------------- | --------------------------------------------------------------------------------------------------- |
+| Codex → CodexBun | Choose **Link to CodexBun** (关联到 CodexBun) next to the project listed in the official Codex app. |
+| CodexBun → Codex | Choose **Link to Codex** (关联到 Codex) next to the local CodexBun project.                         |
 
 ### Share Conversations
 
-Turn on **Share conversations** for a linked project to add eligible existing and future conversations to the corresponding Codex project. Turning it off stops new conversations from being shared. Previously shared conversations stay in Codex.
+Turn on **Share conversations** (共享会话) for a linked project to add eligible existing and future conversations to the corresponding Codex project. Turning it off stops new conversations from being shared. Previously shared conversations stay in Codex.
 
 ### Conversation Locking
 
@@ -114,13 +113,13 @@ When another app holds a write lock on a conversation, CodexBun displays a notic
 
 > **iOS is experimental.** Source code and a simulator smoke test are available, but there is no installable iPhone release yet. QR pairing and push notifications still need verification on a physical device.
 
-On the desktop, open **Settings → CodexBun → Cross-device sessions** and choose a connection.
+On the desktop, open **Settings → CodexBun → Cross-device chats** and choose a connection.
 
-| When to use it                               | Connection                      | Getting connected                                                                                                    |
-| -------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Both devices are on the same trusted network | **Local network**               | Select the desktop’s private IPv4 address and start local pairing. The connection lasts up to 12 hours.              |
-| You need temporary remote access             | **Temporary public connection** | Install `cloudflared` on the desktop, start the tunnel, and wait for the address to be verified. No domain required. |
-| You have a private network or a domain       | **Custom connection**           | [Set up HTTPS forwarding](#https), then save and verify the endpoint.                                                |
+| When to use it                               | Connection                      | Getting connected                                                                                                                   |
+| -------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Both devices are on the same trusted network | **Direct LAN connection**       | Select the desktop’s private IPv4 address and click **Start LAN pairing**. The connection lasts up to 12 hours.                     |
+| You need temporary remote access             | **Temporary public connection** | Install `cloudflared` on the desktop, click **Start temporary tunnel**, and wait for the address check to pass. No domain required. |
+| You have a private network or a domain       | **Custom connection**           | [Set up HTTPS forwarding](#https), then save and verify the endpoint.                                                               |
 
 <a id="pair"></a>
 
@@ -139,9 +138,9 @@ Keep the desktop app and connection running. Paired devices can view existing an
 <details>
 <summary>Custom HTTPS endpoint · Tailscale, Cloudflare, or a VPS</summary>
 
-1. Select **Custom connection**, expand **How to configure HTTPS forwarding**, and copy the listening address (default: `http://127.0.0.1:8790`).
+1. Select **Custom connection**, expand **How to configure HTTPS forwarding**, and copy the **Listening address** (default: `http://127.0.0.1:8790`).
 2. Forward HTTPS and WSS on the same domain (for example, `mobile.example.com`) to the listening address. Both devices must be able to reach the domain and trust its certificate.
-3. Click the pencil next to **Custom HTTPS address**. Enter your HTTPS address without a path or trailing slash, save it, and refresh the status to verify that the endpoint reaches this desktop.
+3. Click the pencil next to **Custom HTTPS address**. Enter the HTTPS address (for example, `https://mobile.example.com`), save it, and refresh the status to confirm that it reaches this desktop.
 
 [![Custom HTTPS address and listening address in the Mist Blue theme](./asset/screenshots/mobile-https-mist-blue.png)](./asset/screenshots/mobile-https-mist-blue.png)
 
@@ -152,16 +151,22 @@ Pair again after changing the saved endpoint.
 <details>
 <summary>Tailscale Serve: private access</summary>
 
-Connect both devices to the same tailnet and allow access from the mobile device. Run `tailscale serve status` on the desktop to check for existing routes, then run `tailscale serve localhost:8790`. Enable HTTPS if prompted. Keep the terminal open and use the printed HTTPS address without the trailing slash. No Funnel is needed. Press Ctrl+C to stop foreground forwarding.
+On the desktop, run `tailscale serve status` to make sure no other service uses the HTTPS root path (`/`). Then run:
+
+```sh
+tailscale serve localhost:8790
+```
+
+Enable HTTPS if prompted. Keep the terminal open, copy the address shown (`https://device-name.tailnet-name.ts.net`) without the trailing slash, and [pair your device](#pair). Keep both devices connected to the same tailnet and make sure its access rules allow the mobile device to connect. You don’t need Funnel. Press Ctrl+C to stop forwarding.
 
 </details>
 
 <details>
 <summary>Cloudflare Tunnel: a stable hostname</summary>
 
-1. With your domain on Cloudflare, open **Networking → Tunnels**. Choose a tunnel connected to this desktop or create one and follow the instructions to run `cloudflared` locally. Keep the installation token private.
+1. With your domain on Cloudflare, open **Networking → Tunnels**. Choose a tunnel connected to this desktop or create one and follow the instructions to run `cloudflared` locally. The installation command contains a token. Don’t paste it into a chat or commit it to a repository.
 2. Under **Routes → Add route → Published application**, add a dedicated hostname such as `mobile.example.com`. Leave the path blank, select **HTTP**, and enter `127.0.0.1:8790` as the target.
-3. Save the route and keep the connector running. Use `https://mobile.example.com` in CodexBun.
+3. Save the route and keep the connector running. In CodexBun, use `https://mobile.example.com` to [pair your device](#pair).
 
 </details>
 
@@ -169,6 +174,12 @@ Connect both devices to the same tailnet and allow access from the mobile device
 <summary>VPS: reverse SSH tunnel and Nginx</summary>
 
 The VPS only proxies HTTPS and WebSocket traffic. It needs no second copy of CodexBun or `mobile-server`. On the VPS, `127.0.0.1` points to the VPS itself. Use a tunnel to reach the desktop.
+
+```text
+Mobile app → HTTPS/WSS → Nginx on the VPS → 127.0.0.1:18790
+                                             ↓ Reverse SSH tunnel
+                                   Desktop: 127.0.0.1:8790
+```
 
 **1. On the desktop**, start the tunnel with your SSH username and host. The VPS must allow remote port forwarding. Choose an unused port (`18790` here) and confirm the server does not force forwarded ports to bind to all interfaces.
 
@@ -203,7 +214,7 @@ location / {
 }
 ```
 
-**3. Verify the configuration** with `nginx -t` on the VPS. If it succeeds, reload Nginx and use the HTTPS address of the site for pairing.
+**3. Verify the configuration** with `nginx -t` on the VPS. If it succeeds, reload Nginx. Back in CodexBun, use the site’s HTTPS address to [pair your device](#pair).
 
 </details>
 
@@ -237,17 +248,6 @@ Verify the HTTPS instance identity and WebSocket status separately. Report the a
 ```
 
 </details>
-
-<a id="tech-stack"></a>
-
-## Tech Stack
-
-| Area              | Technology                         | Role                                                                                                                                                                            |
-| ----------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Agent engine      | Codex App Server                   | Manages conversations, model calls, and task execution.                                                                                                                         |
-| Desktop           | TypeScript, React, Bun, Electrobun | React renders the UI, Bun runs the main process, and Electrobun provides the desktop window.                                                                                    |
-| Mobile            | TypeScript, React Native, Expo     | React Native powers the UI. Expo provides native APIs such as camera access and notifications and generates the Android project. Expo Go is for on-device development previews. |
-| Companion service | TypeScript, Bun                    | Pairs devices and syncs conversations over HTTP and WebSocket.                                                                                                                  |
 
 <a id="roadmap"></a>
 
