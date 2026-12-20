@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vite-plus/test";
-import { Composer } from "../../src/features/composer/Composer";
+import { Composer, type ComposerCommand } from "../../src/features/composer/Composer";
 import { KeyboardSafeAreaView } from "../../src/platform/KeyboardLayout";
 import { ThreadOptions } from "../../src/features/conversation/ThreadControls";
 import { ActivityRow, CommandRow } from "../../src/features/transcript/ToolRows";
-import type { ChatOptions } from "@codexbun/mobile-protocol/chats";
+import type { ChatOptions, MobileChatAttachment } from "@codexbun/mobile-protocol/chats";
 import type { ChatCache } from "../../src/infrastructure/storage/chatCache";
 import type { DraftReference } from "../../src/features/resources/ResourceMention";
 
@@ -14,10 +14,7 @@ const desktop = await vi.hoisted(async () =>
 );
 vi.mock("react", () => desktop.react);
 
-const { useImperativeHandle, useState } = desktop.react;
-function act(callback: () => void) {
-  desktop.react.act(callback);
-}
+const { act, useImperativeHandle, useState } = desktop.react;
 type Selection = { start: number; end: number };
 type Input = {
   ref: import("react").Ref<{ setSelection: (start: number, end: number) => void }>;
@@ -35,6 +32,7 @@ let input: Input;
 let picker: { choose: (item: DraftReference, inline: boolean) => void; symbol: string } | undefined;
 const setNativeSelection = vi.fn();
 const dismissKeyboard = vi.fn();
+const { copyPath } = vi.hoisted(() => ({ copyPath: vi.fn(async () => {}) }));
 let closeModal: (() => void) | undefined;
 
 const platform = vi.hoisted(() => ({ OS: "android" }));
@@ -133,6 +131,7 @@ vi.mock("../../src/shared/ui/Controls", () => ({
   Icon: () => null,
   usePalette: () => ({}),
 }));
+vi.mock("../../src/shared/clipboard", () => ({ copyMessage: copyPath }));
 vi.mock("../../src/features/resources/ResourcePicker", async (load) => {
   const { ResourcePicker } =
     await load<typeof import("../../src/features/resources/ResourcePicker")>();
@@ -176,10 +175,26 @@ function Fixture({
   thread,
   registerReset,
   editing,
+  withOptions,
+  withAttachments,
+  searchFiles,
+  attachments,
+  localCommands = [],
+  running,
+  onSend,
+  sendDisabled,
 }: {
   initial: string;
   thread: string;
   editing?: boolean;
+  withOptions?: boolean;
+  withAttachments?: boolean;
+  searchFiles?: (query: string) => Promise<{ paths: string[] }>;
+  attachments?: MobileChatAttachment[];
+  localCommands?: readonly ComposerCommand[];
+  running?: boolean;
+  onSend?: () => void;
+  sendDisabled?: boolean;
   registerReset?: (reset: () => void) => void;
 }) {
   const [draft, onChange] = useState(initial);
@@ -188,8 +203,9 @@ function Fixture({
     onChange("");
     changeReferences([]);
   });
+  const [options, change] = useState<ChatOptions>({});
   current = { draft, references };
-  return (
+  const renderComposer = (controls: ReactNode, commands?: readonly ComposerCommand[]) => (
     <Composer
       thread={thread}
       editLabels={editing ? { input: "Edit", send: "Resend" } : undefined}
@@ -199,18 +215,43 @@ function Fixture({
       onChange={onChange}
       openResource={onOpen}
       cache={cache}
-      controls={null}
-      disabled={false}
-      onSend={() => {}}
+      controls={controls}
+      commands={[...(commands ?? []), ...localCommands]}
+      searchFiles={searchFiles}
+      running={running}
+      attachmentAccess="available"
+      attachments={attachments}
+      changeAttachments={withAttachments ? () => {} : undefined}
+      disabled={sendDisabled ?? false}
+      onSend={onSend ?? (() => {})}
     />
+  );
+  return withOptions ? (
+    <ThreadOptions
+      value={options}
+      preference="read-only"
+      permissionMode="read-only"
+      permissionError=""
+      permissionPending={false}
+      choosePermission={() => {}}
+      catalog={{ models: [{ id: "a", label: "Model A", efforts: ["high"] }], allowFull: false }}
+      error=""
+      retry={() => {}}
+      change={change}
+      disabled={false}
+    >
+      {renderComposer}
+    </ThreadOptions>
+  ) : (
+    renderComposer(null)
   );
 }
 
-function mount(initial = "") {
+function mount(initial = "", props: Partial<import("react").ComponentProps<typeof Fixture>> = {}) {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   host = document.createElement("div");
   root = desktop.dom.createRoot(host);
-  act(() => root.render(<Fixture initial={initial} thread="synthetic" />));
+  act(() => root.render(<Fixture initial={initial} thread="synthetic" {...props} />));
 }
 function select(start: number, end = start) {
   act(() => input.onSelectionChange({ nativeEvent: { selection: { start, end } } }));
@@ -447,7 +488,9 @@ test("tapping a reference uses the browse handle, accessibility removes it, and 
   act(() => input.onTouchStart(touch));
   act(() => input.onTouchEnd(touch));
   select(2);
-  act(() => vi.advanceTimersByTime(55));
+  act(() => {
+    vi.advanceTimersByTime(55);
+  });
   expect(onOpen).toHaveBeenCalledWith(plugin.browseHandle);
 
   act(() =>
@@ -488,15 +531,399 @@ test("range replacement deletes the whole touched span and preserves an adjacent
   expect(input.value).toBe("🙂 句");
 });
 
-test("slash commands stay local and open the requested picker without inserting a skill", () => {
-  mount("x /skills");
+test("slash uses model and reasoning controls and replaces only the active command", () => {
+  mount("🙂 @demo\n  /Mo later", { withOptions: true });
   act(() => input.onFocus());
-  select(9);
+  select("🙂 @demo".length);
+  act(() => picker!.choose(plugin, true));
+  select(editorText().indexOf(" later"));
+  expect(host.querySelector('[aria-label="/reasoning"]')).toBeNull();
+  act(() => host.querySelector<HTMLButtonElement>('[aria-label="/model"]')!.click());
+  expect(current.draft).toBe("🙂 \n   later");
+  expect(current.references).toEqual([{ ...plugin, draftOffset: 3 }]);
+  const dialog = () => host.querySelector('[role="dialog"]');
+  expect(dialog()?.textContent).toContain("选择模型");
+  act(() =>
+    Array.from(dialog()!.querySelectorAll("button"))
+      .find((row) => row.textContent === "Model A")!
+      .click(),
+  );
+  act(() => closeModal!());
+
+  select(editorText().length);
+  edit(editorText() + "\n/");
+  expect(
+    Array.from(host.querySelectorAll('button[aria-label^="/"]'), (row) =>
+      row.getAttribute("aria-label"),
+    ),
+  ).toEqual(["/model", "/reasoning"]);
+  act(() => host.querySelector<HTMLButtonElement>('[aria-label="/reasoning"]')!.click());
+  expect(dialog()?.textContent).toContain("推理强度");
+  expect(dialog()?.textContent).not.toContain("选择模型");
+  act(() =>
+    Array.from(dialog()!.querySelectorAll("button"))
+      .find((row) => row.textContent === "高")!
+      .click(),
+  );
+  expect(dialog()?.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toContain(
+    "高",
+  );
+  expect(current.draft).toBe("🙂 \n   later\n");
+});
+
+test("inline slashes are literal and attachment actions stay under the add menu", () => {
+  mount("x /model", { withOptions: true, withAttachments: true });
+  act(() => input.onFocus());
+  select(8);
+  expect(host.querySelector('[aria-label="/model"]')).toBeNull();
+  select(0, 8);
+  edit("/");
+  expect(host.querySelector('[aria-label="/model"]')).not.toBeNull();
+  expect(host.querySelector('[aria-label="/reasoning"]')).toBeNull();
+  expect(host.querySelector('[aria-label="添加照片和文件"]')).toBeNull();
+  expect(host.querySelector('[aria-label="粘贴图片"]')).toBeNull();
+  expect(host.querySelector('[aria-label="选择技能"]')).toBeNull();
+  expect(host.querySelector('[aria-label="选择插件"]')).toBeNull();
+  act(() => host.querySelector<HTMLButtonElement>('[aria-label="添加附件或资源"]')!.click());
+  expect(host.querySelector<HTMLButtonElement>('[aria-label="添加照片和文件"]')?.disabled).toBe(
+    false,
+  );
+  expect(host.querySelector<HTMLButtonElement>('[aria-label="粘贴图片"]')?.disabled).toBe(false);
+  expect(host.querySelector('[aria-label="选择电脑操控"]')).not.toBeNull();
+  expect(host.querySelector('[aria-label="/model"]')).toBeNull();
+  expect(current.draft).toBe("/");
+});
+
+test("Send handles exact model and reasoning commands locally even with a retained attachment", () => {
+  const onSend = vi.fn();
+  mount("  /MoDeL ", {
+    withOptions: true,
+    withAttachments: true,
+    attachments: [{ name: "notes.txt", mimeType: "text/plain", base64: "YQ==" }],
+    sendDisabled: true,
+    onSend,
+  });
+  const action = (name: string) =>
+    host.querySelector<HTMLButtonElement>(`button[aria-label="运行 /${name}"]`)!;
+  const dialog = () => host.querySelector('[role="dialog"]');
+  expect(action("model").disabled).toBe(false);
+  act(() => action("model").click());
+  expect(dialog()?.textContent).toContain("选择模型");
+  expect(current.draft).toBe("");
+  expect(host.querySelector('[aria-label="预览 notes.txt"]')).not.toBeNull();
+  act(() =>
+    Array.from(dialog()!.querySelectorAll("button"))
+      .find((row) => row.textContent === "Model A")!
+      .click(),
+  );
+  act(() => closeModal!());
+  edit("/reasoning");
+  act(() => action("reasoning").click());
+  expect(dialog()?.textContent).toContain("推理强度");
+  expect(current.draft).toBe("");
+  expect(host.querySelector('[aria-label="预览 notes.txt"]')).not.toBeNull();
+  expect(onSend).not.toHaveBeenCalled();
+});
+
+test.each(["status", "pin", "archive", "rename"])(
+  "keeps an exact /%s draft local when no handler is present",
+  (name) => {
+    const onSend = vi.fn();
+    const initial = `  /${name.toUpperCase()} `;
+    mount(initial, { onSend });
+    const action = host.querySelector<HTMLButtonElement>(`button[aria-label="运行 /${name}"]`)!;
+    expect(action.disabled).toBe(true);
+    act(() => action.click());
+    expect(current.draft).toBe(initial);
+    expect(onSend).not.toHaveBeenCalled();
+  },
+);
+
+test.each(["suggestion", "submit"])(
+  "a refused standalone %s preserves the draft before an accepted retry",
+  (route) => {
+    const run = vi.fn<() => boolean>().mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const onSend = vi.fn();
+    const draft = route === "suggestion" ? "  /st " : "  /status ";
+    mount(draft, {
+      localCommands: [{ name: "status", label: "会话状态", icon: "layers", standalone: true, run }],
+      onSend,
+    });
+    act(() => input.onFocus());
+    select(draft.length - 1);
+    const action = () =>
+      host.querySelector<HTMLButtonElement>(
+        `button[aria-label="${route === "suggestion" ? "/status" : "运行 /status"}"]`,
+      )!;
+    act(() => action().click());
+    expect(current.draft).toBe(draft);
+    act(() => action().click());
+    expect(current.draft).toBe("");
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(onSend).not.toHaveBeenCalled();
+  },
+);
+
+test.each([
+  { draft: "/status", attachment: true, running: false, caret: 7 },
+  { draft: "/status", attachment: false, running: true, caret: 7 },
+  { draft: "question\n/status", attachment: false, running: false, caret: 16 },
+  { draft: "/status question", attachment: false, running: false, caret: 7 },
+])(
+  "does not offer standalone actions with attachments, a turn, or body text: $draft",
+  ({ draft, attachment, running, caret }) => {
+    const run = vi.fn();
+    const onSend = vi.fn();
+    mount(draft, {
+      attachments: attachment
+        ? [{ name: "notes.txt", mimeType: "text/plain", base64: "YQ==" }]
+        : [],
+      running,
+      localCommands: [{ name: "status", label: "会话状态", icon: "layers", standalone: true, run }],
+      onSend,
+    });
+    act(() => input.onFocus());
+    select(caret);
+    expect(host.querySelector('[aria-label="/status"]')).toBeNull();
+    const action = host.querySelector<HTMLButtonElement>('[aria-label="运行 /status"]');
+    if (attachment || running) {
+      expect(action?.disabled).toBe(true);
+      act(() => action!.click());
+      expect(onSend).not.toHaveBeenCalled();
+    } else {
+      expect(action).toBeNull();
+      act(() => host.querySelector<HTMLButtonElement>('[aria-label="发送文字"]')!.click());
+      expect(onSend).toHaveBeenCalledOnce();
+    }
+    expect(run).not.toHaveBeenCalled();
+    expect(current.draft).toBe(draft);
+  },
+);
+
+test("a span does not manufacture a slash command line boundary", () => {
+  mount("@demo", { withOptions: true });
+  act(() => input.onFocus());
+  select(5);
+  act(() => picker!.choose(plugin, true));
+  edit(editorText() + "/model");
+  expect(host.querySelector('[aria-label="/model"]')).toBeNull();
+  edit(editorText().replace("/model", " /model"));
+  select(editorText().length);
+  expect(host.querySelector('[aria-label="/model"]')).toBeNull();
+  edit(editorText().replace(" /model", "\n /model"));
+  select(editorText().length);
+  expect(host.querySelector('[aria-label="/model"]')).not.toBeNull();
+});
+
+// The first case mirrors desktop's composer-add-menu test for direct @ filename lookup.
+test.each([
+  {
+    draft: "前 ＠my 后",
+    tokenEnd: "前 ＠my".length,
+    path: "docs/my file.md",
+    expected: '前 "docs/my file.md" 后',
+    query: "my",
+  },
+  {
+    draft: "前＠.\\docs\\read",
+    tokenEnd: "前＠.\\docs\\read".length,
+    path: "docs/read.md",
+    expected: '前 "docs/read.md" ',
+    query: "docs/read",
+  },
+])(
+  "inserts a project file with desktop quoting and boundary spacing: $draft",
+  async ({ draft, tokenEnd, path, expected, query }) => {
+    vi.useFakeTimers();
+    const searchFiles = vi.fn(async () => ({ paths: [path] }));
+    mount(draft, { searchFiles });
+    act(() => input.onFocus());
+    select(tokenEnd);
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    expect(searchFiles).toHaveBeenCalledExactlyOnceWith(query);
+    act(() =>
+      host.querySelector<HTMLButtonElement>('button[aria-label^="插入文件路径 "]')!.click(),
+    );
+    expect(current).toEqual({ draft: expected, references: [] });
+    expect(setNativeSelection).toHaveBeenLastCalledWith(
+      expected.length - (draft.length - tokenEnd),
+      expected.length - (draft.length - tokenEnd),
+    );
+  },
+);
+
+const pathChip = (path: string) =>
+  host.querySelector<HTMLButtonElement>(`button[aria-label="查看项目文件路径 ${path}"]`);
+
+async function chooseFile(path: string) {
+  await act(async () => vi.advanceTimersByTimeAsync(300));
+  act(() =>
+    host.querySelector<HTMLButtonElement>(`button[aria-label="插入文件路径 ${path}"]`)!.click(),
+  );
+}
+
+test("an explicit project path opens the existing path popover without changing the prompt", async () => {
+  vi.useFakeTimers();
+  const path = "src/a.ts";
+  mount("@a old", { searchFiles: vi.fn(async () => ({ paths: [path] })) });
+  act(() => input.onFocus());
+  select(2);
+  await chooseFile(path);
+  expect(current).toEqual({ draft: '"src/a.ts" old', references: [] });
+  act(() => pathChip(path)!.click());
+  expect(host.querySelector('[role="dialog"]')?.textContent).toBe(path);
+  act(() => host.querySelector<HTMLButtonElement>('[aria-label="复制文件路径"]')!.click());
+  expect(copyPath).toHaveBeenLastCalledWith(path);
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+
+  // An edit before the marker shifts it. A full replacement removes the marker even
+  // though the native text diff could preserve the entire path as a shared prefix.
+  select(0);
+  edit(`前 ${current.draft}`);
+  expect(pathChip(path)).not.toBeNull();
+  select(0, current.draft.length);
+  edit(current.draft.replace(/old$/, "new"));
+  expect(current.draft).toBe('前 "src/a.ts" new');
+  expect(pathChip(path)).toBeNull();
+
+  select(0, current.draft.length);
+  edit("@a");
+  await chooseFile(path);
+  select(0, current.draft.length);
+  edit(current.draft);
+  expect(current.draft).toBe('"src/a.ts" ');
+  expect(pathChip(path)).toBeNull();
+
+  select(0, current.draft.length);
+  edit("@a");
+  await chooseFile(path);
+  select(0, current.draft.length);
+  edit("");
+  expect(current.draft).toBe("");
+  expect(pathChip(path)).toBeNull();
+  edit('"src/a.ts"');
+  expect(pathChip(path)).toBeNull();
+});
+
+test("file markers coexist with inline resources, and access loss or switching threads clears the path UI", async () => {
+  vi.useFakeTimers();
+  const path = "src/a.ts";
+  const searchFiles = vi.fn(async () => ({ paths: [path] }));
+  mount("@demo", { searchFiles });
+  act(() => input.onFocus());
+  select(5);
+  act(() => picker!.choose(plugin, true));
+  const span = editorText()!;
+  select(span.length);
+  edit(`${span} @a`);
+  await chooseFile(path);
+  expect(current.draft).toBe(' "src/a.ts" ');
+  expect(current.references).toMatchObject([{ handle: plugin.handle, draftOffset: 0 }]);
+  act(() => pathChip(path)!.click());
+  expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+  act(() => root.render(<Fixture initial="" thread="synthetic" />));
+  expect(pathChip(path)).toBeNull();
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  act(() => root.render(<Fixture initial="" thread="synthetic" searchFiles={searchFiles} />));
+  expect(pathChip(path)).toBeNull();
+
+  select(span.length, editorText()!.length);
+  edit(`${span} @a`);
+  await chooseFile(path);
+  expect(pathChip(path)).not.toBeNull();
+  act(() => pathChip(path)!.click());
+  act(() => root.render(<Fixture initial="" thread="next" searchFiles={searchFiles} />));
+  expect(pathChip(path)).toBeNull();
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  expect(current.draft).toBe(' "src/a.ts" ');
+});
+
+test("debounces @ file searches, coalesces slow requests, and limits fresh results", async () => {
+  vi.useFakeTimers();
+  const old = Promise.withResolvers<{ paths: string[] }>();
+  const latest = Promise.withResolvers<{ paths: string[] }>();
+  const searchFiles = vi.fn((query: string) => (query === "read" ? old.promise : latest.promise));
+  mount("", { searchFiles });
+  act(() => input.onFocus());
+  edit("Check @r");
+  await act(async () => vi.advanceTimersByTimeAsync(200));
+  edit("Check @read");
+  await act(async () => vi.advanceTimersByTimeAsync(300));
+  expect(searchFiles.mock.calls).toEqual([["read"]]);
+  edit("Check @readm");
+  await act(async () => vi.advanceTimersByTimeAsync(300));
+  edit("Check @readme");
+  await act(async () => vi.advanceTimersByTimeAsync(300));
+  expect(searchFiles.mock.calls).toEqual([["read"]]);
+  await act(async () => old.resolve({ paths: ["stale.md"] }));
+  expect(searchFiles.mock.calls).toEqual([["read"], ["readme"]]);
+  expect(host.textContent).not.toContain("stale.md");
+  const paths = ["docs/Read me.md", ...Array.from({ length: 12 }, (_, i) => `docs/readme${i}.md`)];
+  await act(async () => latest.resolve({ paths }));
+  const fileChoices = () => host.querySelectorAll('button[aria-label^="插入文件路径 "]');
+  expect(fileChoices()).toHaveLength(12);
+  act(() => (fileChoices()[0] as HTMLButtonElement).click());
+  expect(current).toEqual({ draft: 'Check "docs/Read me.md" ', references: [] });
   expect(host.querySelector("[data-catalog]")).toBeNull();
-  act(() => host.querySelector<HTMLButtonElement>('[aria-label="选择技能"]')!.click());
-  expect(picker?.symbol).toBe("$");
-  expect(editorText()).toBe("x ");
-  expect(current.references).toEqual([]);
+});
+
+test("dismissal cancels a queued file search rather than dispatching it later", async () => {
+  vi.useFakeTimers();
+  const pending = Promise.withResolvers<{ paths: string[] }>();
+  const searchFiles = vi.fn(() => pending.promise);
+  mount("", { searchFiles });
+  act(() => input.onFocus());
+  edit("@first");
+  await act(async () => vi.advanceTimersByTimeAsync(300));
+  edit("@next");
+  await act(async () => vi.advanceTimersByTimeAsync(300));
+  select(0, 1);
+  await act(async () => pending.resolve({ paths: ["old.md"] }));
+  expect(searchFiles).toHaveBeenCalledExactlyOnceWith("first");
+  expect(host.querySelector("[data-catalog]")).toBeNull();
+});
+
+test("a file result that would exceed the draft limit is shown but disabled", async () => {
+  vi.useFakeTimers();
+  const draft = "a".repeat(1996) + " @x";
+  const searchFiles = vi.fn(async () => ({ paths: ["src/x.ts"] }));
+  mount(draft, { searchFiles });
+  act(() => input.onFocus());
+  select(draft.length);
+  await act(async () => vi.advanceTimersByTimeAsync(300));
+  const result = host.querySelector<HTMLButtonElement>(
+    'button[aria-label="插入文件路径 src/x.ts"]',
+  )!;
+  expect(result.disabled).toBe(true);
+  act(() => result.click());
+  expect(current).toEqual({ draft, references: [] });
+});
+
+test("file lookup failure and a late reply from another thread leave @ resources usable", async () => {
+  vi.useFakeTimers();
+  const beforeSwitch = Promise.withResolvers<{ paths: string[] }>();
+  const searchFiles = vi.fn(() => beforeSwitch.promise);
+  mount("", { searchFiles });
+  act(() => input.onFocus());
+  edit("@old");
+  await act(async () => vi.advanceTimersByTimeAsync(300));
+  expect(searchFiles).toHaveBeenCalledExactlyOnceWith("old");
+
+  const unavailableSearch = vi.fn(async () => {
+    throw new Error("404");
+  });
+  act(() =>
+    root.render(<Fixture key="next" initial="" thread="next" searchFiles={unavailableSearch} />),
+  );
+  act(() => input.onFocus());
+  edit("@co");
+  await act(async () => vi.advanceTimersByTimeAsync(300));
+  expect(unavailableSearch).toHaveBeenCalledExactlyOnceWith("co");
+  await act(async () => beforeSwitch.resolve({ paths: ["old-thread.md"] }));
+  expect(host.textContent).not.toContain("old-thread.md");
+  expect(host.textContent).not.toContain("404");
+  act(() => host.querySelector<HTMLButtonElement>('[aria-label="选择电脑操控"]')!.click());
+  expect(current.references).toMatchObject([{ handle: "local-computer", draftOffset: 0 }]);
 });
 
 test("an external draft clear removes the spans and a missing font keeps a readable editor", () => {

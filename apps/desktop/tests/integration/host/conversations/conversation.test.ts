@@ -414,6 +414,112 @@ function completed(turnId: string, status = "completed", durationMs?: unknown) {
   };
 }
 
+function contextUsageUpdate(turnId: string, used: number, modelContextWindow = 200) {
+  return {
+    method: "thread/tokenUsage/updated",
+    params: {
+      threadId,
+      turnId,
+      tokenUsage: {
+        last: { totalTokens: used },
+        total: { totalTokens: 10_000 },
+        modelContextWindow,
+      },
+    },
+  };
+}
+
+test("projects early context counts on the owned terminal only, even without a usage observer", async () => {
+  let turnNumber = 0;
+  const { session, callbacks, onEvent } = await openSession(async ({ onNotification }) => {
+    const turnId = `turn-${++turnNumber}`;
+    if (turnNumber === 1) {
+      onNotification(contextUsageUpdate(turnId, 90));
+      onNotification(contextUsageUpdate(turnId, 70, 160));
+      onNotification(contextUsageUpdate("from-resume", 130));
+      const foreign = contextUsageUpdate(turnId, 125);
+      onNotification({ ...foreign, params: { ...foreign.params, threadId: "foreign" } });
+    } else {
+      onNotification(contextUsageUpdate("turn-1", 140));
+    }
+    onNotification(completed(turnId, turnNumber === 1 ? "interrupted" : "completed"));
+    onNotification(contextUsageUpdate(turnId, 150));
+    return { turn: { id: turnId } };
+  });
+  callbacks.onNotification(contextUsageUpdate("from-resume", 120));
+  await session.sendMessage("first");
+  callbacks.onNotification(contextUsageUpdate("turn-1", 170));
+  await session.sendMessage("second");
+  await session.close();
+  expect(onEvent.mock.calls.map(([event]) => event)).toStrictEqual([
+    { type: "thread", threadId },
+    { type: "turn", threadId, turnId: "turn-1" },
+    { type: "interrupted", threadId, turnId: "turn-1", contextUsage: { used: 70, window: 160 } },
+    { type: "turn", threadId, turnId: "turn-2" },
+    { type: "completed", threadId, turnId: "turn-2" },
+  ]);
+});
+
+test("omits a possibly stale early count when the pre-receipt buffer overflows", async () => {
+  const turnId = "turn-1";
+  const { session, onEvent } = await openSession(async ({ onNotification }) => {
+    for (let used = 0; used < 140; used++) onNotification(contextUsageUpdate(turnId, used));
+    onNotification(completed(turnId));
+    return { turn: { id: turnId } };
+  });
+  await session.sendMessage("fixture turn");
+  expect(onEvent).toHaveBeenLastCalledWith({ type: "completed", threadId, turnId });
+  await session.close();
+});
+
+test.each([
+  { total: { totalTokens: 255 }, modelContextWindow: 200 },
+  { last: { totalTokens: 98 } },
+  { last: { totalTokens: "98" }, modelContextWindow: 200 },
+  { last: { totalTokens: -1 }, modelContextWindow: 200 },
+  { last: { totalTokens: 1.25 }, modelContextWindow: 200 },
+  { last: { totalTokens: 98 }, modelContextWindow: 0 },
+  { last: { totalTokens: 98 }, modelContextWindow: Number.MAX_SAFE_INTEGER + 1 },
+])("omits the context count for a malformed latest packet: %j", async (tokenUsage) => {
+  const turnId = "turn-1";
+  const { session, onEvent } = await openSession(async ({ onNotification }) => {
+    const packet = contextUsageUpdate(turnId, 80);
+    onNotification(packet);
+    onNotification({ ...packet, params: { ...packet.params, tokenUsage } });
+    onNotification(completed(turnId));
+    return { turn: { id: turnId } };
+  });
+  await session.sendMessage("fixture");
+  expect(onEvent).toHaveBeenLastCalledWith({ type: "completed", threadId, turnId });
+  await session.close();
+});
+
+test.each([true, false])(
+  "does not use a pre-compaction count; recomputed: %s",
+  async (recomputed) => {
+    const turnId = "turn-1";
+    const route = { threadId, turnId };
+    const { session, callbacks, onEvent } = await openSession(async () => ({
+      turn: { id: turnId },
+    }));
+    const sending = session.sendMessage("fixture turn");
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledWith({ type: "turn", ...route }));
+    const item = { id: "compact", type: "contextCompaction" };
+    callbacks.onNotification(contextUsageUpdate(turnId, 190));
+    callbacks.onNotification({ method: "item/started", params: { ...route, item } });
+    if (recomputed) callbacks.onNotification(contextUsageUpdate(turnId, 0));
+    callbacks.onNotification({ method: "item/completed", params: { ...route, item } });
+    callbacks.onNotification(completed(turnId));
+    await sending;
+    expect(onEvent).toHaveBeenLastCalledWith({
+      type: "completed",
+      ...route,
+      ...(recomputed && { contextUsage: { used: 0, window: 200 } }),
+    });
+    await session.close();
+  },
+);
+
 test("two independent sends reuse one thread and deliver early events to their matching turns", async () => {
   let turnNumber = 0;
   const { session, onEvent, request, close } = await openSession(async ({ onNotification }) => {

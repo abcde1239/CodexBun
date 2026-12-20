@@ -16,7 +16,7 @@ const provider = vi.hoisted(() => ({
   check: vi.fn(),
   fetch: vi.fn(),
 }));
-vi.mock("@host/codex/runtime/providerStore.ts", () => ({ desktopProviderStore: () => provider }));
+vi.mock("@host/codex/providers/providerStore.ts", () => ({ desktopProviderStore: () => provider }));
 vi.mock("@host/codex/client/appServer.ts", () => ({ checkProviderSource: provider.check }));
 let cwd: string;
 let head: string;

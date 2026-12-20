@@ -4,9 +4,16 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { Home } from "@renderer/features/home/components/Home";
+import type { Chat } from "@renderer/features/threads/components/Chat";
 
 vi.mock("@renderer/features/threads/components/Chat", () => ({
-  Chat: ({ projectHome }: { projectHome: boolean }) => <div data-project-home={projectHome} />,
+  Chat: ({ projectHome, route, slashActions }: ComponentProps<typeof Chat>) => (
+    <div
+      data-project-home={projectHome}
+      data-foreground={route?.foreground}
+      data-commands={slashActions?.map(({ command }) => command).join(" ")}
+    />
+  ),
 }));
 
 type HomeProps = ComponentProps<typeof Home>;
@@ -138,4 +145,26 @@ test("a selected project without an active thread still mounts the workbench", a
   expect(heading()).toBe("示例项目");
   expect(main().querySelector('[data-project-home="true"]')).not.toBeNull();
   expect(button()).toBeNull();
+});
+
+test("thread commands join workbench commands only for the confirmed foreground thread", async () => {
+  const workspace = project;
+  const scoped = { workspace, onOpenUsage: () => {} };
+  const commands = () =>
+    main().querySelector<HTMLElement>('[data-foreground="true"]')?.dataset.commands?.split(" ") ??
+    [];
+  await render(scoped);
+  expect(commands()).toContain("usage");
+  expect(commands()).not.toContain("archive");
+  const navigation = { activeThreadId: "one", threads: [{ id: "one", title: "First" }] };
+  await render({ ...scoped, navigation });
+  expect(commands()).toEqual(expect.arrayContaining(["usage", "side", "rename", "pin", "archive"]));
+  expect(main().querySelector('[data-foreground="false"][data-commands]')).toBeNull();
+  await render({
+    ...scoped,
+    workspace: { ...project, path: "local-chat:one", kind: "projectless" },
+    navigation: { ...navigation },
+  });
+  expect(commands()).toContain("usage");
+  expect(commands()).not.toContain("archive");
 });

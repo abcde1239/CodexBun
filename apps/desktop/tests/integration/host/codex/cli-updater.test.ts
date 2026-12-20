@@ -34,7 +34,8 @@ afterEach(async () => {
 });
 
 test("idle until opted in, manual install keeps automatic checks off and survives restart", async () => {
-  const updater = createCliUpdater(root);
+  const notify = vi.fn();
+  const updater = createCliUpdater(root, notify);
   expect(await updater.check(false)).toEqual({
     enabled: false,
     checkedAt: null,
@@ -43,7 +44,10 @@ test("idle until opted in, manual install keeps automatic checks off and survive
     phase: "idle",
   });
   expect(registry.latestVersion).not.toHaveBeenCalled();
+  expect(notify).not.toHaveBeenCalled();
+  vi.mocked(registry.pathVersion).mockResolvedValueOnce("0.9.0");
   const result = await updater.check(true);
+  expect(notify.mock.calls).toEqual([[{ phase: "updating", version: "0.10.1" }], [null]]);
   expect(result).toMatchObject({ enabled: false, version: "0.10.1", phase: "idle" });
   const restarted = createCliUpdater(root);
   expect(restarted.read()).toEqual(result);
@@ -165,4 +169,12 @@ test("a system CLI upgraded during the initial download keeps precedence", async
   expect(await updater.check(true)).toMatchObject({ version: null, phase: "idle" });
   expect(registry.stageRelease).toHaveBeenCalledOnce();
   expect(updater.activeBinary()).toBeNull();
+});
+
+test("adopting a same-version system CLI does not advertise an upgrade", async () => {
+  vi.mocked(registry.pathVersion).mockResolvedValue("0.10.1");
+  const notify = vi.fn();
+  const result = await createCliUpdater(root, notify).check(true);
+  expect(result.version).toBe("0.10.1");
+  expect(notify.mock.calls.some(([notice]) => notice !== null)).toBe(false);
 });

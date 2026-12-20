@@ -21,9 +21,18 @@ test("About consumes host state without initiating a network check on mount", as
     expect(request.appUpdate).toHaveBeenCalledWith({ action: "read" });
     expect(host.textContent).not.toContain("构建模式");
     const button = host.querySelector("button")!;
-    state = { mode: "notify", phase: "available", version: "0.0.9" };
+    state = { mode: "notify", phase: "checking" };
     await act(async () => button.click());
     expect(request.appUpdate).toHaveBeenLastCalledWith({ action: "check" });
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    expect(button.querySelector(".about-update-spinner")).not.toBeNull();
+    state = { mode: "notify", phase: "available", version: "0.0.9" };
+    await act(async () => {
+      window.dispatchEvent(new Event("codexbun-app-update"));
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    expect(button.disabled).toBe(false);
     expect(button.textContent).toBe("下载更新");
     state = { ...state, phase: "downloading", progress: 36 };
     await act(async () => button.click());
@@ -36,8 +45,13 @@ test("About consumes host state without initiating a network check on mount", as
       window.dispatchEvent(new Event("codexbun-app-update"));
       await vi.advanceTimersByTimeAsync(250);
     });
-    expect(button.textContent).toBe("显示安装包");
+    expect(button.textContent).toBe("重启并更新");
     await act(async () => button.click());
+    expect(request.appUpdate).toHaveBeenLastCalledWith({ action: "install" });
+    const reveal = [...host.querySelectorAll("button")].find(
+      (item) => item.textContent === "显示安装包",
+    )!;
+    await act(async () => reveal.click());
     expect(request.appUpdate).toHaveBeenLastCalledWith({ action: "reveal" });
     request.appUpdate.mockRejectedValueOnce(Error());
     await act(async () => button.click());

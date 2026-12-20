@@ -6,7 +6,7 @@ import { basename, join, resolve } from "node:path";
 import {
   createProviderStore,
   installProviderStore,
-} from "../../../src/host/codex/runtime/providerStore.ts";
+} from "../../../src/host/codex/providers/providerStore.ts";
 import { openConversation } from "../../../src/host/codex/client/conversation.ts";
 import { checkProviderSource } from "../../../src/host/codex/client/appServer.ts";
 import { fetchComposerModels } from "../../../src/host/codex/runtime/composerModels.ts";
@@ -40,7 +40,8 @@ for (const k of Object.keys(process.env))
     delete process.env[k];
 process.env.CODEX_HOME = home;
 const errors = [];
-function endpoint(model) {
+let toolPhase = "idle";
+function endpoint(model, chat = false) {
   const token = randomUUID();
   const sent = [];
   let calls = 0,
@@ -54,7 +55,8 @@ function endpoint(model) {
           return new Response(null, { status: 401 });
         return Response.json({ data: [{ id: model }, { id: model + "-alt" }] });
       }
-      if (new URL(req.url).pathname !== "/v1/responses") return new Response(null, { status: 404 });
+      if (new URL(req.url).pathname !== (chat ? "/v1/chat/completions" : "/v1/responses"))
+        return new Response(null, { status: 404 });
       calls++;
       const body = await req.json();
       sent.push(body.model);
@@ -64,6 +66,46 @@ function endpoint(model) {
       )
         errors.push("model or credential mismatch");
       if (reject) return new Response(null, { status: 401 });
+      if (chat) {
+        if (
+          !body.stream ||
+          !body.messages.some((m) => m.role === "user") ||
+          !body.tools.every((t) => t.type === "function")
+        )
+          errors.push("bad Chat request");
+        let choice = { index: 0, delta: { content: "OK" }, finish_reason: "stop" };
+        if (toolPhase === "request") {
+          const name = "list_agent_models";
+          if (!body.tools.some((t) => t.function.name === name))
+            errors.push("missing read-only tool");
+          choice = {
+            index: 0,
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: "call_fixture",
+                  type: "function",
+                  function: { name, arguments: "{}" },
+                },
+              ],
+            },
+            finish_reason: "tool_calls",
+          };
+          toolPhase = "result";
+        } else if (toolPhase === "result") {
+          const result = body.messages.find(
+            (m) => m.role === "tool" && m.tool_call_id === "call_fixture",
+          );
+          if (!result?.content) errors.push("missing tool result");
+          toolPhase = "done";
+        }
+        const chunks = [{ choices: [choice] }];
+        return new Response(
+          chunks.map((c) => "data: " + JSON.stringify(c) + "\n\n").join("") + "data: [DONE]\n\n",
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      }
       const id = "resp_fixture",
         item = {
           type: "message",
@@ -104,7 +146,7 @@ function endpoint(model) {
 }
 const shared = endpoint("fixture-shared"),
   priv = endpoint("fixture-private"),
-  another = endpoint("fixture-another");
+  another = endpoint("fixture-another", true);
 const config =
   'model = "fixture-shared"\nmodel_provider = "fixture"\n[model_providers.fixture]\nname="Fixture"\nwire_api="responses"\nbase_url="' +
   shared.url +
@@ -157,6 +199,7 @@ try {
   const otherId = (
     await store.save({
       name: "Second local fixture",
+      protocol: "chat-completions",
       baseUrl: another.url,
       model: another.model,
       apiKey: another.token,
@@ -266,6 +309,11 @@ try {
     await desktop.close();
   }
 
+  store.select(otherId);
+  toolPhase = "request";
+  await main();
+  assert.equal(toolPhase, "done");
+  store.select(id);
   const priorCounts = [shared.count(), priv.count()];
   writeFileSync(
     configPath,

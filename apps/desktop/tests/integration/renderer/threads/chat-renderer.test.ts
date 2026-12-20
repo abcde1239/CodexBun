@@ -80,6 +80,34 @@ test("compares the first confirmed live model against the restored thread model"
   });
 });
 
+test.each(["completed", "interrupted"] as const)(
+  "only the bound live turn accepts context usage on %s",
+  (type) => {
+    const running = receive(pending, { type: "turn", ...ids });
+    const terminal = { type, ...ids, contextUsage: { used: 30, window: 100 } } as const;
+    expect(running.turns[0]?.contextUsage).toBeUndefined();
+    expect(receive(running, { ...terminal, turnId: "old" })).toBe(running);
+    expect(receive(running, { ...terminal, threadId: "foreign" })).toBe(running);
+    expect(receive(running, terminal, { workspacePath, requestId: "old" })).toBe(running);
+    expect(receive(pending, terminal).turns[0]?.contextUsage).toBeUndefined();
+    const settled = receive(running, terminal);
+    expect(settled.turns[0]).toMatchObject({ status: type, contextUsage: terminal.contextUsage });
+    expect(receive(settled, { ...terminal, contextUsage: { used: 99, window: 100 } })).toBe(
+      settled,
+    );
+
+    const routeHistory = {
+      threadId: ids.threadId,
+      turns: [{ ...ids, prompt: empty.draft, status: type, events: [] }],
+      revision: "refreshed",
+    };
+    const refreshed = chatReducer(settled, { type: "routeHistory", value: routeHistory });
+    expect(refreshed.turns[0]?.contextUsage).toEqual(terminal.contextUsage);
+    const restored = chatReducer(opened, { type: "routeHistory", value: routeHistory });
+    expect(restored.turns[0]?.contextUsage).toBeUndefined();
+  },
+);
+
 test("a Computer turn preserves draft edits while waiting for the engine", () => {
   const sent = chatReducer(
     { ...ready, draft: "@Computer 查看" },

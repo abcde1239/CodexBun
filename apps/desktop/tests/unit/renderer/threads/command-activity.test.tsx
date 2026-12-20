@@ -215,6 +215,23 @@ test("restores tool runs without absorbing replies or adjacent turns", async () 
   );
 });
 
+test("terminal motion restarts for a new command id, not streamed output", async () => {
+  const first = command("a", { status: "inProgress", exitCode: null, final: false });
+  const render = (items: [CommandItem, ...CommandItem[]]) =>
+    act(async () => root.render(<CommandGroup items={items} turnPending />));
+  const icon = () => summary(groups()[0]).querySelector('[data-activity-icon="terminal"]');
+  await render([first]);
+  const original = icon();
+  expect(original).not.toBeNull();
+  await render([{ ...first, output: "partial" }]);
+  expect(icon()).toBe(original);
+  const group = groups()[0];
+  await render([command("a"), { ...first, itemId: "b" }]);
+  expect(groups()[0]).toBe(group);
+  expect(icon()).not.toBeNull();
+  expect(icon()).not.toBe(original);
+});
+
 test("a running singleton reveals a controllable Shell and preserves disclosure state and focus", async () => {
   const first = command("a", {
     status: "inProgress",
@@ -234,6 +251,7 @@ test("a running singleton reveals a controllable Shell and preserves disclosure 
   const title = summary(group).querySelector(".command-activity-title");
   expect(group.hasAttribute("data-activity-running")).toBe(true);
   expect(title?.textContent).toBe("正在运行 Get-ChildItem a");
+  expect(title?.querySelector(".command-activity-sweep")?.textContent).toBe("正在运行");
   expect(title?.querySelector("bdi")?.textContent).toBe("Get-ChildItem a");
   expect(row.dataset.commandState).toBe("running");
   expect(summary(row).hidden).toBe(false);
@@ -248,6 +266,7 @@ test("a running singleton reveals a controllable Shell and preserves disclosure 
   await render([{ ...first, output: "partial + blocked output" }], true);
   expect(group.hasAttribute("data-activity-running")).toBe(false);
   expect(summary(group).textContent).toBe("正在运行 Get-ChildItem a");
+  expect(summary(group).querySelector(".command-activity-sweep")).toBeNull();
   expect(runningResult?.textContent).toBe("执行中");
   expect(document.activeElement).toBe(body);
   expect(body.querySelector("pre")?.textContent).toBe("partial + blocked output");
@@ -272,6 +291,7 @@ test("a running singleton reveals a controllable Shell and preserves disclosure 
   await render([{ ...first, status: "completed", exitCode: 0, final: true }]);
   expect(row.open).toBe(false);
   expect(summary(group).textContent).toBe("运行了命令");
+  expect(summary(group).querySelector(".command-activity-sweep")).toBeNull();
   expect(group.hasAttribute("data-activity-running")).toBe(false);
 });
 

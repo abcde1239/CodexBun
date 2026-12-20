@@ -137,6 +137,7 @@ const { openWebUrl, platform, showToast } = vi.hoisted(() => ({
 vi.mock("react-native", () => ({
   Alert: { alert: confirmAlert },
   Platform: platform,
+  Pressable: Press,
   ToastAndroid: { show: showToast, SHORT: 0 },
   Linking: { openURL: openWebUrl },
   View: Box,
@@ -315,24 +316,29 @@ vi.mock("../../src/features/conversation/ThreadControls", () => ({
     value,
     catalog,
     change,
+    children,
   }: {
     inherited?: { model: string; effort?: string };
     permissionMode: string;
     value: ChatOptions;
     catalog?: ChatCatalog;
     change: (options: Pick<ChatOptions, "model" | "effort">) => void;
-  }) => (
-    <div
-      data-model={value.model ?? inherited?.model}
-      data-override={value.model}
-      data-effort={inherited?.effort}
-      data-mode={permissionMode}
-    >
-      {catalog?.models.map(({ id, label }) => (
-        <Press key={id} label={label} onPress={() => change({ model: id })} />
-      ))}
-    </div>
-  ),
+    children?: import("../../src/features/composer/Composer").RenderComposer;
+  }) => {
+    const controls = (
+      <div
+        data-model={value.model ?? inherited?.model}
+        data-override={value.model}
+        data-effort={inherited?.effort}
+        data-mode={permissionMode}
+      >
+        {catalog?.models.map(({ id, label }) => (
+          <Press key={id} label={label} onPress={() => change({ model: id })} />
+        ))}
+      </div>
+    );
+    return children ? children(controls, []) : controls;
+  },
 }));
 vi.mock("../../src/features/approvals/PendingApprovals", () => ({
   PendingApprovals: () => <section data-approval-panel />,
@@ -448,6 +454,7 @@ let timelineDelay: (() => Promise<void>) | undefined;
 let threadCreations: { name: string; op: string }[];
 let createThread: (input: { name: string; op: string }) => Promise<Response>;
 let timelineModel: { model: string; effort: string } | undefined;
+let timelineModels: Record<string, { model: string; effort?: string }>;
 let timelineMode: "request-approval" | "read-only";
 let sendPost: (thread: string, post: Post) => Promise<Response>;
 let readOperation: (path: string) => Promise<Response>;
@@ -552,6 +559,7 @@ beforeEach(async () => {
   posts = [];
   threadCreations = [];
   timelineModel = undefined;
+  timelineModels = {};
   timelineMode = "read-only";
   history = {};
   olderHistory = undefined;
@@ -630,7 +638,7 @@ beforeEach(async () => {
       if (url.searchParams.has("before")) return Response.json({ lines: olderHistory ?? [] });
       return Response.json({
         lines: history[thread] ?? [],
-        model: timelineModel,
+        model: timelineModels[thread] ?? timelineModel,
         permissionMode: timelineMode,
         ...(olderHistory && thread === "a" && { before: "older" }),
       });
@@ -701,6 +709,94 @@ test.each(["new", "existing"] as const)(
     ]);
   },
 );
+
+test("posts @ file search only from a browsable thread and sends the selected path as text", async () => {
+  const searches: Array<{ path: string; method?: string; body: unknown }> = [];
+  const existing = fetch;
+  vi.stubGlobal("fetch", (address: string, options: RequestInit) => {
+    const { pathname } = new URL(address);
+    if (pathname.endsWith("/file-search")) {
+      searches.push({
+        path: pathname,
+        method: options.method,
+        body: JSON.parse(options.body as string),
+      });
+      return Promise.resolve(Response.json({ paths: ["docs/Read me.md"] }));
+    }
+    return existing(address, options);
+  });
+  await act(async () => render());
+  await visit();
+  await act(async () => composer().onFocus?.());
+  await input("Inspect @read next");
+  await act(async () => {
+    select("Inspect @read".length);
+  });
+  await act(async () => render({ active: false }));
+  await act(async () => vi.advanceTimersByTimeAsync(300));
+  expect(searches).toEqual([]);
+  await act(async () => render());
+  await act(async () => vi.advanceTimersByTimeAsync(300));
+  expect(searches).toEqual([
+    { path: "/v1/threads/a/file-search", method: "POST", body: { query: "read" } },
+  ]);
+  await press("插入文件路径 docs/Read me.md");
+  expect(draftText()).toBe('Inspect "docs/Read me.md" next');
+  await press("发送文字");
+  expect(posts).toHaveLength(1);
+  expect(posts[0].post.text).toBe('Inspect "docs/Read me.md" next');
+  expect(posts[0].post.options?.attachments).toBeUndefined();
+  expect(posts[0].post.options?.resourceHandles).toBeUndefined();
+});
+
+test("the edit modal owns @ file search and drops in-flight results on browse revocation", async () => {
+  const editKey = "a".repeat(36);
+  history.a = [{ role: "user", text: "Original", editKey }];
+  const pending = Promise.withResolvers<Response>();
+  const queries: string[] = [];
+  const existing = fetch;
+  vi.stubGlobal("fetch", (address: string, options: RequestInit) => {
+    if (new URL(address).pathname === "/v1/threads/a/file-search") {
+      const { query } = JSON.parse(options.body as string);
+      queries.push(query);
+      return query === "pending"
+        ? pending.promise
+        : Promise.resolve(Response.json({ paths: ["src/composer.ts"] }));
+    }
+    return existing(address, options);
+  });
+  await act(async () => render());
+  await visit();
+  await act(async () => composer().onFocus?.());
+  await input("@background");
+  await press("编辑消息");
+  const editor = () => inputs.get("编辑消息内容")!;
+  await act(async () => editor().onFocus?.());
+  await act(async () => editor().onChangeText("Original @composer"));
+  await act(async () => vi.advanceTimersByTimeAsync(300));
+  expect(queries).toEqual(["composer"]);
+  await press("插入文件路径 src/composer.ts");
+  expect(editor().value).toBe('Original "src/composer.ts" ');
+  expect(draftText()).toBe("@background");
+  await act(async () => editor().onChangeText("Original @pending"));
+  await act(async () => vi.advanceTimersByTimeAsync(300));
+  expect(queries).toEqual(["composer", "pending"]);
+  await act(async () =>
+    render({
+      devicePermissions: {
+        readProjects: false,
+        createThread: false,
+        createProject: false,
+        allowFull: false,
+        otherModes: false,
+      },
+    }),
+  );
+  await act(async () => pending.resolve(Response.json({ paths: ["private/late.md"] })));
+  expect(host.textContent).not.toContain("private/late.md");
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  expect(posts).toHaveLength(0);
+});
 
 test("sends PDF, Office, binary and zero-byte text from a single selection with their MIME and bytes", async () => {
   attachmentsAvailable = true;
@@ -2667,6 +2763,79 @@ test("renders closed paragraphs during streaming and retains partial text after 
   await act(async () => socket.deliver({ status: "interrupted", reply: "" }));
   expect(host.textContent).toContain("unfinished");
   expect(posts).toHaveLength(1);
+});
+
+test("local /status shows facts for the selected thread without submitting a message", async () => {
+  models = [availableModel];
+  timelineModels.a = { model: availableModel.id, effort: "high" };
+  await act(async () => render());
+  await visit();
+
+  await input(" /status ");
+  await press("运行 /status");
+  const sheet = () =>
+    host.querySelector('[aria-label="关闭会话状态"]')?.closest('[role="dialog"]')?.textContent;
+  expect(sheet()).toContain("会话状态");
+  expect(sheet()).toContain(project.name);
+  expect(sheet()).toContain(a.name);
+  expect(sheet()).toContain("消息同步已载入");
+  expect(sheet()).toContain(`模型${availableModel.label}`);
+  expect(sheet()).toContain("推理强度高");
+  expect(sheet()).toContain("发送权限只读");
+  expect(draftText()).toBe("");
+  expect(posts).toHaveLength(0);
+
+  // Simulate a navigation event while the native modal is still open.
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="打开会话目录"]')!.click(),
+  );
+  expect(sheet()).toBeUndefined();
+  await press(b.name);
+  await input("/status");
+  await press("运行 /status");
+  expect(sheet()).toContain(b.name);
+  expect(sheet()).not.toContain(a.name);
+  expect(sheet()).not.toContain(availableModel.label);
+  expect(sheet()).not.toContain("推理强度");
+  await press("关闭会话状态");
+  expect(sheet()).toBeUndefined();
+  expect(posts).toHaveLength(0);
+});
+
+test("deactivation or revoked sharing closes mobile status and prevents submission", async () => {
+  await act(async () => render());
+  await visit();
+  await input("/status");
+  await press("运行 /status");
+  expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+
+  await act(async () => render({ active: false }));
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  await input("/status");
+  expect(button("运行 /status")?.disabled).toBe(true);
+  await press("运行 /status");
+  expect(draftText()).toBe("/status");
+  expect(posts).toHaveLength(0);
+
+  await act(async () => render());
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  await press("运行 /status");
+  expect(host.querySelector('[role="dialog"]')?.textContent).toContain(a.name);
+  await act(async () =>
+    render({
+      devicePermissions: {
+        readProjects: false,
+        allowFull: false,
+        otherModes: false,
+        approveRequests: false,
+        createProject: false,
+        createThread: false,
+      },
+    }),
+  );
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  expect(button("运行 /status")).toBeUndefined();
+  expect(posts).toHaveLength(0);
 });
 
 test("unchanged history follows desktop settings and releases only a confirmed model choice", async () => {

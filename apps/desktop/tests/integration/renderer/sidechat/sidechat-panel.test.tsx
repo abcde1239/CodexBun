@@ -11,7 +11,12 @@ import {
   SideChatPanel,
 } from "@renderer/features/sidechat/components/SideChatPanel";
 import { getGitWorktreeStatus } from "@renderer/services/projectTools/gitWorktree";
-import { sendSideChat, resetSideChat } from "@renderer/services/conversations/sidechat";
+import {
+  readAttachedThread,
+  sendSideChat,
+  resetSideChat,
+} from "@renderer/services/conversations/sidechat";
+import type { RestoredTurn } from "@shared/conversation/conversation";
 import { answerPlanQuestion } from "@renderer/services/conversations/planMode";
 import { decideCommandApproval } from "@renderer/services/conversations/conversation";
 
@@ -30,6 +35,7 @@ vi.mock("@renderer/services/conversations/conversation", () => ({
 }));
 vi.mock("@renderer/services/conversations/planMode", () => ({ answerPlanQuestion: vi.fn() }));
 vi.mock("@renderer/services/conversations/sidechat", () => ({
+  readAttachedThread: vi.fn(),
   sendSideChat: vi.fn(),
   resetSideChat: vi.fn(),
 }));
@@ -792,4 +798,274 @@ test("a side turn that fails after an answer keeps that answer with its original
   expect(turn?.textContent).toContain("先回答，再继续处理");
   expect(turn?.querySelector(".answered-questions > summary")?.textContent).toBe("已回答 1 个问题");
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("后续处理失败");
+});
+
+function restoredTurn(threadId: string, turnId: string, historyBefore?: string): RestoredTurn {
+  return {
+    threadId,
+    turnId,
+    historyBefore,
+    status: "completed",
+    prompt: `prompt ${turnId}`,
+    events: [
+      { type: "delta", threadId, turnId, itemId: "reply", text: "partial" },
+      { type: "message", threadId, turnId, itemId: "reply", text: `reply ${turnId}` },
+    ],
+  };
+}
+
+const attachedProps = {
+  workspacePath: "attached-project",
+  conversationId: "attached-tab",
+  parentThreadId: "parent",
+};
+const turnPrompts = () =>
+  [...container.querySelectorAll(".sidechat-turn .chat-prompt")].map((node) => node.textContent);
+
+test("hydrates on first open, prepends earlier history, and continues with scoped approvals", async () => {
+  const history = Promise.withResolvers<RestoredTurn[]>();
+  vi.mocked(readAttachedThread)
+    .mockReturnValueOnce(history.promise)
+    .mockResolvedValueOnce([restoredTurn("saved", "older")]);
+  const reply = Promise.withResolvers<{ threadId: string; text: string }>();
+  vi.mocked(sendSideChat).mockReturnValue(reply.promise);
+  const onThreadBound = vi.fn();
+  const changed = vi.fn();
+  window.addEventListener("codexbun:attached-threads-changed", changed);
+  const show = (active: boolean) =>
+    act(async () =>
+      root.render(
+        <SideChatPanel
+          {...attachedProps}
+          attachedThreadId="saved"
+          {...{ active, onThreadBound }}
+        />,
+      ),
+    );
+  try {
+    await show(false);
+    expect(readAttachedThread).not.toHaveBeenCalled();
+    await show(true);
+    expect(readAttachedThread).toHaveBeenCalledExactlyOnceWith({
+      workspacePath: attachedProps.workspacePath,
+      parentThreadId: "parent",
+      threadId: "saved",
+    });
+    expect(
+      container.querySelector('.sidechat-log[aria-busy="true"] .loading-skeleton'),
+    ).not.toBeNull();
+    await act(async () =>
+      history.resolve([
+        restoredTurn("saved", "newer", "older-cursor"),
+        { ...restoredTurn("saved", "failed"), status: "failed", events: [], durationMs: 1000 },
+        { ...restoredTurn("saved", "interrupted"), status: "interrupted" },
+        { ...restoredTurn("saved", "unknown"), status: "unknown", events: [] },
+      ]),
+    );
+    const newerPrompts = ["prompt newer", "prompt failed", "prompt interrupted", "prompt unknown"];
+    expect(turnPrompts()).toEqual(newerPrompts);
+    const [completed, failed, interrupted, unknown] = container.querySelectorAll(".sidechat-turn");
+    const outcome = (turn: Element) => turn.querySelector(".sidechat-turn-status")?.textContent;
+    expect(outcome(completed)).toBeUndefined();
+    expect(completed.querySelector(".chat-reply")?.textContent).toBe("助手：reply newer");
+    expect(outcome(failed)).toBe("请求失败");
+    expect(failed.querySelector(".chat-reply")).toBeNull();
+    expect(outcome(interrupted)).toBe("回复已中断");
+    expect(interrupted.querySelector(".chat-reply")?.textContent).toBe("助手：reply interrupted");
+    expect(outcome(unknown)).toBe("回复状态待核实");
+    expect(unknown.querySelector(".chat-reply")).toBeNull();
+    expect(container.querySelector(".sidechat-turn time")).toBeNull();
+    expect(onThreadBound).toHaveBeenCalledExactlyOnceWith("saved");
+    expect(changed).not.toHaveBeenCalled();
+    await show(false);
+    await show(true);
+    expect(readAttachedThread).toHaveBeenCalledTimes(1);
+    await act(async () => container.querySelector<HTMLButtonElement>(".sidechat-earlier")!.click());
+    expect(readAttachedThread).toHaveBeenLastCalledWith({
+      workspacePath: attachedProps.workspacePath,
+      parentThreadId: "parent",
+      threadId: "saved",
+      before: "older-cursor",
+    });
+    expect(turnPrompts()).toEqual(["prompt older", ...newerPrompts]);
+    await edit("continue");
+    await click("submit");
+    expect(sendSideChat).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parentThreadId: "parent",
+        expectedThreadId: "saved",
+        text: "continue",
+      }),
+    );
+    const requestId = vi.mocked(sendSideChat).mock.calls[0][0].requestId!;
+    const progress = {
+      ...attachedProps,
+      requestId,
+      threadId: "saved",
+      turnId: "live",
+      text: "working",
+    };
+    const approval = {
+      type: "commandApprovalRequested" as const,
+      threadId: "saved",
+      turnId: "live",
+      itemId: "command",
+      approvalKey: "key",
+      command: "Get-Content fixture.txt",
+      reason: null,
+      cwd: attachedProps.workspacePath,
+      hasRuleSuggestion: false,
+    };
+    await act(async () =>
+      publishSideChatProgress({ ...progress, threadId: "wrong", approvals: [approval] }),
+    );
+    expect(container.querySelector(".approval-accept")).toBeNull();
+    await act(async () => publishSideChatProgress({ ...progress, approvals: [approval] }));
+    await act(async () => container.querySelector<HTMLButtonElement>(".approval-accept")!.click());
+    expect(decideCommandApproval).toHaveBeenCalledExactlyOnceWith({
+      workspacePath: attachedProps.workspacePath,
+      requestId,
+      threadId: "saved",
+      turnId: "live",
+      itemId: "command",
+      approvalKey: "key",
+      decision: "accept",
+    });
+    await act(async () => reply.resolve({ threadId: "saved", text: "continued" }));
+    expect(turnPrompts()).toEqual(["prompt older", ...newerPrompts, "continue"]);
+    expect(changed).toHaveBeenCalledTimes(1);
+  } finally {
+    window.removeEventListener("codexbun:attached-threads-changed", changed);
+  }
+});
+
+test.each(["switch", "reset", "close"] as const)(
+  "ignores a late attached read after %s",
+  async (mode) => {
+    const history = Promise.withResolvers<RestoredTurn[]>();
+    vi.mocked(readAttachedThread).mockReturnValueOnce(history.promise);
+    vi.mocked(readAttachedThread).mockResolvedValueOnce([restoredTurn("second", "second")]);
+    const onThreadBound = vi.fn();
+    const onThreadReset = vi.fn();
+    const show = (attachedThreadId?: string) =>
+      act(async () =>
+        root.render(
+          attachedThreadId ? (
+            <SideChatPanel
+              {...attachedProps}
+              {...{ attachedThreadId, onThreadBound, onThreadReset }}
+            />
+          ) : null,
+        ),
+      );
+    await show("saved");
+    if (mode === "reset") {
+      await click("button");
+      expect(onThreadReset).toHaveBeenCalledTimes(1);
+      await edit("fresh");
+      vi.mocked(sendSideChat).mockResolvedValue({ threadId: "fresh", text: "new answer" });
+      await click("submit");
+      expect(sendSideChat).toHaveBeenCalledWith(
+        expect.objectContaining({
+          parentThreadId: "parent",
+          expectedThreadId: null,
+        }),
+      );
+    } else await show(mode === "switch" ? "second" : undefined);
+    await act(async () => history.resolve([restoredTurn("saved", "stale")]));
+    expect(onThreadBound).not.toHaveBeenCalledWith("saved");
+    expect(turnPrompts()).toEqual(
+      mode === "switch" ? ["prompt second"] : mode === "reset" ? ["fresh"] : [],
+    );
+  },
+);
+
+test("notifies once on a new bind and again on completion, without reloading the echoed ID", async () => {
+  const reply = Promise.withResolvers<{ threadId: string; text: string }>();
+  vi.mocked(sendSideChat).mockReturnValue(reply.promise);
+  const onThreadBound = vi.fn();
+  const changed = vi.fn();
+  window.addEventListener("codexbun:attached-threads-changed", changed);
+  const show = (attachedThreadId?: string) =>
+    act(async () =>
+      root.render(<SideChatPanel {...attachedProps} {...{ attachedThreadId, onThreadBound }} />),
+    );
+  try {
+    await show();
+    await edit("begin");
+    await click("submit");
+    const requestId = vi.mocked(sendSideChat).mock.calls[0][0].requestId!;
+    await act(async () =>
+      publishSideChatProgress({
+        ...attachedProps,
+        requestId,
+        threadId: "new-bound",
+        text: "",
+      }),
+    );
+    expect(onThreadBound).toHaveBeenCalledExactlyOnceWith("new-bound");
+    expect(changed).toHaveBeenCalledTimes(1);
+    await show("new-bound");
+    expect(readAttachedThread).not.toHaveBeenCalled();
+    await act(async () => reply.resolve({ threadId: "new-bound", text: "answer" }));
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(onThreadBound).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(".chat-reply")?.textContent).toBe("助手：answer");
+  } finally {
+    window.removeEventListener("codexbun:attached-threads-changed", changed);
+  }
+});
+
+test("retries a foreign history result without enabling sends or binding it", async () => {
+  vi.mocked(readAttachedThread)
+    .mockResolvedValueOnce([restoredTurn("different-thread", "not-ours")])
+    .mockResolvedValueOnce([]);
+  const onThreadBound = vi.fn();
+  await act(async () =>
+    root.render(
+      <SideChatPanel {...attachedProps} attachedThreadId="saved" onThreadBound={onThreadBound} />,
+    ),
+  );
+  expect(onThreadBound).not.toHaveBeenCalled();
+  expect(turnPrompts()).toEqual([]);
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("不匹配");
+  await edit("after retry");
+  await click("submit");
+  expect(sendSideChat).not.toHaveBeenCalled();
+  await act(async () => container.querySelector<HTMLButtonElement>(".sidechat-earlier")!.click());
+  expect(onThreadBound).toHaveBeenCalledExactlyOnceWith("saved");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
+test("a closed attached turn cannot refresh, bind, or complete into its replacement", async () => {
+  const reply = Promise.withResolvers<{ threadId: string; text: string }>();
+  vi.mocked(readAttachedThread).mockResolvedValueOnce([restoredTurn("saved", "initial")]);
+  vi.mocked(sendSideChat).mockReturnValue(reply.promise);
+  const onThreadBound = vi.fn();
+  const changed = vi.fn();
+  window.addEventListener("codexbun:attached-threads-changed", changed);
+  try {
+    await act(async () =>
+      root.render(
+        <SideChatPanel {...attachedProps} attachedThreadId="saved" onThreadBound={onThreadBound} />,
+      ),
+    );
+    await edit("continuation");
+    await click("submit");
+    await act(async () => root.render(null));
+    expect(resetSideChat).toHaveBeenCalledWith(
+      attachedProps.workspacePath,
+      attachedProps.conversationId,
+      true,
+    );
+    await act(async () =>
+      root.render(<SideChatPanel {...attachedProps} onThreadBound={onThreadBound} />),
+    );
+    await act(async () => reply.resolve({ threadId: "saved", text: "late answer" }));
+    expect(changed).not.toHaveBeenCalled();
+    expect(onThreadBound).toHaveBeenCalledExactlyOnceWith("saved");
+    expect(turnPrompts()).toEqual([]);
+  } finally {
+    window.removeEventListener("codexbun:attached-threads-changed", changed);
+  }
 });

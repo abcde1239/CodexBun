@@ -15,13 +15,16 @@ import {
 } from "@renderer/services/composer/composerSnapshots";
 import { publishResourceChange } from "@renderer/services/composer/resourceEvents";
 
-import { getProjectDirectory } from "@renderer/services/projectTools/files";
+import { getProjectDirectory, searchProjectPaths } from "@renderer/services/projectTools/files";
 import { getPlanModeAvailability } from "@renderer/services/conversations/planMode";
 
 vi.mock("@renderer/services/composer/composerResources", () => ({
   listComposerResources: vi.fn(),
 }));
-vi.mock("@renderer/services/projectTools/files", () => ({ getProjectDirectory: vi.fn() }));
+vi.mock("@renderer/services/projectTools/files", () => ({
+  getProjectDirectory: vi.fn(),
+  searchProjectPaths: vi.fn(async () => []),
+}));
 vi.mock("@renderer/services/conversations/planMode", () => ({ getPlanModeAvailability: vi.fn() }));
 
 const { readChats } = vi.hoisted(() => ({
@@ -80,6 +83,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await removeRendererRoot(root, host);
+  vi.useRealTimers();
   for (const key of [submitKey, runningIntentKey]) localStorage.removeItem(key);
   Reflect.deleteProperty(modal, "showModal");
   Reflect.deleteProperty(modal, "close");
@@ -102,6 +106,7 @@ function Controlled({
     <Composer
       workspacePath="registered"
       catalogEnabled
+      projectFilesEnabled
       newChat={false}
       draft={draft}
       onEdit={edit}
@@ -465,14 +470,8 @@ test("@ groups Add, plugins, apps and skills and selects a trusted plugin withou
   await render({ initialDraft: "请 @ 检查", plan: { selected: false, onToggle: toggle } });
   await focusAt(3);
   expect(groups()).toEqual(["添加", "插件", "技能", "应用"]);
-  expect(optionTitles()).toEqual([
-    "文件和文件夹",
-    "计划模式",
-    "绘图",
-    plugin.name,
-    skill.name,
-    app.name,
-  ]);
+  expect(optionTitles()).toEqual(["文件和文件夹", plugin.name, skill.name, app.name]);
+  expect(getPlanModeAvailability).not.toHaveBeenCalled();
   expect(listComposerResources).toHaveBeenNthCalledWith(1, "registered", "plugins");
   expect(listComposerResources).toHaveBeenNthCalledWith(2, "registered", "apps");
   expect(listComposerResources).toHaveBeenNthCalledWith(3, "registered", "skills");
@@ -611,7 +610,7 @@ test("the add menu lists enabled plugin references inline and inserts at the car
   expect(locate("Documents")?.disabled).toBe(true);
 });
 
-test("@ files opens the existing project directory; @ plan calls the existing guarded toggle", async () => {
+test("@ files opens the existing project directory; /plan calls the existing guarded toggle", async () => {
   vi.mocked(getProjectDirectory).mockResolvedValue({
     relativePath: "",
     entries: [{ name: "README.md", relativePath: "README.md", kind: "file" }],
@@ -627,10 +626,13 @@ test("@ files opens the existing project directory; @ plan calls the existing gu
   await click("README.md");
   expect(editor().value).toBe('"README.md" ');
   await typeDraft("请 @pl 检查", 5);
+  expect(optionTitles()).toEqual([]);
+  expect(onToggle).not.toHaveBeenCalled();
+  await typeDraft("/plan");
   expect(optionTitles()).toEqual(["计划模式"]);
   await key("Enter");
   expect(onToggle).toHaveBeenCalledOnce();
-  expect(editor().value).toBe("请  检查");
+  expect(editor().value).toBe("");
   expect(onSend).not.toHaveBeenCalled();
 });
 
@@ -688,6 +690,117 @@ test("/ leaves literal paths and guarded new-chat drafts alone, and edits only t
   await typeDraft("/");
   expect(optionTitles()).toEqual([]);
 });
+
+test("a project file marker coexists with an actual resource while offsets stay in plain text", async () => {
+  vi.useFakeTimers();
+  const onOpenProjectFile = vi.fn();
+  vi.mocked(searchProjectPaths).mockResolvedValue(["docs/read me.md"]);
+  await render({ initialDraft: "尾", initialRefs: [plugin], onOpenProjectFile });
+  await focusAt(0);
+  await typeDraft("@read " + editor().value, 5);
+  await act(async () => vi.runOnlyPendingTimersAsync());
+  await key("Enter");
+  const quote = '"docs/read me.md"';
+  expect(editor().value).toBe(`${quote} ${iconSpace}${plugin.name}尾`);
+  const marker = () =>
+    host.querySelector<HTMLElement>('.composer-inline-mention[data-kind="file"]');
+  expect(marker()).toBeTruthy();
+  expect(host.querySelector('.composer-inline-mention[data-kind="plugins"]')).toBeTruthy();
+  expect(onChange).toHaveBeenLastCalledWith([{ ...plugin, draftOffset: quote.length + 1 }]);
+  await act(async () => marker()!.click());
+  expect(onOpenProjectFile).toHaveBeenCalledExactlyOnceWith("docs/read me.md");
+  await typeDraft(editor().value.replace("read", "write"));
+  expect(marker()).toBeNull();
+  expect(host.querySelector('.composer-inline-mention[data-kind="plugins"]')).toBeTruthy();
+  expect(onChange).toHaveBeenLastCalledWith([{ ...plugin, draftOffset: quote.length + 2 }]);
+  expect(onSend).not.toHaveBeenCalled();
+});
+
+test.each(["attachment", "reference", "pending", "stopping"] as const)(
+  "standalone commands do not select or submit with %s",
+  async (blockedBy) => {
+    const onSelect = vi.fn();
+    await render({
+      slashActions: [
+        { id: "inspect", command: "inspect", title: "独立检查", standalone: true, onSelect },
+      ],
+      initialRefs: blockedBy === "reference" ? [plugin] : [],
+      pending: blockedBy === "pending",
+      stopping: blockedBy === "stopping",
+      onStop: blockedBy === "pending" ? vi.fn() : undefined,
+    });
+    if (blockedBy === "attachment") await attachImage();
+    await focusAt(editor().value.length);
+    await typeDraft(`${editor().value}\n/inspect`);
+    expect(optionTitles()).not.toContain("独立检查");
+    await key("Enter");
+    await act(async () => editor().form!.requestSubmit());
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onSend).not.toHaveBeenCalled();
+    expect(onQueue).not.toHaveBeenCalled();
+    expect(editor().value).toContain("/inspect");
+  },
+);
+
+test("exact standalone submit preserves a refused draft and clears it on acceptance", async () => {
+  const onSelect = vi.fn<() => boolean>().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  await render({
+    initialDraft: "/rename",
+    slashActions: [
+      {
+        id: "rename",
+        command: "rename",
+        title: "重命名",
+        executeOnSubmit: true,
+        standalone: true,
+        onSelect,
+      },
+    ],
+  });
+  expect(action().disabled).toBe(false);
+  await act(async () => editor().form!.requestSubmit());
+  expect(onSelect).toHaveBeenCalledTimes(1);
+  expect(editor().value).toBe("/rename");
+  expect(onSend).not.toHaveBeenCalled();
+
+  await act(async () => editor().form!.requestSubmit());
+  expect(onSelect).toHaveBeenCalledTimes(2);
+  expect(editor().value).toBe("");
+  expect(onSend).not.toHaveBeenCalled();
+});
+
+test.each(["rename", "pin", "archive", "status"])(
+  "exact /%s stays local when its handler disappears",
+  async (command) => {
+    const initialDraft = `  /${command.toUpperCase()}  `;
+    const onSelect = vi.fn();
+    await render({
+      initialDraft,
+      slashActions: [{ id: command, command, title: command, executeOnSubmit: true, onSelect }],
+    });
+    expect(action().disabled).toBe(false);
+    await render({ initialDraft });
+    expect(action().disabled).toBe(true);
+    await act(async () => editor().form!.requestSubmit());
+    expect(editor().value).toBe(initialDraft);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onSend).not.toHaveBeenCalled();
+
+    for (const intent of ["queue", "steer"]) {
+      localStorage.setItem(runningIntentKey, intent);
+      await render({ initialDraft, pending: true, onStop: vi.fn() });
+      await act(async () => {
+        locate("添加文件等内容")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+      });
+      expect(locate("排队发送")).toBeUndefined();
+      expect(locate("引导当前回复")).toBeUndefined();
+      await act(async () => editor().form!.requestSubmit());
+      expect(editor().value).toBe(initialDraft);
+    }
+    expect(onQueue).not.toHaveBeenCalled();
+    expect(onSteer).not.toHaveBeenCalled();
+  },
+);
 
 test("bare slash with an attachment keeps the empty menu open and blocks sending until Escape", async () => {
   const onNewChat = vi.fn();

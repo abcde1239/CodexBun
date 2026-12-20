@@ -147,6 +147,19 @@ test("App Server events retain a failed check, a rerun and later changes in the 
           });
         callbacks!.onNotification({ method: "item/completed", params: { threadId, turnId, item } });
       }
+      if (turnId === "turn-B")
+        callbacks!.onNotification({
+          method: "thread/tokenUsage/updated",
+          params: {
+            threadId,
+            turnId,
+            tokenUsage: {
+              total: { totalTokens: 100_000 },
+              last: { totalTokens: 1_234 },
+              modelContextWindow: 8_192,
+            },
+          },
+        });
       callbacks!.onNotification({
         method: "turn/completed",
         params: { threadId, turn: { id: turnId, status: "completed" } },
@@ -187,6 +200,11 @@ test("App Server events retain a failed check, a rerun and later changes in the 
         });
     }
     const first = desktop.turns.find((turn) => turn.turnId === "turn-A")!;
+    expect(first.contextUsage).toBeUndefined();
+    expect(desktop.turns.find((turn) => turn.turnId === "turn-B")?.contextUsage).toEqual({
+      used: 1_234,
+      window: 8_192,
+    });
     const original = first.items.find((item) => item.kind === "command" && item.itemId === "fail");
     if (original?.kind !== "command") throw new Error("Missing original desktop command");
     expect(readTurnCheck(first, original, loadedCheckChanges(desktop.turns))).toMatchObject({
@@ -214,7 +232,12 @@ test("App Server events retain a failed check, a rerun and later changes in the 
       check: { outcome: "failed", freshness: "changedAfter" },
     });
     stored.push(b);
-    const replay = timelinePage(await read()).lines.filter((row) => row.role === "command");
+    const restored = await read();
+    const restoredTurn = restored.find(({ turnId }) => turnId === "turn-B");
+    expect(restoredTurn).toBeDefined();
+    expect(restoredTurn).not.toHaveProperty("contextUsage");
+    expect(restoredTurn?.events.every((event) => !("contextUsage" in event))).toBe(true);
+    const replay = timelinePage(restored).lines.filter((row) => row.role === "command");
     expect(
       replay.map((row) => [row.check?.rowId === row.id, row.check?.outcome, row.check?.freshness]),
     ).toEqual([

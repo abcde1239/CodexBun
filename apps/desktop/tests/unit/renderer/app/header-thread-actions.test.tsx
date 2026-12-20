@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { ThreadRemovalContext } from "@renderer/features/app/components/menus/SidebarThreadActions";
 import { act } from "react";
+import type { ComposerSlashAction } from "@renderer/features/composer/hooks/useComposerSuggestions";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import {
@@ -153,3 +154,119 @@ test.each([true, false])(
     if (!ok) expect(document.querySelector('dialog [role="alert"]')).toBeTruthy();
   },
 );
+
+function renderWithCommands(
+  overrides: Partial<HeaderThreadActionsProps> = {},
+  deselect = vi.fn(async () => true),
+) {
+  let commands: readonly ComposerSlashAction[] = [];
+  act(() =>
+    root.render(
+      <ThreadRemovalContext.Provider
+        value={{
+          path: "A",
+          selected: overrides.navigation?.activeThreadId ?? "one",
+          deselect,
+          reportError: vi.fn(),
+        }}
+      >
+        <HeaderThreadActions
+          {...props}
+          {...overrides}
+          render={(header, actions) => {
+            commands = actions;
+            return (
+              <>
+                <textarea aria-label="草稿" defaultValue="/archive" />
+                {header}
+                <SidebarObserver />
+              </>
+            );
+          }}
+        />
+      </ThreadRemovalContext.Provider>,
+    ),
+  );
+  return {
+    hasCommand: (name: string) => commands.some(({ id }) => id === name),
+    command: (name: string) => {
+      const command = commands.find(({ id }) => id === name);
+      expect(command, name).toMatchObject({
+        command: name,
+        standalone: true,
+        executeOnSubmit: true,
+      });
+      return command!;
+    },
+  };
+}
+
+test("standalone commands share the rename dialog, pin toggle and archive confirmation", async () => {
+  const deselect = vi.fn(async () => true);
+  const { command, hasCommand } = renderWithCommands({}, deselect);
+  const staleArchive = command("archive");
+  const editor = document.querySelector("textarea")!;
+  act(() => editor.focus());
+  act(() => {
+    expect(command("rename").onSelect()).toBe(true);
+  });
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="聊天标题"]')!;
+  expect(document.activeElement).toBe(input);
+  act(() => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(document.activeElement).toBe(editor);
+  act(() => {
+    expect(command("pin").onSelect()).toBe(true);
+  });
+  expect(document.querySelector("output")?.textContent).toBe("First");
+  expect(command("pin").title).toBe("取消置顶");
+  expect(hasCommand("archive")).toBe(false);
+  act(() => {
+    expect(staleArchive.onSelect()).toBe(false);
+  });
+  expect(document.querySelector("dialog")).toBeNull();
+  act(() => {
+    expect(command("pin").onSelect()).toBe(true);
+  });
+  expect(document.querySelector("output")?.textContent).toBe("");
+  act(() => {
+    expect(command("archive").onSelect()).toBe(true);
+  });
+  expect(deselect).not.toHaveBeenCalled();
+  expect(editWorkspaceThread).not.toHaveBeenCalled();
+  expect(editor.value).toBe("/archive");
+  vi.mocked(editWorkspaceThread).mockResolvedValue({ activeThreadId: null, threads: [] });
+  await act(async () => button("dialog .confirm-primary").click());
+  expect(deselect).toHaveBeenCalledOnce();
+  expect(editWorkspaceThread).toHaveBeenCalledExactlyOnceWith({
+    workspacePath: "A",
+    threadId: "one",
+    action: { kind: "archive" },
+  });
+});
+
+test("a stale or busy thread command does not mutate a conversation or open a dialog", () => {
+  const original = renderWithCommands().command("rename");
+  const otherNavigation = { activeThreadId: "two", threads: [{ id: "two", title: "Second" }] };
+  const blocked = renderWithCommands({ navigation: otherNavigation, busy: true });
+  act(() => {
+    expect(original.onSelect()).toBe(false);
+    expect(blocked.command("rename").onSelect()).toBe(false);
+    expect(blocked.command("pin").onSelect()).toBe(false);
+    expect(blocked.command("archive").onSelect()).toBe(false);
+  });
+  const current = renderWithCommands();
+  act(() => {
+    expect(original.onSelect()).toBe(false);
+  });
+  expect(document.querySelector("dialog")).toBeNull();
+  act(() => {
+    expect(current.command("archive").onSelect()).toBe(true);
+  });
+  renderWithCommands({ commandsBlocked: true });
+  expect(button("dialog .confirm-primary").disabled).toBe(true);
+  click(button("dialog .confirm-primary"));
+  expect(document.querySelector("output")?.textContent).toBe("");
+  expect(editWorkspaceThread).not.toHaveBeenCalled();
+});

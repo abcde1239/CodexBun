@@ -895,3 +895,16 @@ test("groups completed computer approval receipts in an independent, initially c
   await act(async () => heading.click());
   expect(card.open).toBe(false);
 });
+
+test("keeps retry reasons inside the existing duration disclosure after recovery", async () => {
+  await render({
+    retryHistory: { total: 2, reasons: [{ detail: "等待上游响应超时。", count: 2 }] },
+  });
+  const history = host.querySelector<HTMLElement>(".retry-history")!;
+  expect(history.hidden).toBe(true);
+  expect(toggle().getAttribute("aria-controls")?.split(" ")).toContain(history.id);
+  await act(async () => toggle().click());
+  expect(history.hidden).toBe(false);
+  expect(history.textContent).toContain("等待上游响应超时。 ×2");
+  expect(host.querySelectorAll(".chat-turn-fold-toggle")).toHaveLength(1);
+});

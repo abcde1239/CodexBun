@@ -146,6 +146,52 @@ test("only verified complete downloads can be revealed; no executable is launche
   expect(reveal).toHaveBeenCalledOnce();
   controller.close();
 });
+test.each(["accept", "tamper", "spawn failure"])(
+  "confirmed update handoff: %s",
+  async (scenario) => {
+    const confirm = vi.fn(async () => false);
+    const launch = vi.fn(async (_path: string) => {});
+    const quit = vi.fn();
+    const reveal = vi.fn();
+    vi.stubGlobal("fetch", async () => new Response(bytes));
+    const app = createAppUpdates({
+      userData: directory(),
+      version: "0.0.6",
+      enabled: true,
+      readEnvelope: async () => signedEnvelope(),
+      reveal,
+      installation: { confirm, launch, quit },
+    });
+    const phase = () => app.request({ action: "read" }).phase;
+    app.request({ action: "install" });
+    expect(confirm).not.toHaveBeenCalled();
+    app.request({ action: "check" });
+    await vi.waitFor(() => expect(phase()).toBe("available"));
+    app.request({ action: "download" });
+    await vi.waitFor(() => expect(phase()).toBe("ready"));
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(asset.version);
+    expect(launch).not.toHaveBeenCalled();
+    expect(quit).not.toHaveBeenCalled();
+    app.request({ action: "reveal" });
+    await vi.waitFor(() => expect(phase()).toBe("ready"));
+    const path = reveal.mock.calls[0]![0];
+    confirm.mockImplementationOnce(async () => {
+      if (scenario === "tamper") writeFileSync(path, "tampered!");
+      return true;
+    });
+    if (scenario === "spawn failure") launch.mockRejectedValueOnce(Error());
+    app.request({ action: "install" });
+    app.request({ action: "install" });
+    await vi.waitFor(() =>
+      scenario === "accept" ? expect(quit).toHaveBeenCalledOnce() : expect(phase()).toBe("error"),
+    );
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(launch).toHaveBeenCalledTimes(scenario === "tamper" ? 0 : 1);
+    expect(quit).toHaveBeenCalledTimes(scenario === "accept" ? 1 : 0);
+    if (scenario === "accept") expect(launch).toHaveBeenCalledWith(path);
+    app.close();
+  },
+);
 test.each(["short", "tampered!", "oversized installer"])(
   "failed payload %s leaves no staged file",
   async (body) => {
@@ -187,6 +233,7 @@ test("background download waits for initial idle and notifies only after the str
       ),
   );
   vi.stubGlobal("fetch", fetcher);
+  const confirm = vi.fn(async () => false);
   const controller = createAppUpdates({
     userData: directory(),
     version: "0.0.6",
@@ -194,6 +241,7 @@ test("background download waits for initial idle and notifies only after the str
     readEnvelope: async () => signedEnvelope(),
     reveal,
     notify,
+    installation: { confirm, launch: vi.fn(), quit: vi.fn() },
   });
   controller.request({ action: "mode", mode: "download" });
   controller.start();
@@ -206,6 +254,7 @@ test("background download waits for initial idle and notifies only after the str
   await vi.waitFor(() => expect(controller.request({ action: "read" }).phase).toBe("ready"));
   expect(fetcher).toHaveBeenCalledOnce();
   expect(notify).toHaveBeenCalledOnce();
+  expect(confirm).not.toHaveBeenCalled();
   expect(reveal).not.toHaveBeenCalled();
   controller.close();
 });

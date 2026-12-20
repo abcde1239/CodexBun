@@ -189,6 +189,10 @@ test("retries a rejected continuation in the same thread with a fresh request an
       event: { type: "error", message: "回合已开始后出错。" },
     });
   });
+  const history = container.querySelector<HTMLDetailsElement>("details.retry-history")!;
+  expect(history.open).toBe(false);
+  await act(async () => history.querySelector("summary")!.click());
+  expect(history.textContent).toContain("HTTP 502");
   expect(turns()).toHaveLength(2);
   expect(alert()).toBe("回合已开始后出错。");
   expect(continueButton()).toBeUndefined();

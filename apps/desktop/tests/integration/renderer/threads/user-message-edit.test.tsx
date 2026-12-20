@@ -6,6 +6,12 @@ import { TurnMessages } from "@renderer/features/threads/components/messages/Tur
 import type { ChatState } from "@renderer/features/threads/state/chatState";
 import { editTextarea } from "../../../support/editTextarea";
 
+const { searchProjectIndex } = vi.hoisted(() => ({ searchProjectIndex: vi.fn() }));
+vi.mock("@renderer/services/platform/electrobun", async (original) => ({
+  ...(await original<typeof import("@renderer/services/platform/electrobun")>()),
+  getDesktopRpc: async () => ({ request: { searchProjectIndex } }),
+}));
+
 type ChatTurn = ChatState["turns"][number];
 
 const original = "原消息";
@@ -27,12 +33,15 @@ beforeEach(() => {
 afterEach(async () => {
   if (mounted) await act(async () => root.unmount());
   host.remove();
+  vi.useRealTimers();
+  searchProjectIndex.mockReset();
   vi.unstubAllGlobals();
 });
 
 function render(
   editMessage?: (turnId: string, text: string) => Promise<boolean>,
   override?: Partial<ChatTurn>,
+  scope?: { workspacePath: string; projectFilesEnabled?: boolean },
 ) {
   const turn: ChatTurn = {
     approvals: [],
@@ -49,7 +58,7 @@ function render(
   return act(async () =>
     root.render(
       <div className="chat-turn">
-        <TurnMessages turn={turn} editMessage={editMessage} />
+        <TurnMessages turn={turn} editMessage={editMessage} {...scope} />
       </div>,
     ),
   );
@@ -210,4 +219,60 @@ test("editing closes only the menu on Escape and resubmits an explicitly selecte
   expect(send).toHaveBeenCalledWith(turnId, original, [
     expect.objectContaining({ handle: "selected-doc", draftOffset: 0 }),
   ]);
+});
+
+async function typeAt(text: string, caret: number) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      field(),
+      text,
+    );
+    field().setSelectionRange(caret, caret);
+    field().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+test("editing a project message inserts a plain quoted path and shifts a following resource", async () => {
+  vi.useFakeTimers();
+  const send = vi.fn(async () => true);
+  searchProjectIndex
+    .mockResolvedValueOnce({ matches: [] })
+    .mockResolvedValueOnce({ matches: [{ path: "src/read me.md" }] });
+  await render(send, undefined, { workspacePath: "registered", projectFilesEnabled: true });
+  await click("编辑消息");
+  await typeAt("看后 @doc 尾", "看后 @doc".length);
+  await act(async () => vi.runOnlyPendingTimersAsync());
+  await key("Enter");
+  expect(field().value).toBe("看后  尾");
+  await typeAt("🙂 @src/read 看后  尾", "🙂 @src/read".length);
+  await act(async () => vi.runOnlyPendingTimersAsync());
+  expect(searchProjectIndex).toHaveBeenLastCalledWith(
+    { workspacePath: "registered", query: "src/read", contents: false, composer: true },
+    { maxRequestTime: 15_000 },
+  );
+  expect(host.querySelector('[role="option"]')?.textContent).toContain("read me.md");
+  await key("Enter");
+  await act(async () => vi.runOnlyPendingTimersAsync());
+  const expected = '🙂 "src/read me.md" 看后  尾';
+  expect(field().value).toBe(expected);
+  expect(field().selectionStart).toBe('🙂 "src/read me.md"'.length);
+  expect(document.activeElement).toBe(field());
+  expect(send).not.toHaveBeenCalled();
+  await key("Enter", { ctrlKey: true });
+  expect(send).toHaveBeenCalledExactlyOnceWith(turnId, expected, [
+    expect.objectContaining({ handle: "selected-doc", draftOffset: expected.lastIndexOf(" 尾") }),
+  ]);
+});
+
+test("projectless message edits never query project files", async () => {
+  vi.useFakeTimers();
+  const send = vi.fn(async () => true);
+  await render(send, undefined, { workspacePath: "local-chat:fixture" });
+  await click("编辑消息");
+  await typeAt("@src/read", "@src/read".length);
+  await act(async () => vi.runOnlyPendingTimersAsync());
+  expect(searchProjectIndex).not.toHaveBeenCalled();
+  expect(host.querySelector('[role="option"]')).toBeNull();
+  await key("Enter", { ctrlKey: true });
+  expect(send).toHaveBeenCalledExactlyOnceWith(turnId, "@src/read");
 });
