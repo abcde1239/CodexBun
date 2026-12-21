@@ -96,7 +96,9 @@ test("uses host counts, contextual search, keyboard tabs and validated resource 
     expect(onOpenPlugin).toHaveBeenCalledWith(row.source, row.key);
     await click(toggle());
     expect(toggle().checked).toBe(true);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("更改未完成");
+    expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+      "更改未完成",
+    );
     await click(toggle());
     expect(changeManagedResource).toHaveBeenLastCalledWith(
       { group: "plugins", key: "opaque", action: "disable" },

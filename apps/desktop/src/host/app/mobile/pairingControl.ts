@@ -39,6 +39,7 @@ export function createMobilePairingControl(
   env: Environment,
   startupStatus?: () => string | undefined,
   managed?: {
+    cloudflaredUnavailable(): boolean;
     info(): DesktopPairingState["quickTunnel"];
     change: MobilePairingControl["changeQuickTunnel"];
     lanInfo(): DesktopPairingState["lanControl"];
@@ -139,7 +140,14 @@ export function createMobilePairingControl(
     },
     async state(refreshTunnel = false) {
       const status = startupStatus?.();
-      if (status) return { ...unavailable, ...modeControls(), detail: status };
+      if (status)
+        return {
+          ...unavailable,
+          ...modeControls(),
+          ...(managed?.cloudflaredUnavailable()
+            ? { startupFailure: "cloudflaredUnavailable" as const }
+            : { detail: status }),
+        };
       if (!key) return { ...unavailable, ...modeControls() };
       const revision = managed?.revision();
       try {

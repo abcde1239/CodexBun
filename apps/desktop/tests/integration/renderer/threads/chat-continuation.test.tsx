@@ -113,7 +113,7 @@ test("retries a rejected continuation in the same thread with a fresh request an
   await act(async () => button("完全访问")!.click());
   expect(container.querySelector("output")?.textContent).toBe("full-access");
   const turns = () => [...container.querySelectorAll(".chat-turn")];
-  const alert = () => container.querySelector('[role="alert"]')?.textContent;
+  const alert = () => document.querySelector('.app-notification [role="alert"]')?.textContent;
   const firstButton = continueButton()!;
   await act(async () => {
     firstButton.click();
@@ -194,7 +194,7 @@ test("retries a rejected continuation in the same thread with a fresh request an
   await act(async () => history.querySelector("summary")!.click());
   expect(history.textContent).toContain("HTTP 502");
   expect(turns()).toHaveLength(2);
-  expect(alert()).toBe("回合已开始后出错。");
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe("回合已开始后出错。");
   expect(continueButton()).toBeUndefined();
   expect(editor.value).toBe("提交期间修改的草稿");
 
@@ -404,7 +404,7 @@ test("restores interrupted plain text before first output without submitting a c
   await click("继续");
   expect(editor.value).toBe("test");
   expect(submit).toHaveBeenCalledTimes(1);
-  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(document.querySelector('.app-notification [role="alert"]')).toBeNull();
   await click("普通发送");
   expect(submit).toHaveBeenCalledTimes(2);
   expect(submit.mock.lastCall![0].text).toBe("test");

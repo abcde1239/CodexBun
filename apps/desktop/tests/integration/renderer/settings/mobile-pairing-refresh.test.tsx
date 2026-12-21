@@ -655,7 +655,9 @@ test("LAN requires explicit NIC selection and verified state; stop or process ex
     expect(container.textContent).toContain("隐藏到托盘不会停止");
     await selectAddress();
     await act(async () => button("启动局域网配对")?.click());
-    expect(container.textContent).toContain("未能启动局域网配对");
+    expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+      "未能启动局域网配对",
+    );
     await act(async () => channel(container, "自定义连接").click());
     expect(button("编辑服务地址")).toBeDefined();
     await act(async () => channel(container, "局域网直连").click());
@@ -827,6 +829,72 @@ test("an unconfigured service recommends LAN and explains missing network addres
   } finally {
     await act(async () => root.unmount());
     container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+test("missing cloudflared notifies once across repeated status polls without duplicating service details", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const box = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(box);
+  const missing = {
+    available: false,
+    quickTunnel: { active: true, missing: true, retryAt: Date.now() + 60000 },
+    detail: "无法启动 cloudflared。",
+  };
+  request.refreshMobilePairingState.mockReset().mockResolvedValue(missing);
+  try {
+    await act(async () => root.render(<MobilePairingSettings />));
+    const notice = () => document.querySelector('.app-notification [role="alert"]');
+    expect(notice()?.textContent).toContain("无法启动 cloudflared");
+    expect(box.textContent).not.toContain(missing.detail);
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>(".app-notification button")!.click(),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3100);
+    });
+    expect(request.refreshMobilePairingState.mock.calls.length).toBeGreaterThan(1);
+    expect(notice()).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    box.remove();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+test("a managed cloudflared failure notifies again only after recovery", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const box = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(box);
+  const missing = { available: false, startupFailure: "cloudflaredUnavailable" };
+  request.refreshMobilePairingState.mockReset().mockResolvedValue(missing);
+  request.getMobilePairingState.mockReset().mockResolvedValue(missing);
+  const notice = () => document.querySelector('.app-notification [role="alert"]');
+  const poll = async () => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+  };
+  try {
+    await act(async () => root.render(<MobilePairingSettings />));
+    expect(notice()?.textContent).toContain("无法启动 cloudflared");
+    await poll();
+    await poll();
+    expect(notice()).toBeNull();
+    request.refreshMobilePairingState.mockResolvedValueOnce({ available: true });
+    await poll();
+    expect(notice()).toBeNull();
+    await poll();
+    expect(notice()?.textContent).toContain("无法启动 cloudflared");
+    expect(box.textContent).not.toContain("无法启动 cloudflared");
+  } finally {
+    await act(async () => root.unmount());
+    box.remove();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   }
 });

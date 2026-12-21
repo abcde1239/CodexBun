@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { SettingsIconButton } from "../controls/SettingsIconButton";
 import { useRef, useState } from "react";
@@ -63,9 +64,7 @@ export function ProjectsSettings({ projects }: { projects: SettingsProjectsAdapt
         </div>
         {projects.blockedReason && <p role="status">{projects.blockedReason}</p>}
         {(error || projects.actionError) && (
-          <p className="settings-center-error" role="status">
-            {error || projects.actionError}
-          </p>
+          <Notification type="error">{error || projects.actionError}</Notification>
         )}
         <h3>已登记的项目</h3>
         <div className="settings-center-form-row">

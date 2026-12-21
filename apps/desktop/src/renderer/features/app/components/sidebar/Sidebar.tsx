@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { navigationMessages as navLabels } from "@renderer/features/app/navigationLocale";
 import { ChevronIcon } from "../ChevronIcon";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
@@ -330,11 +331,7 @@ export function Sidebar({
               onOpenProject={openFromSidebar}
               fallbackFocus={() => projectHeading.current?.focus()}
             />
-            {pins.saveError && (
-              <p role="status" className="sidebar-notice">
-                {navLabels.pinError}
-              </p>
-            )}
+            {pins.saveError && <Notification type="error">{navLabels.pinError}</Notification>}
             <div className="sidebar-project-heading">
               <h2 className="sidebar-title">
                 <button

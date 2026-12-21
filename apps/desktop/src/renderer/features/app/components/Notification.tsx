@@ -29,6 +29,7 @@ export function Notification(props: Props) {
   );
 }
 function Card({ title, children, type = "info", duration = 4500, onClose }: Props) {
+  const anchor = useRef<HTMLTemplateElement>(null);
   const [target, setTarget] = useState<HTMLElement>();
   const [closed, setClosed] = useState(false);
   const [hover, setHover] = useState(false);
@@ -40,11 +41,13 @@ function Card({ title, children, type = "info", duration = 4500, onClose }: Prop
   }, [onClose]);
   useLayoutEffect(() => {
     if (closed) return;
-    let stack = document.querySelector<HTMLElement>(".app-notifications");
+    // A native modal makes body-level portals inert. Keep its notices in the same top layer.
+    const owner = anchor.current?.closest("dialog") ?? document.body;
+    let stack = owner.querySelector<HTMLElement>(":scope > .app-notifications");
     if (!stack) {
       stack = document.createElement("div");
       stack.className = "app-notifications";
-      document.body.append(stack);
+      owner.append(stack);
     }
     const slot = document.createElement("div");
     stack.append(slot);
@@ -67,57 +70,64 @@ function Card({ title, children, type = "info", duration = 4500, onClose }: Prop
       remaining.current = Math.max(0, remaining.current - (performance.now() - start));
     };
   }, [target, closed, hover, focus, duration]);
-  if (!target || closed) return null;
-  return createPortal(
-    <div
-      className="app-notification"
-      data-type={type}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      onFocus={() => setFocus(true)}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setFocus(false);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.stopPropagation();
-          close();
-        }
-      }}
-    >
-      <svg
-        width="19"
-        height="19"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <circle cx="12" cy="12" r="9.5" />
-        <path d={marks[type]} />
-      </svg>
-      <div role={type === "error" ? "alert" : "status"}>
-        {title && <strong>{title}</strong>}
-        {children}
-      </div>
-      <button type="button" aria-label={labels.close} onClick={close}>
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          aria-hidden="true"
-        >
-          <path d="m4 4 8 8m0-8-8 8" />
-        </svg>
-      </button>
-    </div>,
-    target,
+  if (closed) return null;
+  return (
+    <>
+      <template ref={anchor} />
+      {target &&
+        createPortal(
+          <div
+            className="app-notification"
+            onClick={(event) => event.stopPropagation()}
+            data-type={type}
+            onMouseEnter={() => setHover(true)}
+            onMouseLeave={() => setHover(false)}
+            onFocus={() => setFocus(true)}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setFocus(false);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.stopPropagation();
+                close();
+              }
+            }}
+          >
+            <svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="9.5" />
+              <path d={marks[type]} />
+            </svg>
+            <div role={type === "error" ? "alert" : "status"}>
+              {title && <strong>{title}</strong>}
+              {children}
+            </div>
+            <button type="button" aria-label={labels.close} onClick={close}>
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="m4 4 8 8m0-8-8 8" />
+              </svg>
+            </button>
+          </div>,
+          target,
+        )}
+    </>
   );
 }

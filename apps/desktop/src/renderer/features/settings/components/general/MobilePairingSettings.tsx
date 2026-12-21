@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { SettingsIconButton } from "../controls/SettingsIconButton";
 import { useEffect, useId, useRef, useState } from "react";
@@ -123,6 +124,11 @@ export function MobilePairingSettings() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [actionError, setActionError] = useState("");
+  function reportError(reason: string) {
+    setMessage("");
+    setActionError(reason);
+  }
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [refreshing, setRefreshing] = useState(isDesktop);
   const actionLock = useRef(false);
@@ -130,6 +136,8 @@ export function MobilePairingSettings() {
   const pollEpoch = useRef(0);
   const autoInvite = useRef(false);
   const quick = state.quickTunnel;
+  const cloudflaredUnavailable =
+    state.startupFailure === "cloudflaredUnavailable" || (quick?.active && quick.missing);
   const lan = state.lanControl;
   const lanReady = state.lan === true && isLanOrigin(state.origin);
   const lanMode = !!(lan?.active || state.lan);
@@ -162,8 +170,10 @@ export function MobilePairingSettings() {
   const locked = busy || refreshing || !!quick?.switching || !!lan?.switching;
   const remaining = Math.max(0, Math.ceil(((quick?.retryAt ?? 0) - Date.now()) / 1000));
   function markBusy(value: boolean) {
-    if (value) pollEpoch.current++;
-    else setRefreshVersion((version) => version + 1);
+    if (value) {
+      pollEpoch.current++;
+      setActionError("");
+    } else setRefreshVersion((version) => version + 1);
     actionLock.current = value;
     setBusy(value);
   }
@@ -296,7 +306,7 @@ export function MobilePairingSettings() {
       });
       if (action === "stop") setViewedChannel((view) => (view === "quick" ? undefined : view));
     } catch {
-      setMessage(pairingMessages.quick.switchError);
+      reportError(pairingMessages.quick.switchError);
     } finally {
       markBusy(false);
     }
@@ -328,7 +338,7 @@ export function MobilePairingSettings() {
       setMessage(action.action === "stop" ? pairingMessages.lan.stopped : "");
       if (action.action === "stop") setViewedChannel((view) => (view === "lan" ? undefined : view));
     } catch {
-      setMessage(
+      reportError(
         action.action === "start"
           ? pairingMessages.lan.startError
           : pairingMessages.lan.restoreError,
@@ -387,7 +397,7 @@ export function MobilePairingSettings() {
       );
       nextProbe.current = 0;
     } catch {
-      setOriginError(pairingMessages.origin.saveError);
+      reportError(pairingMessages.origin.saveError);
     } finally {
       markBusy(false);
     }
@@ -406,11 +416,12 @@ export function MobilePairingSettings() {
   }, [invite]);
 
   async function copyAddress(address: string, label: string) {
+    setActionError("");
     try {
       await navigator.clipboard.writeText(address);
       setMessage(pairingMessages.copied(label));
     } catch {
-      setMessage(pairingMessages.copyError(label));
+      reportError(pairingMessages.copyError(label));
     }
   }
 
@@ -431,7 +442,8 @@ export function MobilePairingSettings() {
         lan: state.lan,
       };
     } catch {
-      setInviteNotice(pairingMessages.invite.generateError);
+      setInviteNotice("");
+      reportError(pairingMessages.invite.generateError);
     } finally {
       markBusy(false);
     }
@@ -454,7 +466,7 @@ export function MobilePairingSettings() {
         setInvite(undefined);
       }
     } catch {
-      setMessage(pairingMessages.invite.submitError);
+      reportError(pairingMessages.invite.submitError);
     } finally {
       markBusy(false);
     }
@@ -475,7 +487,7 @@ export function MobilePairingSettings() {
           : pairingMessages.management.sessionOnly,
       );
     } catch {
-      setMessage(pairingMessages.management.persistentSaveError);
+      reportError(pairingMessages.management.persistentSaveError);
     } finally {
       markBusy(false);
     }
@@ -494,7 +506,7 @@ export function MobilePairingSettings() {
       });
       setMessage(pairingMessages.management.permissionsSaved);
     } catch {
-      setMessage(pairingMessages.management.permissionsSaveError);
+      reportError(pairingMessages.management.permissionsSaveError);
     } finally {
       markBusy(false);
     }
@@ -511,7 +523,7 @@ export function MobilePairingSettings() {
       setAllowFull(false);
       setMessage(pairingMessages.management.revoked);
     } catch {
-      setMessage(pairingMessages.management.revokeError);
+      reportError(pairingMessages.management.revokeError);
     } finally {
       markBusy(false);
     }
@@ -519,6 +531,14 @@ export function MobilePairingSettings() {
 
   return (
     <section className="settings-center-section settings-mobile-pairing">
+      {cloudflaredUnavailable && (
+        <Notification type="error">{pairingMessages.quick.missing}</Notification>
+      )}
+      {actionError && (
+        <Notification type="error" onClose={() => setActionError("")}>
+          {actionError}
+        </Notification>
+      )}
       <h3 id={channelId + "-label"}>{pairingMessages.connectionMethod}</h3>
       {offers.length > 0 && (
         <fieldset
@@ -724,15 +744,13 @@ export function MobilePairingSettings() {
           <span>
             <strong>{pairingMessages.quick.title}</strong>
             <span>
-              {quick.missing
-                ? pairingMessages.quick.missing
-                : remaining
-                  ? pairingMessages.quickCooldown(remaining, quick.active)
-                  : quick.active
-                    ? pairingMessages.quick.disruptionWarning
-                    : state.bound && !state.persistent
-                      ? pairingMessages.nonPersistentWarning
-                      : pairingMessages.quick.description}
+              {remaining && !quick.missing
+                ? pairingMessages.quickCooldown(remaining, quick.active)
+                : quick.active
+                  ? pairingMessages.quick.disruptionWarning
+                  : state.bound && !state.persistent
+                    ? pairingMessages.nonPersistentWarning
+                    : pairingMessages.quick.description}
             </span>
           </span>
           <div className="settings-pairing-controls">
@@ -879,12 +897,14 @@ export function MobilePairingSettings() {
           <dd aria-live="polite">
             {state.available
               ? pairingMessages.status.connected
-              : (state.detail ??
-                (refreshing ? (
-                  <LoadingSkeleton scene="label" label={pairingMessages.status.loadingService} />
-                ) : (
-                  pairingMessages.status.disconnected
-                )))}
+              : cloudflaredUnavailable
+                ? pairingMessages.status.disconnected
+                : (state.detail ??
+                  (refreshing ? (
+                    <LoadingSkeleton scene="label" label={pairingMessages.status.loadingService} />
+                  ) : (
+                    pairingMessages.status.disconnected
+                  )))}
           </dd>
         </div>
         <div>

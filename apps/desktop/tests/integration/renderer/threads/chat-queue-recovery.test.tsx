@@ -143,7 +143,7 @@ test("uses the selected draft key for empty history and waits for durable remova
   let removeAction = await openRemoveMenu();
   await act(async () => removeAction.click());
   expect(queue()?.textContent).toContain(paused.text);
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toBe(
     "未能移除未发送的消息，请重试。",
   );
   removeAction = await openRemoveMenu();

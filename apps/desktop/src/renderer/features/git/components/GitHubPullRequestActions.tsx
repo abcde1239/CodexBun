@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { gitMessages as copy } from "../locale";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
@@ -172,7 +173,7 @@ export function CreateGitHubPullRequest({
           />
           {copy.createAsDraft}
         </label>
-        {draft.saveError && <p role="status">{copy.prDraftPrefError}</p>}
+        {draft.saveError && <Notification type="error">{copy.prDraftPrefError}</Notification>}
         <button type="submit" disabled={locked}>
           {copy.confirmCreatePr}
         </button>
@@ -205,7 +206,7 @@ export function MergeGitHubPullRequest({
           ))}
         </select>
       </label>
-      {strategy.saveError && <p role="status">{copy.mergePreferenceError}</p>}
+      {strategy.saveError && <Notification type="error">{copy.mergePreferenceError}</Notification>}
       <button
         type="button"
         disabled={disabled}

@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useState } from "react";
 import type { AgentConfigAction } from "@shared/conversation/externalAgents";
 import { configureAgents } from "../../services/conversations/externalAgents";
@@ -122,7 +123,11 @@ export function ExternalSettingsSection() {
           )}
         </>
       )}
-      {error && <p role="alert">{messages.operationFailed}</p>}
+      {error && (
+        <Notification type="error" onClose={() => setError(false)}>
+          {messages.operationFailed}
+        </Notification>
+      )}
     </section>
   );
 }

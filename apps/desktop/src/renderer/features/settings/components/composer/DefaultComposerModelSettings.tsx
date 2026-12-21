@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { ChatGptLogin } from "@renderer/features/composer/components/controls/ChatGptLogin";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { SettingsIconButton } from "../controls/SettingsIconButton";
@@ -230,11 +231,7 @@ export function DefaultComposerModelSettings({ workspacePath }: { workspacePath?
           )}
         </div>
       </div>
-      {saveError && (
-        <p className="settings-center-error" role="status">
-          未能保存默认参数。
-        </p>
-      )}
+      {saveError && <Notification type="error">未能保存默认参数。</Notification>}
     </section>
   );
 }

@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { messages } from "../locale";
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { GitWorktreePanel } from "@renderer/features/git/components/GitWorktreePanel";
@@ -514,9 +515,7 @@ function WorkspaceTools({
         {browserFeedback && "copied" in browserFeedback ? messages.urlCopied : null}
       </span>
       {browserFeedback && "error" in browserFeedback && (
-        <p className="browser-tab-feedback" role="alert">
-          {browserFeedback.error}
-        </p>
+        <Notification type="error">{browserFeedback.error}</Notification>
       )}
       {visible && browserMenu && browsers[browserMenu.tab] && (
         <ContextActionMenu

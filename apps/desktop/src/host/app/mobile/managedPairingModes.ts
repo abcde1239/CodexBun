@@ -105,6 +105,8 @@ export function managedPairingModes(
       if (mode.kind === "lan" && !lanVerified) return "尚未确认局域网服务可用，请停止局域网配对。";
       return fixedError ?? service?.status();
     },
+    // Environment-managed tunnels have no switch controls, but still report startup failures.
+    cloudflaredUnavailable: () => !closed && !switching && service?.retryInfo().missing === true,
     revision: () => revision,
     info() {
       if (!service || closed || envQuick || mode.kind === "lan") return;

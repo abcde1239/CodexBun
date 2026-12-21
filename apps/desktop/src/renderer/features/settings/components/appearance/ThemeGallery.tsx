@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import {
   isWallpaperThemeId,
@@ -250,9 +251,9 @@ export function ThemeGallery({
             {appearanceMessages.gallery.localOnly}
           </p>
           {error && (
-            <p role="alert" className="settings-center-error">
+            <Notification type="error" onClose={() => setError("")}>
               {error}
-            </p>
+            </Notification>
           )}
           <div className="workbench-theme-actions">
             <button type="button" onClick={cancel} disabled={busy}>

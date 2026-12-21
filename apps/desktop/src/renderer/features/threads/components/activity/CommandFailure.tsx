@@ -1,8 +1,9 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useState, type ReactNode } from "react";
 import type { CommandItem } from "../../utils/timelineItems";
 
 function CopyOutput({ output }: { output: string }) {
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<"copied" | "failed">();
   if (!output || typeof globalThis.navigator?.clipboard?.writeText !== "function") return null;
   return (
     <>
@@ -14,9 +15,9 @@ function CopyOutput({ output }: { output: string }) {
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(output);
-            setNotice("已复制输出");
+            setNotice("copied");
           } catch {
-            setNotice("复制失败，请手动选择输出并复制。");
+            setNotice("failed");
           }
         }}
       >
@@ -26,8 +27,13 @@ function CopyOutput({ output }: { output: string }) {
         </svg>
       </button>
       <span role="status" className="command-copy-notice">
-        {notice}
+        {notice === "copied" && "已复制输出"}
       </span>
+      {notice === "failed" && (
+        <Notification type="error" onClose={() => setNotice(undefined)}>
+          复制失败，请手动选择输出并复制。
+        </Notification>
+      )}
     </>
   );
 }

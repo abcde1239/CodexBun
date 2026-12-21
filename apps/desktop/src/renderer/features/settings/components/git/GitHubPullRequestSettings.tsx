@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import {
   gitHubMergeOptions,
   prInstructions,
@@ -34,9 +35,7 @@ export function GitHubPullRequestSettings() {
         onChange={merge.choose}
       />
       {(draft.saveError || merge.saveError) && (
-        <p className="settings-center-error" role="status">
-          已应用到此窗口，但未能保存 PR 偏好。
-        </p>
+        <Notification type="error">已应用到此窗口，但未能保存 PR 偏好。</Notification>
       )}
     </>
   );

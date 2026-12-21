@@ -145,7 +145,9 @@ test("previews a wallpaper independently, saves it, and restores it with the edi
       "34%",
     );
     await click(node, "导入主题包");
-    expect(node.querySelector("[role=alert]")?.textContent).toBe("主题包不兼容");
+    expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toBe(
+      "主题包不兼容",
+    );
     expect(document.documentElement.dataset.themeWallpaper).toBe("home");
     const imported = "12345678-9032-4729-8999-772a472c7d9c";
     mocks.import.mockResolvedValue({
@@ -305,7 +307,9 @@ test("manages duplicate imports by id, preserves selection on failure and falls 
     expect(node.querySelector(`option[value="${first}"]`)).toBeNull();
     await icon("删除主题：暮色（2）");
     await click(node, "确认删除");
-    expect(node.querySelector("[role=alert]")?.textContent).toBe("主题正在使用");
+    expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toBe(
+      "主题正在使用",
+    );
     expect(localStorage.getItem(key)).toBe(second);
     await click(node, "确认删除");
     expect(mocks.remove).toHaveBeenLastCalledWith(second);

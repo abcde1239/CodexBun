@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useEffect, useState } from "react";
 import {
@@ -204,7 +205,11 @@ function PolicyPanel({ workspacePath, onRevealUserConfig }: Props) {
         </>
       )}
       {saving && <LoadingSkeleton scene="control" label="正在核对启动配置" />}
-      {saveError && <p role="alert">未能保存引擎设置，请重试。</p>}
+      {saveError && (
+        <Notification type="error" onClose={() => setSaveError(false)}>
+          未能保存引擎设置，请重试。
+        </Notification>
+      )}
       {error || report?.readFailed ? (
         <p role="alert">无法读取引擎配置，请检查 CLI 后重试。</p>
       ) : !report ? (

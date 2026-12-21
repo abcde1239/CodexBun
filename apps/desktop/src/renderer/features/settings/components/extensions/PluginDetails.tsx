@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { pluginMessages } from "./pluginLocale";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ResourceBrowseResult } from "@codexbun/mobile-protocol/chats";
@@ -179,7 +180,11 @@ export function PluginDetails({
           <pre>{inlineSkill.markdown}</pre>
         </section>
       )}
-      {message && <p role="alert">{message}</p>}
+      {message && (
+        <Notification type="error" onClose={() => setMessage("")}>
+          {message}
+        </Notification>
+      )}
     </div>
   );
 }

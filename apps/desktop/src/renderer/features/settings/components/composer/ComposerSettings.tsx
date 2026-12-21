@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useId } from "react";
 import {
   useComposerControlShortcuts,
@@ -100,9 +101,7 @@ export function ComposerSettings() {
         preference.saveError ||
         runningSubmit.saveError ||
         (isDesktop && review.saveError)) && (
-        <p className="settings-center-error" role="status">
-          已应用到此窗口，但未能保存输入偏好。
-        </p>
+        <Notification type="error">已应用到此窗口，但未能保存输入偏好。</Notification>
       )}
     </section>
   );

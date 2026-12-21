@@ -262,7 +262,11 @@ export function ProjectFileSearch({
         <button disabled={busy || !query.trim()}>{messages.search}</button>
       </form>
       {busy && <p role="status">{messages.searching}</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <Notification type="error" onClose={() => setError("")}>
+          {error}
+        </Notification>
+      )}
       {search && result && (
         <>
           <p role="status">{messages.searchCounts(result.total, result.indexed)}</p>

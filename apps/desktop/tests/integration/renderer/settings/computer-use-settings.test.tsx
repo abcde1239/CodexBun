@@ -226,11 +226,13 @@ test("manual login opens the dedicated profile independently of the chat link de
     expect(open.disabled).toBe(true);
     expect(request.openComputerBrowserProfile).toHaveBeenCalledExactlyOnceWith();
     await act(async () => launching.reject(new Error("未找到 Google Chrome。")));
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain("未找到 Google Chrome。");
+    expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+      "未找到 Google Chrome。",
+    );
     expect(open.disabled).toBe(false);
     await act(async () => open.click());
     expect(request.openComputerBrowserProfile).toHaveBeenCalledTimes(2);
-    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(document.querySelector(".app-notification [role=alert]")).toBeNull();
     expect(host.textContent).not.toContain("已打开专用 Chrome");
     expect(host.querySelector('[aria-busy="true"]')).toBeNull();
     expect(host.querySelector(".loading-indicator")).toBeNull();

@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { type ReactNode, useEffect, useState } from "react";
 import { LoadingIndicator } from "@renderer/features/app/components/LoadingIndicator";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
@@ -95,7 +96,7 @@ export function DefaultEnvironmentSettings({ children }: { children?: ReactNode 
         onChange={fileDestination.choose}
       />
       {fileDestination.saveError && (
-        <p role="alert">{generalPageMessages.fileDestinationSaveError}</p>
+        <Notification type="error">{generalPageMessages.fileDestinationSaveError}</Notification>
       )}
       {config && (
         <>

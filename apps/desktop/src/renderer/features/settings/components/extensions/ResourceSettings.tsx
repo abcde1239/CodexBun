@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useId, useRef, useState } from "react";
 import type {
   ManagedResource,
@@ -235,10 +236,16 @@ function ResourceRows({
           icon="refresh"
         />
       </div>
-      {notice && (
-        <p className="resource-feedback" role={notice.error ? "alert" : "status"}>
+      {notice?.error ? (
+        <Notification type="error" onClose={() => setNotice(undefined)}>
           {notice.text}
-        </p>
+        </Notification>
+      ) : (
+        notice && (
+          <p className="resource-feedback" role="status">
+            {notice.text}
+          </p>
+        )
       )}
       {loading && catalog && <LoadingIndicator label={toolsMessages.refreshing} />}
       {error && (

@@ -7,6 +7,7 @@ import type {
 export type QuickTunnelAction = "start" | "stop" | "renew";
 export type MobileLanAction = { action: "start"; address: string } | { action: "stop" };
 export type DesktopPairingState = MobilePairingState & {
+  startupFailure?: "cloudflaredUnavailable";
   lanControl?: { active: boolean; switching: boolean; addresses: string[] };
   quickTunnel?: { active: boolean; retryAt?: number; missing?: boolean; switching?: boolean };
 };

@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { SettingsIconButton } from "../controls/SettingsIconButton";
 import { SettingsSelect } from "../controls/SettingsSelect";
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
@@ -173,9 +174,7 @@ export function ProjectOrganizationSettings({ items }: { items: readonly Workspa
       <h3>项目分组与排序</h3>
       <p>修改后立即应用到侧栏，不移动文件，不改变当前项目或会话。</p>
       {actions.saveError && (
-        <p className="settings-center-error" role="status">
-          无法保存项目分组，本次窗口中仍可使用。
-        </p>
+        <Notification type="error">无法保存项目分组，本次窗口中仍可使用。</Notification>
       )}
       <NameForm
         label="新分组名称"

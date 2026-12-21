@@ -347,10 +347,10 @@ test("hidden tabs keep the draft; busy errors can be retried without replaying e
   expect(input().value).toBe("first");
   expect(sendSideChat).not.toHaveBeenCalled();
   await click("submit");
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe("侧聊正忙");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toBe("侧聊正忙");
   expect(input().value).toBe("first");
   await click("submit");
-  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(document.querySelector(".app-notification [role=alert]")).toBeNull();
   expect(input().value).toBe("");
   await edit("second");
   await click("submit");
@@ -798,7 +798,9 @@ test("a side turn that fails after an answer keeps that answer with its original
   const turn = container.querySelector(".sidechat-turn");
   expect(turn?.textContent).toContain("先回答，再继续处理");
   expect(turn?.querySelector(".answered-questions > summary")?.textContent).toBe("已回答 1 个问题");
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain("后续处理失败");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+    "后续处理失败",
+  );
 });
 
 function restoredTurn(threadId: string, turnId: string, historyBefore?: string): RestoredTurn {

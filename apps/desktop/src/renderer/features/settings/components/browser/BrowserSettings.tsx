@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useEffect, useId, useRef, useState } from "react";
 import { getDesktopRpc, isDesktop } from "@renderer/services/platform/electrobun";
 import { LoadingIndicator } from "@renderer/features/app/components/LoadingIndicator";
@@ -58,7 +59,11 @@ function ComputerBrowserLogin() {
           {launching && <LoadingIndicator />}
         </button>
       </div>
-      {error && <p role="alert">无法打开专用 Chrome。{error}</p>}
+      {error && (
+        <Notification type="error" onClose={() => setError("")}>
+          无法打开专用 Chrome。{error}
+        </Notification>
+      )}
       {isDesktop && <DailyChromeProfileSettingsRow />}
       <ChromeTabSettings />
     </section>
@@ -309,7 +314,7 @@ export function BrowserSettings({ returnToComputer }: { returnToComputer?: () =>
             </div>
           </section>
           {[web, full, remember].some((pref) => pref.saveError) && (
-            <p role="alert">当前窗口已应用偏好，无法保存到此设备。</p>
+            <Notification type="error">当前窗口已应用偏好，无法保存到此设备。</Notification>
           )}
           {isDesktop && <ComputerBrowserLogin />}
         </>

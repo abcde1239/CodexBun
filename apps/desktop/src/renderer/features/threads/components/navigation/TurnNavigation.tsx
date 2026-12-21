@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import {
   memo,
   useEffect,
@@ -68,7 +69,11 @@ function Bookmark({ turn }: { turn: Turn }) {
           strokeWidth="1.25"
         />
       </svg>
-      {failed && <span role="status">书签未保存</span>}
+      {failed && (
+        <Notification type="error" onClose={() => setFailed(false)}>
+          书签未保存
+        </Notification>
+      )}
     </button>
   );
 }

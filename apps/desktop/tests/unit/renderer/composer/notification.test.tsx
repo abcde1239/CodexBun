@@ -48,3 +48,26 @@ test("notices share a stack, pause on hover and focus, and clean up on close", a
     vi.useRealTimers();
   }
 });
+
+test("keeps modal notifications inside the dialog and separate from the page stack", async () => {
+  const { root, container } = createRendererRoot();
+  try {
+    await act(async () =>
+      root.render(
+        <>
+          <Notification>page</Notification>
+          <dialog open>
+            <Notification type="error">modal</Notification>
+          </dialog>
+        </>,
+      ),
+    );
+    const dialog = container.querySelector("dialog")!;
+    expect(dialog.querySelector('.app-notification [role="alert"]')?.textContent).toBe("modal");
+    await act(async () => dialog.querySelector("button")!.click());
+    expect(dialog.querySelector(".app-notifications")).toBeNull();
+    expect(document.querySelector(".app-notification")?.textContent).toBe("page");
+  } finally {
+    await removeRendererRoot(root, container);
+  }
+});

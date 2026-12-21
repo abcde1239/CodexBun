@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useCallback, useState, type ReactNode } from "react";
 import {
   ContextActionMenu,
@@ -142,11 +143,16 @@ export function MarkdownFileReference({
       {menu && (
         <ContextActionMenu anchor={menu} items={items} label="文件引用操作" onDismiss={dismiss} />
       )}
-      {notice && (
-        <span className={notice.error ? "markdown-file-error" : "chat-sr-only"} role="status">
-          {notice.text}
-        </span>
-      )}
+      {notice &&
+        (notice.error ? (
+          <Notification type="error" onClose={() => setNotice(undefined)}>
+            {notice.text}
+          </Notification>
+        ) : (
+          <span className="chat-sr-only" role="status">
+            {notice.text}
+          </span>
+        ))}
     </>
   );
 }

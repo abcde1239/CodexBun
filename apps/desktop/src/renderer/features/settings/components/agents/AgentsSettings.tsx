@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { InboundAgentSettings } from "../../../externalAgents/InboundAgentSettings";
 import { ExternalSettingsSection } from "../../../externalAgents/ExternalSettingsSection";
 import { useState } from "react";
@@ -56,11 +57,7 @@ function ProjectAgentsConcurrency({ workspacePath }: { workspacePath: string }) 
           )
         }
       />
-      {saveError && (
-        <p className="settings-center-error" role="status">
-          未能保存此项目的代理偏好。
-        </p>
-      )}
+      {saveError && <Notification type="error">未能保存此项目的代理偏好。</Notification>}
     </>
   );
 }

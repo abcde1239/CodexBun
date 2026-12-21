@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { gitMessages as copy } from "../locale";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import {
@@ -77,7 +78,11 @@ export function RepositoryActions({
     <div className="repository-actions">
       <h4>{copy.branchAndRemote}</h4>
       {readError && <p role="alert">{readError}</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <Notification type="error" onClose={() => setError("")}>
+          {error}
+        </Notification>
+      )}
       <button
         type="button"
         disabled={locked}

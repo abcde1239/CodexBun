@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { threadSummary as summaryLabels } from "../../threads/locale";
 import { useMotionEnabled } from "@renderer/features/settings/preferences/motionPreference";
 import { useFileDestination } from "@renderer/features/settings/preferences/browserPreferences";
@@ -621,7 +622,9 @@ export function ProjectWorkbench({
           </header>
           {notice}
           {editorError?.workspacePath === workspace.path && (
-            <p role="alert">{editorError.message}</p>
+            <Notification type="error" onClose={() => setEditorError(undefined)}>
+              {editorError.message}
+            </Notification>
           )}
           {preparation && !projectless && (
             <LocalPreparationPanel

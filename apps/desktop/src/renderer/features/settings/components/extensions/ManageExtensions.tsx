@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { extensionMessages as labels } from "./extensionLocale";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { ResourceChange } from "@shared/resources/resourceManagement";
@@ -430,7 +431,11 @@ export function ManageExtensions({
           </button>
         </div>
       </dialog>
-      {appliesHere(failedWrite) && <p role="alert">{labels.failed}</p>}
+      {appliesHere(failedWrite) && (
+        <Notification type="error" onClose={() => setFailedWrite(undefined)}>
+          {labels.failed}
+        </Notification>
+      )}
       <div role="tabpanel" aria-labelledby={`${id}-tab-${group}`} tabIndex={0}>
         {current.error && (
           <p role="alert">

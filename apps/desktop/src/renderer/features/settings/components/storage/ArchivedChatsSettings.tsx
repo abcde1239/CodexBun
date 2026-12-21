@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useEffect, useRef, useState } from "react";
 import type { ArchivedChatList, ChatDirectoryEntry } from "@shared/workspace/workspace";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
@@ -10,6 +11,7 @@ export function ArchivedChatsSettings() {
   const [catalog, setCatalog] = useState<ArchivedChatList>();
   const [readError, setReadError] = useState(false);
   const [notice, setNotice] = useState("");
+  const [actionError, setActionError] = useState("");
   const [attempt, reload] = useState(0);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -50,10 +52,12 @@ export function ArchivedChatsSettings() {
         threadId: row.id,
         archived: adding,
       });
+      setActionError("");
       setNotice(`已${adding ? "归档" : "恢复"}「${row.title}」。`);
       reload((n) => n + 1);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "操作失败，请刷新后再试。");
+      setNotice("");
+      setActionError(error instanceof Error ? error.message : "操作失败，请刷新后再试。");
     } finally {
       lock.current = false;
       setBusy(false);
@@ -142,6 +146,11 @@ export function ArchivedChatsSettings() {
         </>
       )}
       <p role="status">{notice}</p>
+      {actionError && (
+        <Notification type="error" onClose={() => setActionError("")}>
+          {actionError}
+        </Notification>
+      )}
     </section>
   );
 }

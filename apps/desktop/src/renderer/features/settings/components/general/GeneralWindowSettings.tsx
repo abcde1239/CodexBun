@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useEffect, useState } from "react";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
 import { generalSettings } from "../../locale";
@@ -78,9 +79,7 @@ export function GeneralWindowSettings() {
         onChange={(enabled) => fullView.choose(enabled ? "on" : "off")}
       />
       {fullView.saveError && (
-        <p className="settings-center-error" role="status">
-          {generalSettings.defaultFullViewSaveError}
-        </p>
+        <Notification type="error">{generalSettings.defaultFullViewSaveError}</Notification>
       )}
     </>
   );

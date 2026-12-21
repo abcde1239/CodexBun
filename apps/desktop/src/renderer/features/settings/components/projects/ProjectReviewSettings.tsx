@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useRef, useState } from "react";
 import type { ReviewSetting } from "@shared/workspace/projectReview";
@@ -59,11 +60,7 @@ function ProjectSwitches({ workspacePath }: { workspacePath: string }) {
         disabled={saving}
         onChange={(enabled) => void change("navigationEnabled", enabled)}
       />
-      {error && (
-        <p role="status" className="settings-center-error">
-          {error}
-        </p>
-      )}
+      {error && <Notification type="error">{error}</Notification>}
     </>
   );
 }

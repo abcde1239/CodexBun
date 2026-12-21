@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { uiText } from "@renderer/features/settings/menuLocale";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -141,7 +142,11 @@ export function PetSettingsMenu({
       }}
     >
       <ActionMenuItems id={id} items={items} choose={(item) => item.run?.(dismiss)} />
-      {error && pet && <span role="alert">{error}</span>}
+      {error && pet && (
+        <Notification type="error" onClose={() => setError("")}>
+          {error}
+        </Notification>
+      )}
     </div>,
     document.body,
   );

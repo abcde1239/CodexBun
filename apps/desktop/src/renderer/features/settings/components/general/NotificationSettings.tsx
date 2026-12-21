@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { SettingsSelectRow } from "../controls/SettingsSelectRow";
 import { useSidebarUnreadBadgePreference } from "../../preferences/sidebarUnreadBadgePreference";
@@ -136,11 +137,7 @@ export function NotificationSettings() {
         checked={enabled}
         onChange={choose}
       />
-      {saveError && (
-        <p className="settings-center-error" role="status">
-          已应用到此窗口，但未能保存通知偏好。
-        </p>
-      )}
+      {saveError && <Notification type="error">已应用到此窗口，但未能保存通知偏好。</Notification>}
     </section>
   );
 }

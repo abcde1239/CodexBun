@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useEffect, useRef, useState } from "react";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
 
@@ -87,7 +88,11 @@ export function ChatGptLogin({
           )}
         </span>
       </button>
-      {error && <span role="alert">{error}</span>}
+      {error && (
+        <Notification type="error" onClose={() => setError("")}>
+          {error}
+        </Notification>
+      )}
     </>
   );
 }

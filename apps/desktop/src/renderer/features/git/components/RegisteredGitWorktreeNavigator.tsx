@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { gitMessages as copy } from "../locale";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useRef, useState } from "react";
@@ -68,7 +69,11 @@ export function RegisteredGitWorktreeNavigator({
           label={busy === "discover" ? copy.findingWorktrees : copy.openingWorktree}
         />
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <Notification type="error" onClose={() => setError("")}>
+          {error}
+        </Notification>
+      )}
       {worktrees?.length === 0 && <p role="status">{copy.noOtherWorktrees}</p>}
       {!!worktrees?.length && (
         <ul>

@@ -157,7 +157,9 @@ test("read-only opt-in persists and syncs across settings consumers, with visibl
     expect(toggle.checked).toBe(true);
     expect(localStorage.getItem(key)).toBe("off");
     expect(subscriber.textContent).toBe("true/true");
-    expect(get('.settings-center-section [role="status"]').textContent).toContain("未能保存");
+    expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+      "未能保存",
+    );
   } finally {
     store.mockRestore();
   }
@@ -255,7 +257,7 @@ test("unavailable storage permits a session-only theme and reports the save fail
     await click(get('input[type="radio"][value="dark"]'));
     expect(get<HTMLInputElement>('input[type="radio"]:checked').value).toBe("dark");
     expect(document.documentElement.dataset.theme).toBe("dark");
-    expect(get('.settings-center-section [role="status"]').textContent).toContain(
+    expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
       "未能保存外观偏好",
     );
   } finally {
@@ -340,7 +342,9 @@ test("a failed Notifications save remains applied in this window and is reported
   try {
     await click(get('[role="switch"]'));
     expect(get<HTMLInputElement>('[role="switch"]').checked).toBe(false);
-    expect(get('.settings-center-section [role="status"]').textContent).toMatch(/未能保存通知偏好/);
+    expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toMatch(
+      /未能保存通知偏好/,
+    );
     await act(async () => root.render(<SettingsCenter open={false} onClose={onClose} />));
     await renderSettings(<SettingsCenter onClose={onClose} initialSection="notifications" />);
     expect(get<HTMLInputElement>('[role="switch"]').checked).toBe(false);
@@ -401,7 +405,9 @@ test("when persistence fails the chosen font remains applied and reports the fai
   try {
     await selectPreference("代码字体", "cascadia");
     expect(document.documentElement.dataset.codeFont).toBe("cascadia");
-    expect(get("[role='status']").textContent).toContain("未能保存字体偏好");
+    expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+      "未能保存字体偏好",
+    );
   } finally {
     writes.mockRestore();
     await act(async () => updatePeerPreference("codexBun.appearance.codeFont", null));

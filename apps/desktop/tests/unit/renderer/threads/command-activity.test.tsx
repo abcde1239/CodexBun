@@ -434,7 +434,9 @@ test("copy uses only the exact supplied output and reports clipboard denial with
   expect(writeText).toHaveBeenCalledExactlyOnceWith(item.output);
   expect(notice?.textContent).toBe("已复制输出");
   await act(async () => copy.click());
-  expect(notice?.textContent).toContain("复制失败");
+  expect(document.querySelector(".app-notification [role=alert]")?.textContent).toContain(
+    "复制失败",
+  );
   expect(row.open).toBe(true);
 });
 

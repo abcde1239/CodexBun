@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { messages } from "../locale";
 import { useState } from "react";
 import { ToolIcon } from "./ToolIcon";
@@ -21,7 +22,11 @@ export function CopyAction({ text, label }: { text: string; label: string }) {
       >
         <ToolIcon name="copy" />
       </button>
-      {failed && <span role="status">{messages.copyFailed}</span>}
+      {failed && (
+        <Notification type="error" onClose={() => setFailed(false)}>
+          {messages.copyFailed}
+        </Notification>
+      )}
     </>
   );
 }

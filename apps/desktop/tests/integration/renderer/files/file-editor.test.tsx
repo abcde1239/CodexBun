@@ -52,7 +52,9 @@ test("keeps a failed conflict draft when changing files and returning", async ()
   await act(async () => button("编辑").click());
   await act(async () => editTextarea(host.querySelector("textarea")!, "unsaved"));
   await act(async () => button("保存").click());
-  expect(host.textContent).toContain("已变化");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+    "已变化",
+  );
   await act(async () =>
     root.render(<FileEditor key="b" workspacePath="fixture-conflict" path="b.txt" text="other" />),
   );

@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useRef, useState } from "react";
 import { agentTask } from "@renderer/services/conversations/externalAgents";
 import {
@@ -91,7 +92,11 @@ export function ExternalTaskPanel({
             {row.state === "waiting-auth" && <p>{messages.waitingAuth}</p>}
           </>
         )}
-        {error && <p role="alert">{messages.operationUnconfirmed}</p>}
+        {error && (
+          <Notification type="error" onClose={() => setError(false)}>
+            {messages.operationUnconfirmed}
+          </Notification>
+        )}
       </div>
       {row && (
         <footer className="a2a-task-actions">

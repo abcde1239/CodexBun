@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useState } from "react";
 import { languageOptions, locale, saveLocale, savedLocale } from "@codexbun/presentation/locale";
 import { generalSettings } from "../../locale";
@@ -24,7 +25,7 @@ export function LanguageSetting() {
       />
       <div role="status">
         {saveFailed ? (
-          <p className="settings-center-error">{generalSettings.languageSaveError}</p>
+          <Notification type="error">{generalSettings.languageSaveError}</Notification>
         ) : value !== locale ? (
           <p className="settings-center-status">{generalSettings.languageNextLaunch}</p>
         ) : null}

@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { ToolIcon } from "@renderer/features/projectTools/components/ToolIcon";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useCallback, useState } from "react";
@@ -218,7 +219,11 @@ function OwnedUserAttachments({
           })}
         </div>
       )}
-      {error && <span role="alert">{error}</span>}
+      {error && (
+        <Notification type="error" onClose={() => setError("")}>
+          {error}
+        </Notification>
+      )}
       {activeDocument && (
         <HistoricalDocumentPreview
           key={activeDocument.index}

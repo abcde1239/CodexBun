@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ActionMenuItems, menuKey, type MenuAction } from "../menus/ActionMenuItems";
@@ -368,7 +369,11 @@ export function SidebarProjectInfoRow({
       >
         <h3 id={id + "-archive"}>归档「{name}」的聊天？</h3>
         <p>将归档项目列表中的聊天，保留当前和置顶会话。可在设置中心的「已归档会话」中恢复。</p>
-        {archiveError && <p role="alert">{archiveError}</p>}
+        {archiveError && (
+          <Notification type="error" onClose={() => setArchiveError("")}>
+            {archiveError}
+          </Notification>
+        )}
         <footer>
           <button type="button" disabled={archiving} onClick={() => confirm.current?.close()}>
             取消

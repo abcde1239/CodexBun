@@ -49,11 +49,6 @@
 .browser-reopen {
   align-self: center;
 }
-.browser-tab-feedback {
-  margin: 4px 10px;
-  color: var(--text-muted);
-  font-size: 0.8125rem;
-}
 .browser-tab-rename {
   box-sizing: border-box;
   inline-size: min(320px, calc(100vw - 24px));

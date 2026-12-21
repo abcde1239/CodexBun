@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import {
   createContext,
@@ -98,9 +99,9 @@ export function ResourceNavigationProvider({
         </div>
       )}
       {failed && (
-        <p role="alert" className="resource-navigation-status">
+        <Notification type="error" onClose={() => setFailed(false)}>
           无法打开此资源，请重新选择。
-        </p>
+        </Notification>
       )}
     </ResourceNavigation.Provider>
   );

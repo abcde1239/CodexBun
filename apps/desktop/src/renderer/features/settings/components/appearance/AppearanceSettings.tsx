@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import type { useThemePreference } from "@renderer/features/layout/hooks/useThemePreference";
 import {
   codeFontOptions,
@@ -61,9 +62,7 @@ export function AppearanceSettings({
         <h3>{appearanceMessages.display.title}</h3>
         <ThemeModePicker preference={appearance.preference} onChange={appearance.choose} />
         {appearance.saveError && (
-          <p className="settings-center-error" role="status">
-            {appearanceMessages.display.appearanceSaveError}
-          </p>
+          <Notification type="error">{appearanceMessages.display.appearanceSaveError}</Notification>
         )}
         <SettingsSwitchRow
           title={appearanceMessages.display.reduceTransparency}
@@ -79,9 +78,7 @@ export function AppearanceSettings({
           onChange={motion.choose}
         />
         {(reduceTransparency.saveError || motion.saveError) && (
-          <p className="settings-center-error" role="status">
-            {appearanceMessages.display.displaySaveError}
-          </p>
+          <Notification type="error">{appearanceMessages.display.displaySaveError}</Notification>
         )}
       </section>
       <section className="settings-center-section appearance-section">
@@ -132,9 +129,7 @@ export function AppearanceSettings({
           onChange={codeSize.choose}
         />
         {(ui.saveError || code.saveError || codeSize.saveError || bodySize.saveError) && (
-          <p className="settings-center-error" role="status">
-            {appearanceMessages.display.fontSaveError}
-          </p>
+          <Notification type="error">{appearanceMessages.display.fontSaveError}</Notification>
         )}
       </section>
       <WorkbenchThemeSetting />

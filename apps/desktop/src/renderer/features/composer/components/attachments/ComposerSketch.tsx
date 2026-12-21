@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import "./composer-sketch.css";
 
@@ -175,7 +176,11 @@ export function ComposerSketch({
           style={{ left: `${(100 * cursor[0]) / width}%`, top: `${(100 * cursor[1]) / height}%` }}
         />
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <Notification type="error" onClose={() => setError("")}>
+          {error}
+        </Notification>
+      )}
       <div className="sketch-actions">
         <button
           type="button"

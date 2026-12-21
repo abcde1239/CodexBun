@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { ToolIcon } from "@renderer/features/projectTools/components/ToolIcon";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { MainChatPermissionMode } from "@shared/settings/permissions";
@@ -371,7 +372,11 @@ export function ComposerPermissions({
           </div>
         </dialog>
       )}
-      {saveError && <p role="status">权限变更已应用到此窗口。保存失败，重开后请重新核对。</p>}
+      {saveError && (
+        <Notification type="warning">
+          权限变更已应用到此窗口。保存失败，重开后请重新核对。
+        </Notification>
+      )}
     </div>
   );
 }

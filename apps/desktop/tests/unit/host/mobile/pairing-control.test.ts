@@ -91,12 +91,12 @@ const fixedState = { ...oldState, origin: "https://fixed.example.test", persiste
 const lanState = { ...oldState, origin: `https://${address}:49152`, lan: true, instanceId: "lan" };
 const startLan = { action: "start", address } as const;
 
-function setup() {
+function setup(missingCloudflared = false) {
   const env = {
     CODEXBUN_MOBILE_BRIDGE_KEY: key,
     MOBILE_PUBLIC_ORIGIN: fixedState.origin,
     MOBILE_PAIR_PORT: "8790",
-    MOBILE_QUICK_TUNNEL: "0",
+    MOBILE_QUICK_TUNNEL: missingCloudflared ? "session" : "0",
     Mobile_Lan_Address: "10.0.0.2",
   };
   const addresses = vi.fn(() => [address]);
@@ -121,8 +121,8 @@ function setup() {
     children.push(child);
     return {
       ...child,
-      status: () => undefined,
-      retryInfo: () => ({ retryAt: undefined, missing: false }),
+      status: () => (missingCloudflared ? "startup failed" : undefined),
+      retryInfo: () => ({ retryAt: undefined, missing: missingCloudflared }),
       lanExit: childEnv.MOBILE_LAN_ADDRESS ? closed : undefined,
       stopped: closed.then(() => undefined),
     };
@@ -134,6 +134,15 @@ function setup() {
   vi.stubGlobal("fetch", fetch);
   return { modes, startService, addresses, pairing, children, fetch };
 }
+
+test("reports missing cloudflared without offering controls for an environment-managed tunnel", async () => {
+  const { pairing, fetch } = setup(true);
+  const state = await pairing.state();
+  expect(state.startupFailure).toBe("cloudflaredUnavailable");
+  expect(state.quickTunnel).toBeUndefined();
+  expect(state.detail).toBeUndefined();
+  expect(fetch).not.toHaveBeenCalled();
+});
 
 test("filters NICs through protocol rules and strips inherited LAN from the managed environment", () => {
   vi.stubEnv("MOBILE_LAN_ADDRESS", address);

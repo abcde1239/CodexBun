@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 
 import {
@@ -59,7 +60,9 @@ export function ExternalWebLinkDialog({
         </bdi>
         {note && <>。{note}</>}
       </p>
-      {status === "failed" && <p role="alert">无法打开浏览器。请关闭后重试。</p>}
+      {status === "failed" && (
+        <Notification type="error">无法打开浏览器。请关闭后重试。</Notification>
+      )}
       <div className="external-web-link-actions">
         <form method="dialog">
           <button type="submit">{status === "ready" ? "取消" : "关闭"}</button>

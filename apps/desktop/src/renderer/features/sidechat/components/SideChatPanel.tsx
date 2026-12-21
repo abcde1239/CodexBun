@@ -957,9 +957,14 @@ function ProjectSideChat({
               {attachments.error}
             </Notification>
           )}
-          {(error || computerBlocked) && (
+          {error && (
+            <Notification type="error" onClose={() => setError("")}>
+              {error}
+            </Notification>
+          )}
+          {!error && computerBlocked && (
             <p className="chat-error" role="alert">
-              {error || "电脑操控已关闭。启用后重试，或取消已选的电脑操控。"}
+              电脑操控已关闭。启用后重试，或取消已选的电脑操控。
             </p>
           )}
           {attachments.reading && <LoadingSkeleton scene="control" label="正在读取附件" />}

@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { ChatRouteSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { switchingThreadLock } from "@renderer/features/workspaces/utils/projectPickerLock";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -287,20 +288,17 @@ export function Home({
   );
   const notice = (
     <>
-      {error && (
-        <p role="alert" className="home-error">
-          {error}
-        </p>
-      )}
-      {bodySearchNotice && (
-        <p role="status" className="home-error">
-          {bodySearchNotice}
-        </p>
-      )}
+      {error &&
+        (workspace === undefined ? (
+          <p role="alert" className="home-error">
+            {error}
+          </p>
+        ) : (
+          <Notification type="error">{error}</Notification>
+        ))}
+      {bodySearchNotice && <Notification type="warning">{bodySearchNotice}</Notification>}
       {activeRoute && activeRoute.id === unattachedRoute && !activeRoute.threadId && (
-        <p role="status" className="home-error">
-          无法添加插件引用。此次仅插入示例文本。
-        </p>
+        <Notification type="warning">无法添加插件引用。此次仅插入示例文本。</Notification>
       )}
     </>
   );

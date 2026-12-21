@@ -295,7 +295,9 @@ test("browser tab actions target the clicked tab and duplicate the latest same-s
   copy.mockRejectedValueOnce(new Error("clipboard unavailable"));
   await context();
   await choose("复制网址");
-  expect(el.querySelector(".browser-tab-feedback[role=alert]")?.textContent).toBe("无法复制网址。");
+  expect(document.querySelector(".app-notification [role=alert]")?.textContent).toBe(
+    "无法复制网址。",
+  );
   await context();
   await choose("在默认浏览器中打开");
   expect(browserTab).toHaveBeenCalledWith({ key: usedKey, action: "external" });

@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { markdownReader as text } from "../locale";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
@@ -42,7 +43,7 @@ export function MarkdownBlock({ kind, children }: { kind: Kind; children: ReactN
     if (open) reader.current?.showModal();
   }, [open]);
   useLayoutEffect(() => {
-    if (!feedback) return;
+    if (feedback !== "copied") return;
     const timer = setTimeout(() => setFeedback(null), 2000);
     return () => clearTimeout(timer);
   }, [feedback]);
@@ -71,11 +72,16 @@ export function MarkdownBlock({ kind, children }: { kind: Kind; children: ReactN
       <Glyph kind={feedback === "copied" ? "ok" : "copy"} />
     </button>
   );
-  const notice = (
-    <span role="status" className={feedback === "failed" ? "block-copy-error" : "chat-sr-only"}>
-      {feedback && text.feedback[feedback]}
-    </span>
-  );
+  const notice =
+    feedback === "failed" ? (
+      <Notification type="error" onClose={() => setFeedback(null)}>
+        {text.feedback.failed}
+      </Notification>
+    ) : (
+      <span role="status" className="chat-sr-only">
+        {feedback && text.feedback[feedback]}
+      </span>
+    );
   return (
     <div className="markdown-block" data-kind={kind}>
       <div ref={body}>{children}</div>

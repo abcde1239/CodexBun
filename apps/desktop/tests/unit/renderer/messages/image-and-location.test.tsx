@@ -31,6 +31,12 @@ test("routes an external Chinese folder only on click, not through a project pre
     await act(async () => link.click());
     expect(reveal).toHaveBeenCalledExactlyOnceWith({ path: "C:\\Desktop\\西瓜" });
     expect(open).not.toHaveBeenCalled();
+    reveal.mockRejectedValueOnce(new Error("missing"));
+    await act(async () => link.click());
+    expect(box.textContent).not.toContain("无法在资源管理器中定位");
+    expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+      "无法在资源管理器中定位",
+    );
     for (const path of [
       "//server/share",
       "C:/a/../b",

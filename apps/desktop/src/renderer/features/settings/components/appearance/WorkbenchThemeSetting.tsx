@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import {
   defaultWallpaperTheme,
@@ -468,18 +469,18 @@ export function WorkbenchThemeSetting() {
           </div>
         )}
       </div>
-      {feedback?.place === "library" && (
-        <p
-          className={feedback.role === "alert" ? "settings-center-error" : "workbench-theme-status"}
-          role={feedback.role}
-        >
-          {feedback.message}
-        </p>
-      )}
+      {feedback?.place === "library" &&
+        (feedback.role === "alert" ? (
+          <Notification type="error" onClose={() => setFeedback(undefined)}>
+            {feedback.message}
+          </Notification>
+        ) : (
+          <p className="workbench-theme-status" role="status">
+            {feedback.message}
+          </p>
+        ))}
       {theme.saveError && (
-        <p className="settings-center-error" role="status">
-          {appearanceMessages.workbench.selectionSaveError}
-        </p>
+        <Notification type="error">{appearanceMessages.workbench.selectionSaveError}</Notification>
       )}
       {draft && (
         <fieldset id={editorId} className="workbench-theme-editor" disabled={busy}>

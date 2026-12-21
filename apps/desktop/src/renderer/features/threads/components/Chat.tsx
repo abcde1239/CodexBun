@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useSentBubble } from "@renderer/features/threads/hooks/useSentBubble";
 import { parkedHistoryBytes } from "../state/parkedHistory";
 import { useThreadOccupancy } from "../hooks/useThreadOccupancy";
@@ -1552,11 +1553,11 @@ export function Chat({
                 );
               })}
               {state.continuationError !== undefined && (
-                <p role="alert" className="chat-error">
+                <Notification type="error">
                   {!state.continuationError.includes("未发送继续请求") &&
                     "未能继续上次回复，可重试。"}
                   {state.continuationError}
-                </p>
+                </Notification>
               )}
               {last?.stop?.status === "failed" && (
                 <p role="alert" className="chat-error">
@@ -1659,9 +1660,9 @@ export function Chat({
             onUpdate={updateQueue}
           />
           {inputError && (
-            <p role="alert" className="chat-error">
+            <Notification type="error" onClose={() => setInputError("")}>
               {inputError}
-            </p>
+            </Notification>
           )}
           {state.editFailure && (
             <div className="chat-error">
@@ -1694,7 +1695,7 @@ export function Chat({
             <LoadingSkeleton scene="control" label="正在启动独立审查" />
           )}
           {reviewLaunch?.kind === "error" && (
-            <p role="alert">未能确认独立审查已启动，请先检查项目会话列表。</p>
+            <Notification type="error">未能确认独立审查已启动，请先检查项目会话列表。</Notification>
           )}
           {reviewLaunch?.kind === "started" &&
             reviewLaunch.receipt.workspacePath === workspacePath && (

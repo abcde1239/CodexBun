@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { ProviderUsage } from "./ProviderUsage";
 import { providerMessages as messages } from "./locale";
 import { SettingsIconButton } from "../controls/SettingsIconButton";
@@ -334,7 +335,14 @@ export function ProviderSettingsPanel({
           </div>
         </form>
       )}
-      {notice && <p role="status">{notice}</p>}
+      {notice && (
+        <Notification
+          type={notice === messages.savedWhileManaged ? "info" : "error"}
+          onClose={() => setNotice("")}
+        >
+          {notice}
+        </Notification>
+      )}
     </div>
   );
 }

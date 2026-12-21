@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useIsThreadRunning } from "@renderer/features/threads/hooks/useThreadRunning";
 import { threadActions as messages } from "../../locale";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
@@ -400,7 +401,11 @@ export function SidebarThreadActions(props: Props) {
         </>
       )}
       {confirmation}
-      {!mode && error && <span role="alert">{error}</span>}
+      {!mode && error && (
+        <Notification type="error" onClose={() => setError("")}>
+          {error}
+        </Notification>
+      )}
     </SidebarThreadMenu>
   );
 }

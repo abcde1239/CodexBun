@@ -58,7 +58,7 @@ export const pairingMessages = selectMessages({
       address: "临时地址",
       copyAddress: "复制临时地址",
       title: "Cloudflare 临时隧道",
-      missing: "请安装 cloudflared 后重试。",
+      missing: "无法启动 cloudflared。请检查安装路径或重新安装。",
       disruptionWarning: "重新申请或停止会断开临时绑定，停止后恢复固定地址。",
       description: "需安装 cloudflared，无需域名。启动后通过临时公网地址配对，不覆盖固定配置。",
       requestNew: "重新申请临时地址并断开临时配对",
@@ -216,7 +216,7 @@ export const pairingMessages = selectMessages({
       address: "Temporary address",
       copyAddress: "Copy temporary address",
       title: "Temporary Cloudflare tunnel",
-      missing: "Install cloudflared and try again.",
+      missing: "Could not start cloudflared. Check its installation path or reinstall it.",
       disruptionWarning:
         "Requesting a new address or stopping the tunnel disconnects temporary pairings. Stopping restores the fixed address.",
       description:
@@ -392,7 +392,8 @@ export const pairingMessages = selectMessages({
       address: "一時アドレス",
       copyAddress: "一時アドレスをコピー",
       title: "Cloudflare 一時トンネル",
-      missing: "cloudflared をインストールしてから再試行してください。",
+      missing:
+        "cloudflared を起動できません。インストール先を確認するか、再インストールしてください。",
       disruptionWarning:
         "一時アドレスを再取得するかトンネルを停止すると、一時ペアリングが切断されます。停止すると固定アドレスに戻ります。",
       description:

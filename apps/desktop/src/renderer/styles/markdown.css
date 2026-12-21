@@ -204,10 +204,6 @@
 .message-markdown .markdown-project-file[aria-expanded="true"] {
   text-decoration: underline dotted;
 }
-.message-markdown .markdown-file-error {
-  margin-inline-start: 0.4em;
-  color: var(--text-error);
-}
 .message-markdown :is(.markdown-project-file, .markdown-web-link):active {
   color: var(--accent-hover);
   text-decoration-color: currentColor;
@@ -445,10 +441,6 @@
   min-block-size: 0;
   overflow: auto;
   overscroll-behavior: contain;
-}
-.block-copy-error {
-  font-size: 0.8125rem;
-  color: var(--text-error);
 }
 @media (forced-colors: active) {
   .markdown-block-actions button,

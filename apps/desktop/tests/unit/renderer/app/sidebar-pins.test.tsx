@@ -220,7 +220,9 @@ test("invalid preferences do not affect the project tree; a denied write keeps t
   await click(button("项目操作：Atlas"));
   await click(button("置顶"));
   expect(button("Atlas", pinned())).toBeTruthy();
-  expect(container.textContent).toContain("无法保存置顶设置");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+    "无法保存置顶设置",
+  );
   expect(actions.onOpenProject).not.toHaveBeenCalled();
 });
 

@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useEffect, useRef, useState } from "react";
 import { locale } from "@codexbun/presentation/locale";
 import { version } from "../../../../../../package.json";
@@ -196,11 +197,7 @@ export function AboutSettings() {
           <path d="M6 18 18 6M7 6h11v11" />
         </svg>
       </button>
-      {notesError && (
-        <span role="status" className="settings-center-error">
-          {aboutMessages.releaseNotesError}
-        </span>
-      )}
+      {notesError && <Notification type="error">{aboutMessages.releaseNotesError}</Notification>}
       {isDesktop && <AgentDiagnosticsSettings />}
     </section>
   );

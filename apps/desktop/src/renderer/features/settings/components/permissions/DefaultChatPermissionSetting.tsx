@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import {
   useDefaultChatPermission,
   useReadOnlyModePreference,
@@ -39,9 +40,7 @@ export function DefaultChatPermissionSetting({
         />
       )}
       {(saveError || preference.saveError) && (
-        <p className="settings-center-error" role="status">
-          {generalPageMessages.permissionSaveError}
-        </p>
+        <Notification type="error">{generalPageMessages.permissionSaveError}</Notification>
       )}
     </>
   );

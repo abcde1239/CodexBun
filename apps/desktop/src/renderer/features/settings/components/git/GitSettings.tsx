@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import {
   useGitDiffPreference,
   useGitDiffPreloadPreference,
@@ -38,9 +39,7 @@ export function GitSettings() {
         onChange={preload.choose}
       />
       {(saveError || preload.saveError || leasePush.saveError) && (
-        <p className="settings-center-error" role="status">
-          已应用到此窗口，但未能保存 Git 偏好。
-        </p>
+        <Notification type="error">已应用到此窗口，但未能保存 Git 偏好。</Notification>
       )}
       <GitHubPullRequestSettings />
     </section>
