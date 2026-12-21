@@ -1970,7 +1970,8 @@ test.each([true, false])(
     const activate = vi.fn();
     const quit = vi.fn();
     const trayMenu = vi.fn();
-    const trayEvents = vi.fn<(name: string, handler: (event: object) => void) => void>();
+    vi.doMock("@host/platform/windows/trayPopup.ts", () => ({ showTrayPopup: trayMenu }));
+    const trayEvents = vi.fn<(name: string, handler: (event: object) => Promise<void>) => void>();
     const petShow = vi.fn();
     const petHide = vi.fn();
     const bridgeStop = vi.fn();
@@ -2024,7 +2025,6 @@ test.each([true, false])(
       Tray: class {
         visible = trayAvailable;
         on = trayEvents;
-        setMenu = trayMenu;
         remove = vi.fn();
       },
       BrowserView: {
@@ -2186,12 +2186,6 @@ test.each([true, false])(
         expect(petHide).not.toHaveBeenCalled();
         await options.rpc.requests.toggleDesktopPet();
         expect(petHide).toHaveBeenCalledOnce();
-        expect(trayMenu.mock.lastCall?.[0]).toMatchObject([
-          { action: "new-chat" },
-          { action: "open" },
-          { type: "separator" },
-          { action: "quit" },
-        ]);
         const trayClick = trayEvents.mock.lastCall![1];
         const requestClose = on.mock.calls.find(([name]) => name === "will-close")![1];
         requestClose({});
@@ -2199,10 +2193,24 @@ test.each([true, false])(
           enabled: false,
         });
         expect(petShow).toHaveBeenCalledOnce();
-        trayClick({ data: { action: "open" } });
+        trayMenu.mockResolvedValueOnce(undefined);
+        await trayClick({ data: { action: "" } });
+        expect(activate).toHaveBeenCalledOnce();
+        expect(trayMenu.mock.lastCall?.[0]).toMatchObject([
+          { action: "new-chat" },
+          { action: "open" },
+          { type: "separator" },
+          { action: "quit" },
+        ]);
+        trayMenu.mockResolvedValueOnce("open");
+        await trayClick({ data: { action: "" } });
         expect(activate).toHaveBeenCalledTimes(2);
-        trayClick({ data: { action: "quit" } });
-        trayClick({ data: { action: "quit" } });
+        trayMenu.mockResolvedValueOnce("quit");
+        const pendingQuit = trayClick({ data: { action: "" } });
+        await trayClick({ data: { action: "" } });
+        await pendingQuit;
+        await trayClick({ data: { action: "" } });
+        expect(trayMenu).toHaveBeenCalledTimes(3);
       }
       expect(closeWindow).not.toHaveBeenCalled();
       expect(createThreadStore(index).readSidebarSnapshot(projectPath)).toEqual(expectedSnapshot);
@@ -2231,6 +2239,7 @@ test.each([true, false])(
       expect(fetchProjectThreads).toHaveBeenCalledTimes(calls);
     } finally {
       serviceStopped.resolve("confirmed");
+      vi.doUnmock("@host/platform/windows/trayPopup.ts");
       vi.doUnmock("electrobun/main");
       vi.doUnmock("@host/app/pets/window.ts");
       vi.doUnmock("@host/app/mobile/chatBridge.ts");

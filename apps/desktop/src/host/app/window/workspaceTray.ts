@@ -1,3 +1,4 @@
+import { showTrayPopup } from "../../platform/windows/trayPopup.ts";
 import type { Tray } from "electrobun/main";
 import type {
   DesktopActivation,
@@ -18,7 +19,7 @@ function preferenceKeys(values: unknown) {
 }
 
 export function attachWorkspaceTray(
-  tray: Pick<Tray, "visible" | "setMenu" | "on" | "remove">,
+  tray: Pick<Tray, "visible" | "on" | "remove">,
   {
     isClosing,
     activeRoutes,
@@ -37,21 +38,32 @@ export function attachWorkspaceTray(
 ) {
   let preferences: DesktopTrayPreferences | undefined;
   let rows: ChatDirectoryEntry[] = [];
-  let routes = new Map<string, DesktopChatRoute>();
-  let menuSignature = "";
+  let showing = false;
   let refresh: ReturnType<typeof setTimeout> | undefined;
 
-  function updateMenu() {
-    if (!tray.visible || isClosing()) return;
-    const next = workspaceTrayMenu(rows, activeRoutes(), preferences ?? emptyPreferences);
-    const signature = JSON.stringify(next.menu);
-    if (signature === menuSignature) return;
+  async function openMenu() {
+    if (showing || isClosing() || !tray.visible) return;
+    showing = true;
     try {
-      tray.setMenu(next.menu);
-      menuSignature = signature;
-      routes = next.routes;
+      const { menu, routes } = workspaceTrayMenu(
+        rows,
+        activeRoutes(),
+        preferences ?? emptyPreferences,
+      );
+      const action = await showTrayPopup(menu);
+      if (!action || isClosing() || !tray.visible) return;
+      if (action === "open") restoreWindow();
+      else if (action === "quit") quit();
+      else if (action === "new-chat") activateDesktop({ command: action });
+      else {
+        const route = routes.get(action);
+        if (route) activateDesktop(route);
+      }
     } catch (error) {
-      console.warn("Could not update the tray menu", error);
+      console.warn("Could not open the tray menu", error);
+      if (!isClosing()) restoreWindow();
+    } finally {
+      showing = false;
     }
   }
 
@@ -61,26 +73,13 @@ export function attachWorkspaceTray(
       refresh = undefined;
       try {
         rows = await readChats();
-        updateMenu();
       } catch (error) {
         if (!isClosing()) console.warn("Could not refresh the tray conversations", error);
       }
     }, 300);
   }
 
-  if (tray.visible) {
-    updateMenu();
-    tray.on("tray-clicked", (event) => {
-      const { action } = (event as { data: { action: string } }).data;
-      if (action === "open") restoreWindow();
-      else if (action === "quit") quit();
-      else if (action === "new-chat") activateDesktop({ command: action });
-      else {
-        const route = routes.get(action);
-        if (route) activateDesktop(route);
-      }
-    });
-  }
+  if (tray.visible) tray.on("tray-clicked", openMenu);
 
   return {
     visible: () => tray.visible,
@@ -89,7 +88,6 @@ export function attachWorkspaceTray(
       const first = !preferences;
       preferences = { pinned: preferenceKeys(value.pinned), unread: preferenceKeys(value.unread) };
       if (first) scheduleRefresh();
-      else updateMenu();
     },
     scheduleRefresh,
     cancelRefresh: () => clearTimeout(refresh),

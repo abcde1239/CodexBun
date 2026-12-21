@@ -1,4 +1,4 @@
-import type { MenuItemConfig } from "electrobun/main";
+import type { TrayItem } from "../../platform/windows/trayPopup.ts";
 import type { DesktopChatRoute, DesktopTrayPreferences } from "@shared/app/notifications.ts";
 import type { ChatDirectoryEntry } from "@shared/workspace/workspace.ts";
 
@@ -13,7 +13,7 @@ export function workspaceTrayMenu(
   active: DesktopChatRoute[],
   preferences: DesktopTrayPreferences,
 ) {
-  const menu: MenuItemConfig[] = [];
+  const menu: TrayItem[] = [];
   const routes = new Map<string, DesktopChatRoute>();
   const running = new Set(active.map((route) => routeKey(route.workspacePath, route.threadId)));
   const unread = new Set(preferences.unread);
@@ -25,7 +25,7 @@ export function workspaceTrayMenu(
     { label: "最近会话", matches: () => true },
   ];
   for (const section of sections) {
-    const entries: MenuItemConfig[] = [];
+    const entries: TrayItem[] = [];
     for (const row of rows) {
       const key = routeKey(row.workspacePath, row.id);
       if (!section.matches(key) || routes.has("chat:" + key)) continue;

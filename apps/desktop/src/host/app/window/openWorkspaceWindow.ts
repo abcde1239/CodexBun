@@ -25,7 +25,7 @@ import {
   publishScopedComputer,
   registerWindowView,
 } from "./windowEvents.ts";
-import { onceOnClose, releaseResources } from "../../platform/storage/resourceCleanup.ts";
+import { onceOnClose } from "../../platform/storage/resourceCleanup.ts";
 import { createComposerResourceHandles } from "../../codex/resources/composerResources.ts";
 import { usageStore } from "../../codex/runtime/usageStore.ts";
 import {
@@ -102,6 +102,7 @@ import { createCliRuntime } from "../../codex/runtime/cliRuntime.ts";
 import { attachDesktopPets } from "../pets/desktopPets.ts";
 
 import { windowApprovals } from "../../workspace/turns/windowApprovals.ts";
+import { drainWindowResources } from "./windowShutdown.ts";
 import { startWindowStartup } from "./windowStartup.ts";
 import { attachWorkspaceTray } from "./workspaceTray.ts";
 import type { DesktopActivation } from "@shared/app/notifications.ts";
@@ -875,46 +876,41 @@ export async function openWorkspaceWindow(
     if (!closing) rpc.send.agentDiagnosticsChanged(diagnostics.status());
   });
   const shutdown = onceOnClose(async () => {
-    unsubscribeDiagnostics();
-    diagnostics.cancelExport(diagnosticsOwner);
     closing = true;
-    tray?.cancelRefresh();
+    windowClose.cancelPending();
     clearTimeout(maintenance);
-    appUpdates.close();
-    startup?.close();
-    worktreeSchedule.stop();
-    cli.close();
-    computerSessionGrants.close();
-    scopedComputer.close();
-    const chromeDisconnected = disconnectChromeTab();
-    unregisterWindowView();
+    await drainWindowResources({
+      unsubscribeDiagnostics,
+      cancelExport: () => diagnostics.cancelExport(diagnosticsOwner),
+      trayRefresh: () => tray?.cancelRefresh(),
+      appUpdates: () => appUpdates.close(),
+      startup: () => startup?.close(),
+      stopWorktrees: () => worktreeSchedule.stop(),
+      cli: () => cli.close(),
+      computerSessionGrants: () => computerSessionGrants.close(),
+      scopedComputer: () => scopedComputer.close(),
+      disconnectChromeTab,
+      unregisterWindowView,
+      tray: () => tray?.remove(),
+      diagnostics: () => diagnostics.drainExport(diagnosticsOwner),
+      unsubscribeNotices,
+      mobileService: mobile.stopService,
+      catalog: () => catalogOwner.abort(),
+      resourceReads: () => resources.drainReads(),
+      resourceToggles: () => resources.drainToggles(),
+      installer: () => installerProvisioning,
+      browser: () => linkBrowser.dispose(),
+      mobile: mobile.close,
+      projectPicker: () => projectPicker?.close(),
+      workspace: () => workspace.close(),
+      startupModels: startupModels.drain,
+      pets: () => pets.close(),
+      worktrees: worktreeSchedule.drain,
+    });
     try {
-      await releaseResources(
-        () => tray?.remove(),
-        () => diagnostics.drainExport(diagnosticsOwner),
-        unsubscribeNotices,
-        mobile.stopService,
-        () => catalogOwner.abort(),
-        () => chromeDisconnected,
-        () => resources.drainReads(),
-        () => resources.drainToggles(),
-        () => installerProvisioning,
-        () => linkBrowser.dispose(),
-        mobile.close,
-        () => projectPicker?.close(),
-        () => workspace.close(),
-        startupModels.drain,
-        () => pets.close(),
-        worktreeSchedule.drain,
-      );
+      stats.close();
     } catch (error) {
-      console.warn("Desktop shutdown encountered cleanup errors", error);
-    } finally {
-      try {
-        stats.close();
-      } catch (error) {
-        console.warn("Could not close usage store", error);
-      }
+      console.warn("Could not close usage store", error);
     }
   });
   function quit() {
