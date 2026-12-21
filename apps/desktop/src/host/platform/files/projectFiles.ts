@@ -1,3 +1,4 @@
+import { hasProgramHeader, isProgramName } from "@codexbun/presentation/executablePreview";
 import {
   previewImageLimit as imageLimit,
   previewImageMime,
@@ -77,6 +78,7 @@ export function isExcludedProjectContent(error: unknown) {
     error instanceof PreviewError &&
     (error.message === binary ||
       error.message === oversized ||
+      error.message === projectFileErrors.textPreviewOversized ||
       error.message === projectFileErrors.privateKey)
   );
 }
@@ -417,7 +419,7 @@ async function readVerifiedBytes(path: string, expected: BigIntStats, limit: num
 }
 
 const binaryExtension =
-  /\.(?:docx?|xlsx?|xlsm|pptx?|exe|dll|so|dylib|bin|wasm|zip|gz|7z|pdf|png|jpe?g|gif|webp|bmp|ico|mp[34]|woff2?|ttf|sqlite3?)$/i;
+  /\.(?:docx?|xlsx?|xlsm|pptx?|bin|zip|gz|7z|pdf|png|jpe?g|gif|webp|bmp|ico|mp[34]|woff2?|ttf|sqlite3?)$/i;
 const privateKeyMarker = privateDocumentText;
 const officeLimit = officeFileLimitMiB * 1024 * 1024;
 function checkPrivateKey(bytes: Buffer) {
@@ -425,10 +427,10 @@ function checkPrivateKey(bytes: Buffer) {
     fail(projectFileErrors.privateKey);
 }
 
-function decodeText(bytes: Buffer, partial = false) {
+function decodeText(bytes: Buffer, partial = false, ignoreBOM = false) {
   let text: string;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: partial });
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM }).decode(bytes, { stream: partial });
   } catch {
     return undefined;
   }
@@ -439,8 +441,10 @@ export async function readProjectFilePreview(
   cwd: string,
   relativePath: string,
   documentRange?: DocumentRange,
+  cursor = 0,
 ): Promise<ProjectFilePreview> {
   return scoped(cwd, relativePath, false, async (path, expected) => {
+    if (isProgramName(relativePath)) fail(projectFileErrors.unsupported);
     const size = Number(expected.size);
     const extension = extname(relativePath).toLowerCase();
     let range: ReturnType<typeof normalizeDocumentRange>;
@@ -452,6 +456,7 @@ export async function readProjectFilePreview(
     if (extension === ".pdf") {
       if (size > officeLimit) fail(projectFileErrors.officeOversized);
       const bytes = await readVerifiedBytes(path, expected, officeLimit);
+      if (hasProgramHeader(bytes)) fail(projectFileErrors.unsupported);
       if (!bytes.subarray(0, 1024).includes("%PDF-")) fail(projectFileErrors.invalidPdf);
       const { readPdfDocument } = await import("./pdfPreview.ts");
       const { text, documentPage } = await readPdfDocument(
@@ -486,6 +491,9 @@ export async function readProjectFilePreview(
       const { readOfficeDocument, OfficePreviewLimit, EncryptedOfficeDocument } =
         await import("./officePreview.ts");
       const { text, documentPage } = await withVerifiedFile(path, expected, async (handle) => {
+        const prefix = Buffer.alloc(4);
+        await handle.read(prefix, 0, 4, 0);
+        if (hasProgramHeader(prefix)) fail(projectFileErrors.unsupported);
         try {
           return await readOfficeDocument(handle.fd, extension, range);
         } catch (error) {
@@ -503,9 +511,14 @@ export async function readProjectFilePreview(
       return { relativePath, documentText: text, ...(documentPage && { documentPage }) };
     }
     if (size > imageLimit)
-      fail(previewImagePath.test(relativePath) ? projectFileErrors.imageOversized : oversized);
+      fail(
+        previewImagePath.test(relativePath)
+          ? projectFileErrors.imageOversized
+          : projectFileErrors.textPreviewOversized,
+      );
     const bytes = await readVerifiedBytes(path, expected, size <= maxBytes ? maxBytes : 64);
     checkPrivateKey(bytes);
+    if (hasProgramHeader(bytes)) fail(projectFileErrors.unsupported);
     const mime = previewImageMime(bytes);
     if (mime) {
       const image =
@@ -518,7 +531,31 @@ export async function readProjectFilePreview(
       ? undefined
       : decodeText(bytes, bytes.length < size);
     if (text === undefined) fail(projectFileErrors.unsupported);
-    if (size > maxBytes) fail(oversized);
+    if (!Number.isSafeInteger(cursor) || cursor < 0 || cursor * maxBytes >= Math.max(1, size))
+      fail(projectFileErrors.invalidDocumentRange);
+    if (size > maxBytes) {
+      // Validate the entire bounded file before exposing even the first page.
+      // Never return a partial editor value: saving it would truncate the file.
+      const full = await readVerifiedBytes(path, expected, imageLimit);
+      checkPrivateKey(full);
+      const boundary = (offset: number) => {
+        while (offset > 0 && offset < size && (full[offset] & 0xc0) === 0x80) offset--;
+        return offset;
+      };
+      // Keep only the requested decoded page. Align backwards so a final
+      // multibyte character cannot be consumed by the preceding page.
+      let pageText = "";
+      for (let offset = 0; offset < size; offset += maxBytes) {
+        const start = boundary(offset),
+          end = boundary(Math.min(size, offset + maxBytes));
+        const segment = decodeText(full.subarray(start, end), false, offset > 0);
+        if (segment === undefined) fail(projectFileErrors.unsupported);
+        if (offset === cursor * maxBytes) pageText = segment;
+        if (offset % (8 * maxBytes) === 7 * maxBytes && end < size)
+          await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      return { relativePath, pageText, page: cursor + 1, pageCount: Math.ceil(size / maxBytes) };
+    }
     return { relativePath, text };
   });
 }
@@ -526,10 +563,10 @@ export async function readProjectFilePreview(
 export async function readProjectFile(cwd: string, relativePath: string): Promise<ProjectFile> {
   return scoped(cwd, relativePath, false, async (path, expected) => {
     if (expected.size > BigInt(maxBytes)) fail(oversized);
-    if (binaryExtension.test(relativePath)) fail(binary);
+    if (isProgramName(relativePath) || binaryExtension.test(relativePath)) fail(binary);
     const bytes = await readVerifiedBytes(path, expected, maxBytes);
     checkPrivateKey(bytes);
-    if (previewImageMime(bytes)) fail(binary);
+    if (hasProgramHeader(bytes) || previewImageMime(bytes)) fail(binary);
     const text = decodeText(bytes);
     if (text === undefined) fail(binary);
     return { relativePath, text };

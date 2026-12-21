@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./presentation.ts",
+    "./executablePreview": "./executablePreview.ts",
     "./fileIcons": "./fileIcons.ts",
     "./locale": "./locale.ts",
     "./localePreference": "./localePreference.ts",

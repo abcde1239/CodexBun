@@ -1,8 +1,9 @@
+import { copyUpload } from "../../platform/files/attachmentSpool.ts";
 import { composerAttachmentOwner } from "./attachmentOwner.ts";
 import { lstat, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { limitText } from "../../platform/files/documentPreview.ts";
 import { projectFileErrors, type DocumentRange } from "@shared/workspace/projectFiles.ts";
-import { extname, isAbsolute, join, relative } from "node:path";
+import { dirname, extname, isAbsolute, join, relative } from "node:path";
 import {
   isAttachmentName,
   MAX_FILE_ATTACHMENTS,
@@ -56,11 +57,12 @@ export async function stageComposerAttachments(
       preparedFiles.push({ name: record.name, index: preparedFiles.length, preparation });
     }
     let inlineRemaining = maxInlineTotal;
-    for (const [index, { name, base64 }] of attachments.entries()) {
+    for (const [index, { name, base64, upload }] of attachments.entries()) {
       const bytes = Buffer.from(base64, "base64");
-      const text = previewDocumentName.test(name)
-        ? undefined
-        : inlineFileText(bytes, inlineRemaining);
+      const text =
+        upload || previewDocumentName.test(name)
+          ? undefined
+          : inlineFileText(bytes, inlineRemaining);
       if (text !== undefined) {
         inlineRemaining -= bytes.length;
         addRecord({ name, text });
@@ -73,7 +75,8 @@ export async function stageComposerAttachments(
         batch,
         `${index + 1}${/^\.[a-z0-9]{1,16}$/i.test(extension) ? extension : ""}`,
       );
-      await writeFile(path, bytes, { flag: "wx", mode: 0o600 });
+      if (upload) await copyUpload(upload, path, join(dirname(directory), "attachment-spool"));
+      else await writeFile(path, bytes, { flag: "wx", mode: 0o600 });
       if (previewDocumentName.test(name) && inlineRemaining > 0) {
         const kind = extension.slice(1).toLowerCase() as DocumentRange["kind"];
         const range: DocumentRange = kind === "xlsx" ? { kind, sheet: 1 } : { kind, page: 1 };

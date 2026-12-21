@@ -31,7 +31,17 @@ export class MobileCreationError extends Error {
       return new MobileCreationError(value);
   }
 }
-export type ChatProject = ChatEntry & { threads: ChatEntry[] };
+export const activityStates = [
+  "approval",
+  "question",
+  "running",
+  "completed",
+  "failed",
+  "unknown",
+] as const;
+export type ChatActivity = ChatEntry & { status: (typeof activityStates)[number]; at: number };
+export type ProjectEntry = ChatEntry & { activities?: ChatActivity[] };
+export type ChatProject = ProjectEntry & { threads: ChatEntry[] };
 export type MobileFileSearchResult = { paths: string[] };
 
 export function isFileSearchQuery(value: unknown): value is string {
@@ -222,6 +232,7 @@ export type ChatCatalog = {
   allowFull: boolean;
   otherModes?: boolean;
   attachments?: true;
+  attachmentChunks?: true;
 };
 
 export type MobileChatAttachment = { name: string; mimeType: string; base64: string };
@@ -238,12 +249,16 @@ export type MobileMessageAttachment = Pick<MobileChatAttachment, "name" | "mimeT
   preparation?: MobileAttachmentPreparation;
 };
 
-export const mobileChatAttachmentMaxCount = 4;
-export const mobileMessageAttachmentMaxCount = 6;
-export const mobileChatAttachmentMaxFileBytes = 2 * 1024 * 1024;
-export const mobileChatAttachmentMaxFilesBytes = 4 * 1024 * 1024;
-export const mobileChatAttachmentMaxImageBytes = 512 * 1024;
-export const mobileChatAttachmentMaxImages = 2;
+export const attachmentChunkChars = 192 * 1024;
+export const mobileChatAttachmentMaxCount = 20;
+export const mobileMessageAttachmentMaxCount = 40;
+export const mobileChatAttachmentMaxFileBytes = 8 * 1024 * 1024;
+export const mobileChatAttachmentMaxFilesBytes = 16 * 1024 * 1024;
+export const mobileChatAttachmentMaxImageBytes = 1024 * 1024;
+export const mobileChatAttachmentMaxImages = 20;
+export const mobileChatPromptLimit = 32_768;
+// JSON may escape each UTF-16 code unit as six ASCII bytes.
+export const mobileChatTextRequestMaxBytes = 6 * mobileChatPromptLimit + 32_768;
 export const mobileChatRequestMaxBytes =
   4 *
     Math.ceil(
@@ -251,7 +266,7 @@ export const mobileChatRequestMaxBytes =
         mobileChatAttachmentMaxImageBytes * mobileChatAttachmentMaxImages) /
         3,
     ) +
-  32768;
+  mobileChatTextRequestMaxBytes;
 
 export function isMobileChatImageMimeType(
   mimeType: string,
@@ -367,7 +382,9 @@ export function isChatOptions(v: unknown): v is ChatOptions {
       (Array.isArray(o.resourceOffsets) &&
         !!o.resourceHandles?.length &&
         o.resourceOffsets.length === o.resourceHandles.length &&
-        o.resourceOffsets.every((n) => Number.isInteger(n) && n >= 0 && n <= 2000))) &&
+        o.resourceOffsets.every(
+          (n) => Number.isInteger(n) && n >= 0 && n <= mobileChatPromptLimit,
+        ))) &&
     (o.permissionMode === undefined || isPermissionMode(o.permissionMode)) &&
     (o.followSessionPermission === undefined ||
       (o.followSessionPermission === true && isPermissionMode(o.permissionMode))) &&
@@ -419,7 +436,7 @@ export function projectComputerApprovalProgress(
 export const isOp = (v: unknown): v is string =>
   typeof v === "string" && /^[A-Za-z0-9_-]{16,64}$/.test(v);
 export const isPrompt = (v: unknown): v is string =>
-  typeof v === "string" && v.trim().length > 0 && v.length <= 2000;
+  typeof v === "string" && v.trim().length > 0 && v.length <= mobileChatPromptLimit;
 
 export function isChatSubmission(text: unknown, options?: ChatOptions): text is string {
   if (!isPrompt(text) && !(text === "" && options?.attachments?.length)) return false;

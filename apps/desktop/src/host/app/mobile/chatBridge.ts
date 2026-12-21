@@ -39,6 +39,13 @@ import type {
   ComposerResourceRequest,
 } from "@shared/composer/composerResources.ts";
 import { imageViewTargets, MobileTranscript } from "./transcript.ts";
+import {
+  updateActivity,
+  pruneActivity,
+  activityStatus,
+  type Activity,
+} from "@shared/conversation/liveActivity.ts";
+import { isArchived } from "../../workspace/threads/store/catalog.ts";
 import { responseFeed } from "./responseFeed.ts";
 import { mobileApprovals, type ApprovalHost } from "./approvals.ts";
 import { mobileQuestions, type QuestionHost } from "./questions.ts";
@@ -127,6 +134,7 @@ export function chatBridge(
   desktopFocused = () => false,
   browseResource = browseComposerResource,
 ) {
+  let activities: Activity[] = [];
   const responses = responseFeed(store, notificationPreferences);
   const questions = mobileQuestions(host);
   let models: MobileModel[] = [];
@@ -611,7 +619,31 @@ export function chatBridge(
       return pending;
     }
     if (input.action === "notifications") return responses.snapshot(input.text === "events");
-    if (input.action === "projects") return directory.directory();
+    if (input.action === "projects") {
+      activities = pruneActivity(activities, Date.now());
+      return directory.directory().map((project) => {
+        const rows = activities.filter((row) => directory.projectId(row.path) === project.id);
+        if (!rows.length) return project;
+        try {
+          const catalog = store.projectThreads(rows[0].path);
+          const visible = rows.flatMap((row) => {
+            const thread = catalog.threads.find((t) => t.id === row.thread);
+            if (!thread || isArchived(catalog, row.thread)) return [];
+            return [
+              {
+                id: receipts.identity("thread", project.id, row.thread),
+                name: thread.title,
+                status: activityStatus(row),
+                at: row.at,
+              },
+            ];
+          });
+          return visible.length ? { ...project, activities: visible } : project;
+        } catch {
+          return project;
+        }
+      });
+    }
     if (input.action === "threads") return directory.listThreads(input.route);
     const route = input.route;
     if (typeof route !== "string") throw Error("rejected");
@@ -1072,6 +1104,7 @@ export function chatBridge(
       return;
     }
     const questionCount = owner.signal.aborted ? undefined : questions.observe(message);
+    activities = updateActivity(activities, message, Date.now());
     responses.observe(message, desktopFocused());
     approvals.observe(message);
     const { requestId, workspacePath, event: e } = message;

@@ -33,7 +33,7 @@ const bad = () => new Error("无法读取当前项目的资源目录。");
 export const invalidComposerResources = () =>
   new Error("资源引用已失效或无法验证，未发送消息。请重新选择资源。");
 export const unsupportedComposerResources = () =>
-  new Error("资源引用仅支持空闲的普通主聊天，不能排队、引导或继续回合。");
+  new Error("资源引用仅支持普通主聊天发送或排队，不支持引导、继续或恢复发送。");
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 const MAX_NAMES = 80;

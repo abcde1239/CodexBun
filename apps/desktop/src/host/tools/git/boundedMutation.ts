@@ -1,3 +1,4 @@
+import { validCommitMessage, withinCommitBudget } from "@shared/git/gitBoundedMutation.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, open, opendir, rename, unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
@@ -331,7 +332,7 @@ async function prepare(
           // Only fully validated tracked text changes are included in the consent list.
         }
       }
-      if (!edits.length || edits.length > 12) throw unsafe();
+      if (!edits.length) throw unsafe();
     } else {
       if (typeof action.preview !== "string" || !action.preview || action.preview.length > 65_536)
         throw unsafe();
@@ -339,7 +340,7 @@ async function prepare(
     }
     const state = JSON.stringify([...base, edits.map((edit) => edit.state)]);
     const listing = `${branch}\n${edits.map((edit) => edit.path).join("\n")}`;
-    if (root.length + listing.length > 950) throw unsafe();
+    if (root.length + listing.length > 12_288) throw unsafe();
 
     async function assertFiles() {
       for (const edit of edits) {
@@ -436,13 +437,10 @@ async function prepare(
 
   if (action.kind === "commit") {
     if (
-      !label(action.message, 100) ||
-      action.message !== action.message.trim() ||
+      !validCommitMessage(action.message) ||
       !Array.isArray(action.paths) ||
-      !action.paths.length ||
-      action.paths.length > 12 ||
-      !action.paths.every(simplePath) ||
-      action.paths.join("\n").length > 420
+      !withinCommitBudget(action.paths) ||
+      !action.paths.every(simplePath)
     )
       throw unsafe();
     await excludeWindowsReparse(checked);
@@ -460,7 +458,7 @@ async function prepare(
         head,
         "--",
       ],
-      16384,
+      96 * 1024,
       true,
     );
     const fields = raw.split("\0");
@@ -500,7 +498,7 @@ async function prepare(
             tree,
             "--",
           ],
-          16384,
+          96 * 1024,
           true,
         );
         if (actual !== raw) throw unsafe();

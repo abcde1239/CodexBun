@@ -25,6 +25,17 @@ export function retryConnection(error?: {
 }
 
 function connectionReason(text: string, status?: string) {
+  if (/handshake|握手/i.test(text) && /unexpected eof/i.test(text))
+    return "上游连接握手失败，连接提前关闭（unexpected EOF）";
+  if (/\bENOTFOUND\b/i.test(text)) return "无法解析服务地址（ENOTFOUND）";
+  if (/\bEAI_AGAIN\b/i.test(text)) return "DNS 查询暂时失败（EAI_AGAIN）";
+  if (/\bECONNREFUSED\b/i.test(text)) return "目标服务拒绝连接（ECONNREFUSED）";
+  if (/\bECONNRESET\b/i.test(text)) return "连接被对端重置（ECONNRESET）";
+  if (/\bETIMEDOUT\b/i.test(text)) return "网络连接超时（ETIMEDOUT）";
+  if (/\binsufficient_quota\b/i.test(text)) return "供应商可用额度不足（insufficient_quota）";
+  if (/\bcontext_length_exceeded\b/i.test(text))
+    return "输入超出模型上下文长度限制（context_length_exceeded）";
+  if (/\bmodel_not_found\b/i.test(text)) return "找不到模型或当前账号无权使用（model_not_found）";
   if (/handshake|握手/i.test(text)) return "上游连接握手失败";
   if (/timed? out|timeout|超时/i.test(text)) return "等待上游响应超时";
   if (/waiting for network|offline/i.test(text)) return "等待网络恢复";
@@ -38,6 +49,12 @@ function connectionReason(text: string, status?: string) {
       return "未找到请求的接口";
     case "429":
       return "请求频率受限";
+    case "500":
+      return "上游服务发生内部错误";
+    case "503":
+      return "上游服务暂时不可用";
+    case "504":
+      return "网关等待上游响应超时";
     case "502":
       return "网关无法连接上游服务";
   }

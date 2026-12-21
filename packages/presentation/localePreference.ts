@@ -20,7 +20,7 @@ export function savedLocale(): Locale {
   try {
     const value = nativeReader
       ? nativeReader(localeKey)
-      : typeof document !== "undefined"
+      : "document" in globalThis
         ? globalThis.localStorage.getItem(localeKey)
         : null;
     if (isSupportedLocale(value)) return value;
@@ -31,7 +31,7 @@ export function savedLocale(): Locale {
 }
 
 export function saveLocale(value: string): boolean {
-  if (!isSupportedLocale(value) || typeof document === "undefined") return false;
+  if (!isSupportedLocale(value) || !("document" in globalThis)) return false;
   try {
     globalThis.localStorage.setItem(localeKey, value);
     return true;

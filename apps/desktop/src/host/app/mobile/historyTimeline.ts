@@ -1,5 +1,6 @@
 import {
   mobileMessageAttachmentMaxCount,
+  mobileChatPromptLimit,
   type Line,
   type MobileAttachmentPreparation,
   type MobileMessageAttachment,
@@ -87,6 +88,12 @@ function turnLines(
     const start = offsets[i];
     const end = offsets[i + 1] === undefined ? turn.prompt.length : offsets[i + 1] - 1;
     const prompt = turn.prompt.slice(start, end);
+    // Longer desktop-only prompts are previews, never replacement drafts.
+    const cut =
+      prompt.length > mobileChatPromptLimit &&
+      (prompt.codePointAt(mobileChatPromptLimit - 1) ?? 0) > 0xffff
+        ? mobileChatPromptLimit - 1
+        : mobileChatPromptLimit;
     const attachments = [
       ...(turn.imageAttachments ?? [])
         .filter((entry) => (entry.messageIndex ?? 0) === i)
@@ -118,13 +125,12 @@ function turnLines(
     const labels = turn.resourceLabels?.filter((label) =>
       label.start === undefined
         ? i === 0
-        : label.start >= start &&
-          label.start + 1 + label.name.length <= Math.min(end, start + 4000),
+        : label.start >= start && label.start + 1 + label.name.length <= Math.min(end, start + cut),
     );
     lines.unshift({
       role: "user",
       id: fingerprint([turn.threadId, turn.turnId, "user", i]).slice(0, 24),
-      text: prompt.slice(0, 4000),
+      text: prompt.slice(0, cut),
       ...(attachments.length && { attachments }),
       ...(labels?.length && {
         resourceLabels: labels.map((label) => {
@@ -138,8 +144,8 @@ function turnLines(
           };
         }),
       }),
-      ...(editKey && offsets.length === 1 && { editKey: editKey(turn) }),
-      ...(prompt.length > 4000 && { truncated: true as const }),
+      ...(prompt.length <= cut && editKey && offsets.length === 1 && { editKey: editKey(turn) }),
+      ...(prompt.length > cut && { truncated: true as const }),
     });
   }
   return lines;
@@ -213,6 +219,7 @@ export function timelinePage(
     if (!turns[index] || sign?.(turns[index], end) !== receipt) throw Error("历史已变化，请刷新。");
   }
   const lines: TimelineLine[] = [];
+  let remainingText = 24 * 4000;
   const previews = new WeakMap<MobileMessageAttachment, AttachmentContent>();
   const describe: TimelineAttachment = (name, content) => {
     const entry = attachmentMetadata(name, content);
@@ -224,7 +231,17 @@ export function timelinePage(
     const items = turnLines(turn, editKey, browse, describe, readDuration);
     const limit = end ?? items.length;
     if (limit > items.length) throw Error("历史已变化，请刷新。");
-    const start = Math.max(0, limit - (24 - lines.length));
+    let start = Math.max(0, limit - (24 - lines.length));
+    // Preserve the previous page text budget. Only split if the caller can resume.
+    if (sign) {
+      for (let i = limit - 1; i >= start; i--) {
+        if (items[i].text.length > remainingText) {
+          start = i + 1;
+          break;
+        }
+        remainingText -= items[i].text.length;
+      }
+    }
     lines.unshift(
       ...items.slice(start, limit).map((row) => {
         if ((row.role !== "user" && row.role !== "assistant") || !row.attachments?.length)

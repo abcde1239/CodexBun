@@ -296,6 +296,10 @@ export type DesktopRPC = {
           params: import("./settings/effectivePolicy.ts").SetEngineOverride;
           response: boolean;
         };
+        getActivitySnapshot: {
+          params: undefined;
+          response: import("./conversation/liveActivity.ts").ActivitySnapshot;
+        };
         getFullAccessAvailability: { params: undefined; response: boolean };
         getScopedComputerEnabled: { params: undefined; response: boolean };
         getActiveComputerTask: { params: undefined; response: { id: string } | null };
@@ -593,6 +597,10 @@ export type DesktopRPC = {
           params: SteerTurn;
           response: { turnId: string } & Pick<RestoredTurn, "fileAttachments">;
         };
+        stageAttachmentChunk: {
+          params: import("./composer/attachmentInput").AttachmentChunk;
+          response: import("./composer/attachmentInput").AttachmentAck;
+        };
         queueMessage: { params: QueueMessage; response: { queuedRequestId: string } };
         cancelQueuedMessage: { params: CancelQueuedMessage; response: { cancelled: true } };
         editQueuedMessage: { params: EditQueuedMessage; response: { updated: true } };
@@ -671,6 +679,7 @@ export type DesktopRPC = {
     };
     messages: {
       dismissHostApproval: { id: string };
+      activitySnapshot: import("./conversation/liveActivity.ts").ActivitySnapshot;
       conversationEvent: DesktopConversationEvent;
       sideChatProgress: SideChatProgress;
       desktopCatalogChanged: DesktopCatalogChanged;

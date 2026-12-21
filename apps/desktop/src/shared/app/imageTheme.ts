@@ -151,7 +151,7 @@ export function createImageTheme(name: string, base: string, tuning: Tuning): Wa
     readingOpacity: 72,
     topbarOpacity: 85,
     wallpaperOpacity: 65,
-    chatWallpaperOpacity: 42,
+    chatWallpaperOpacity: 65,
     overlayOpacity: 32,
     colors: { light: scheme(rgb(base), tuning, false), dark: scheme(rgb(base), tuning, true) },
   };

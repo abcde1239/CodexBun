@@ -313,6 +313,11 @@ function createSession(
         }
         publishApproval(event);
       }
+      if (
+        parentThreadId &&
+        (event.type === "planQuestionRequested" || event.type === "planQuestionClosed")
+      )
+        publishApproval(event);
       if (event.type === "planQuestionRequested") turn.questions.set(event.questionKey, event);
       else if (event.type === "planQuestionClosed") {
         const pending = turn.questions.get(event.questionKey);
@@ -352,7 +357,13 @@ function createSession(
         );
       function publishApproval(event: ConversationEvent) {
         if (request.conversationId && turn?.requestId)
-          publish?.({ workspacePath, requestId: turn.requestId, event, sideChat: true });
+          publish?.({
+            workspacePath,
+            requestId: turn.requestId,
+            event,
+            sideChat: true,
+            ...(parentThreadId && { sideParent: parentThreadId }),
+          });
       }
     }
     return {
@@ -637,6 +648,22 @@ function createSession(
         if (!succeeded && turn.conversation && session && (lostReceipt || session.computerUsed))
           drain = retire(session).catch(() => {});
         clearQuestions(turn);
+        if (parentThreadId && requestId && threadId && turn.turnId && !succeeded)
+          publish?.({
+            workspacePath,
+            requestId,
+            sideChat: true,
+            sideParent: parentThreadId,
+            event: turn.interrupted
+              ? { type: "interrupted", threadId, turnId: turn.turnId }
+              : {
+                  type: "error",
+                  message: "",
+                  recoveryStatus:
+                    turn.execution.recoveredTerminal ??
+                    (turn.execution.terminal === "failed" ? "failed" : "unknown"),
+                },
+          });
         if (requestId && threadId && turn.turnId && approvals.size)
           publish?.({
             workspacePath,
@@ -669,6 +696,7 @@ function createSession(
         if (old && threadId && turn?.requestId && turn.turnId) {
           publish?.({
             workspacePath: old.workspacePath,
+            ...(parentThreadId && { sideParent: parentThreadId }),
             requestId: turn.requestId,
             sideChat: true,
             event: { type: "interrupted", threadId, turnId: turn.turnId },

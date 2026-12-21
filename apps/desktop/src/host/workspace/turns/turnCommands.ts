@@ -30,6 +30,26 @@ import type {
 } from "@shared/conversation/conversation.ts";
 import { resolveSendPolicy } from "../../codex/turns/permissionAdapter.ts";
 import { rejectArchivedRoute } from "../threads/threadCatalog.ts";
+function checkOffsets(text: string, resourceHandles: string[], resourceOffsets?: number[]) {
+  if (
+    resourceOffsets !== undefined &&
+    (!Array.isArray(resourceOffsets) ||
+      resourceOffsets.length !== resourceHandles.length ||
+      typeof text !== "string" ||
+      !Array.from(resourceOffsets).every(
+        (offset) =>
+          Number.isInteger(offset) &&
+          offset >= 0 &&
+          offset <= text.length &&
+          !(
+            offset > 0 &&
+            /[\uD800-\uDBFF]/.test(text.charAt(offset - 1)) &&
+            /[\uDC00-\uDFFF]/.test(text.charAt(offset))
+          ),
+      ))
+  )
+    throw invalidComposerResources();
+}
 export function createTurnCommands(
   {
     state,
@@ -138,8 +158,15 @@ export function createTurnCommands(
     },
 
     queueMessage(this: void, input: QueueMessage) {
-      rejectComposerResourceHandles(input);
       const { submission } = boundInputTurn(input);
+      const handles = parseComposerResourceHandles(input.resourceHandles);
+      checkOffsets(input.text, handles, input.resourceOffsets);
+      if (handles.length) {
+        if (!store || input.computerUse !== undefined || input.options?.review || submission.origin)
+          throw unsupportedComposerResources();
+        assertProjectRoot(engineCwd(submission.workspace));
+        composerHandles.resolve(submission.workspace.path, handles);
+      }
       if (input.options?.collaborationMode !== undefined)
         throw new Error("排队消息不能选择计划模式。");
       const { queuedRequestId: id, requestId } = input;
@@ -156,7 +183,12 @@ export function createTurnCommands(
       }
       requestIds.issue(
         id,
-        () => queue.enqueue(submission.workspace, { ...input, permissionMode }),
+        () =>
+          queue.enqueue(submission.workspace, {
+            ...input,
+            permissionMode,
+            resourceHandles: handles,
+          }),
         "排队消息标识无效。",
       );
       return { queuedRequestId: id };
@@ -245,24 +277,7 @@ export function createTurnCommands(
       )
         throw new Error("代码审查需要项目中的只读新消息，不能附带文件、图片或资源。");
       const resourceHandles = parseComposerResourceHandles(untrustedHandles);
-      if (
-        resourceOffsets !== undefined &&
-        (!Array.isArray(resourceOffsets) ||
-          resourceOffsets.length !== resourceHandles.length ||
-          typeof text !== "string" ||
-          !Array.from(resourceOffsets).every(
-            (offset) =>
-              Number.isInteger(offset) &&
-              offset >= 0 &&
-              offset <= text.length &&
-              !(
-                offset > 0 &&
-                /[\uD800-\uDBFF]/.test(text.charAt(offset - 1)) &&
-                /[\uDC00-\uDFFF]/.test(text.charAt(offset))
-              ),
-          ))
-      )
-        throw invalidComposerResources();
+      checkOffsets(text, resourceHandles, resourceOffsets);
       if (resourceHandles.length) {
         if (
           !store ||

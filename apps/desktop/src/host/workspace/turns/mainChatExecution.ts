@@ -331,6 +331,7 @@ export function createMainChatExecution({
           requestId: entry.id,
           dispatch: { row: entry, after },
           links: { queueId: entry.id },
+          ...queue.resourcesFor(entry),
           ...(queue.computerFor(entry) && {
             computerInstruction: computerInstruction(entry.text),
           }),

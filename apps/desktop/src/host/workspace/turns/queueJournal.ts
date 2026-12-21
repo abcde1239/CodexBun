@@ -1,3 +1,4 @@
+import { payloadTransaction, snapshotPayloadReader } from "./queuePayloads.ts";
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -23,8 +24,9 @@ import { validateImageInputs } from "../../../shared/composer/imageInput.ts";
 import type { DurableQueueRow } from "../../../shared/conversation/queueRecovery.ts";
 
 const MAX_ROWS = 32;
+const MAX_PAYLOAD_BYTES = 52 * 1024 ** 2;
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
-const MAX_TEXT_BYTES = 64 * 1024;
+const MAX_TEXT_BYTES = 96 * 1024;
 const MAX_PATH_BYTES = 128 * 1024;
 const MAX_ID_BYTES = 1024;
 const WINDOWS_RENAME_DELAYS_MS = [1, 2, 4];
@@ -94,7 +96,7 @@ function ownerFor(workspacePath: string, threadId: string): Owner {
 
 function messageText(value: unknown, hasAttachments: boolean): string {
   if (!boundedString(value, MAX_TEXT_BYTES) || (!value.trim() && !hasAttachments))
-    throw new Error("队列消息须包含文字、图片或文件，且文字不得超过 64 KiB。");
+    throw new Error("队列消息须包含文字、图片或文件，且文字不得超过 96 KiB。");
   return value;
 }
 
@@ -116,7 +118,7 @@ function decodeRow(value: unknown): DurableQueueRow {
   try {
     images = validateImageInputs(value.images);
   } catch {
-    throw new Error("队列图片须为有效的内嵌 PNG 或 JPEG，最多两张，每张不超过 512 KiB。");
+    throw new Error("队列图片须为有效的内嵌 PNG 或 JPEG，最多 20 张，每张不超过 1 MiB。");
   }
   const attachments = validateFileAttachments(value.attachments);
   const row: DurableQueueRow = {
@@ -140,7 +142,7 @@ function decodeRow(value: unknown): DurableQueueRow {
   return row;
 }
 
-function readRows(file: string, owner: Owner): DurableQueueRow[] {
+function readRows(file: string, owner: Owner, payloads = new Set<string>()): DurableQueueRow[] {
   const entry = lstatSync(file, { throwIfNoEntry: false });
   if (!entry) return [];
   const invalid = () => new Error("队列日志损坏、超出大小限制或不属于当前会话。");
@@ -167,7 +169,7 @@ function readRows(file: string, owner: Owner): DurableQueueRow[] {
       );
       if (
         !record(data, ["version", "workspacePath", "threadId", "rows"]) ||
-        data.version !== 1 ||
+        (data.version !== 1 && data.version !== 2) ||
         data.workspacePath !== owner.workspacePath ||
         data.threadId !== owner.threadId ||
         !Array.isArray(data.rows) ||
@@ -176,7 +178,17 @@ function readRows(file: string, owner: Owner): DurableQueueRow[] {
         throw invalid();
       }
       const ids = new Set<string>();
+      const readPayload = snapshotPayloadReader(file, MAX_PAYLOAD_BYTES);
       return data.rows.map((value: unknown) => {
+        if (
+          data.version === 2 &&
+          record(value, ["id", "origin", "options", "text", "payloadId"]) &&
+          typeof value.payloadId === "string"
+        ) {
+          const { payloadId, ...row } = value;
+          payloads.add(payloadId);
+          value = { ...row, ...readPayload(payloadId) };
+        }
         const row = decodeRow(value);
         if (
           row.origin.workspacePath !== owner.workspacePath ||
@@ -250,27 +262,35 @@ function withCleanup<T>(operation: () => T, cleanup: (succeeded: boolean) => voi
   return result;
 }
 
-function writeRows(file: string, owner: Owner, rows: DurableQueueRow[]) {
+function writeRows(file: string, owner: Owner, rows: DurableQueueRow[], previous: Set<string>) {
   if (rows.length > MAX_ROWS) throw new Error("此会话的队列最多保存 32 条消息。");
-  const json = JSON.stringify({ version: 1, ...owner, rows });
-  if (Buffer.byteLength(json) > MAX_FILE_BYTES) throw new Error("此会话的队列超过存储上限。");
-  const temp = `${file}.${randomUUID()}.tmp`;
-  const fd = openSync(temp, "wx", 0o600);
-  withCleanup(
-    () => {
-      withCleanup(
-        () => {
-          writeFileSync(fd, json);
-          fsyncSync(fd);
-        },
-        () => closeSync(fd),
-      );
-      replaceJournal(temp, file);
-    },
-    (replaced) => {
-      if (!replaced) rmSync(temp, { force: true });
-    },
-  );
+  const transaction = payloadTransaction(file, previous, MAX_PAYLOAD_BYTES);
+  withCleanup(() => {
+    const encoded = rows.map(transaction.encode);
+    const json = JSON.stringify({
+      version: encoded.some((row) => "payloadId" in row) ? 2 : 1,
+      ...owner,
+      rows: encoded,
+    });
+    if (Buffer.byteLength(json) > MAX_FILE_BYTES) throw new Error("此会话的队列超过存储上限。");
+    const temp = `${file}.${randomUUID()}.tmp`;
+    const fd = openSync(temp, "wx", 0o600);
+    withCleanup(
+      () => {
+        withCleanup(
+          () => {
+            writeFileSync(fd, json);
+            fsyncSync(fd);
+          },
+          () => closeSync(fd),
+        );
+        replaceJournal(temp, file);
+      },
+      (replaced) => {
+        if (!replaced) rmSync(temp, { force: true });
+      },
+    );
+  }, transaction.finish);
 }
 
 // The caller supplies a private journal directory under userData. Recovery is
@@ -308,11 +328,12 @@ export function createQueueJournal(dir: string) {
     let changed = false;
     const result = withCleanup(
       () => {
-        const rows = readRows(file, owner);
+        const previous = new Set<string>();
+        const rows = readRows(file, owner, previous);
         const value = operation(rows, () => {
           changed = true;
         });
-        if (changed) writeRows(file, owner, rows);
+        if (changed) writeRows(file, owner, rows, previous);
         return value;
       },
       (succeeded) => {
@@ -389,7 +410,16 @@ export function createQueueJournal(dir: string) {
   return {
     list(workspacePath: string, threadId: string): DurableQueueRow[] {
       const owner = ownerFor(workspacePath, threadId);
-      return readRows(fileFor(owner), owner);
+      const file = fileFor(owner);
+      const snapshot = lstatSync(file, { throwIfNoEntry: false });
+      try {
+        return readRows(file, owner);
+      } catch (error) {
+        // A concurrent commit can retire a payload while an older journal is open.
+        const latest = lstatSync(file, { throwIfNoEntry: false });
+        if (latest?.ino === snapshot?.ino && latest?.mtimeMs === snapshot?.mtimeMs) throw error;
+        return readRows(file, owner);
+      }
     },
     put: (value: DurableQueueRow) => writeRow(value, "put"),
     insert: (value: DurableQueueRow) => writeRow(value, "insert"),

@@ -1,10 +1,27 @@
-export const MAX_FILE_ATTACHMENTS = 4;
-export const MAX_FILE_ATTACHMENT_BYTES = 2 * 1024 * 1024;
-export const MAX_FILE_ATTACHMENTS_TOTAL_BYTES = 4 * 1024 * 1024;
+export const MAX_FILE_ATTACHMENTS = 20;
+export const MAX_FILE_ATTACHMENT_BYTES = 100 * 1024 * 1024;
+export const MAX_FILE_ATTACHMENTS_TOTAL_BYTES = 200 * 1024 * 1024;
 
 export const previewDocumentName = /\.(?:pdf|docx|xlsx|pptx)$/i;
 
-export type ComposerFileAttachment = { name: string; mimeType: string; base64: string };
+export type ComposerFileAttachment = {
+  name: string;
+  mimeType: string;
+  base64: string;
+  upload?: { id: string; size: number; digest: string };
+};
+export type AttachmentChunk = {
+  id?: string;
+  offset: number;
+  size: number;
+  chunk: string;
+  cancel?: boolean;
+};
+export type AttachmentAck = { id: string; offset: number; digest?: string };
+export const chunkBytes = 192 * 1024;
+export function isUploadId(id: unknown): id is string {
+  return typeof id === "string" && /^[a-f0-9]{32}$/.test(id);
+}
 // Describes what was prepared for the turn, not what the model accessed.
 export type AttachmentPreparation =
   | { kind: "body" | "reference" | "unavailable" }
@@ -19,7 +36,7 @@ export type FileAttachmentDisplay = {
 };
 
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-const maxEncoded = 4 * Math.ceil(MAX_FILE_ATTACHMENT_BYTES / 3);
+const maxEncoded = 4 * Math.ceil((8 * 1024 ** 2) / 3);
 
 export function isAttachmentName(value: unknown): value is string {
   return (
@@ -47,7 +64,7 @@ function decodedSize(value: unknown): number {
 export function validateFileAttachments(value: unknown): ComposerFileAttachment[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > MAX_FILE_ATTACHMENTS)
-    throw new Error("每条消息最多添加 4 个文件附件。");
+    throw new Error("每条消息最多添加 20 个文件附件。");
   const files: ComposerFileAttachment[] = [];
   let total = 0;
   for (const file of value as unknown[]) {
@@ -60,7 +77,7 @@ export function validateFileAttachments(value: unknown): ComposerFileAttachment[
       !Object.hasOwn(file, "name") ||
       !Object.hasOwn(file, "mimeType") ||
       !Object.hasOwn(file, "base64") ||
-      Object.keys(file).length !== 3 ||
+      Object.keys(file).length !== (Object.hasOwn(file, "upload") ? 4 : 3) ||
       !isAttachmentName(file.name) ||
       typeof file.mimeType !== "string" ||
       file.mimeType.length > 127 ||
@@ -69,15 +86,38 @@ export function validateFileAttachments(value: unknown): ComposerFileAttachment[
       )
     )
       throw new Error("文件附件格式无效。");
-    const size = decodedSize(file.base64);
+    const inline = decodedSize(file.base64);
+    const ref = "upload" in file ? file.upload : undefined;
+    let upload: ComposerFileAttachment["upload"];
+    if ("upload" in file) {
+      if (
+        !ref ||
+        typeof ref !== "object" ||
+        Object.keys(ref).length !== 3 ||
+        !("id" in ref) ||
+        !isUploadId(ref.id) ||
+        !("size" in ref) ||
+        typeof ref.size !== "number" ||
+        !Number.isSafeInteger(ref.size) ||
+        ref.size <= chunkBytes ||
+        !("digest" in ref) ||
+        typeof ref.digest !== "string" ||
+        !/^[a-f0-9]{64}$/.test(ref.digest) ||
+        inline !== 0
+      )
+        throw Error("附件引用无效。");
+      upload = { id: ref.id, size: ref.size, digest: ref.digest };
+    }
+    const size = upload?.size ?? inline;
     if (typeof file.base64 !== "string" || size < 0 || size > MAX_FILE_ATTACHMENT_BYTES)
-      throw new Error("文件附件编码无效或超过 2 MiB。");
+      throw new Error("文件附件编码无效或超过 100 MiB。");
     total += size;
-    if (total > MAX_FILE_ATTACHMENTS_TOTAL_BYTES) throw new Error("文件附件合计不能超过 4 MiB。");
+    if (total > MAX_FILE_ATTACHMENTS_TOTAL_BYTES) throw new Error("文件附件合计不能超过 200 MiB。");
     files.push({
       name: file.name,
       mimeType: file.mimeType || "application/octet-stream",
       base64: file.base64,
+      ...(upload && { upload }),
     });
   }
   return files;

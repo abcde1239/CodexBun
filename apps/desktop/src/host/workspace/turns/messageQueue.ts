@@ -36,6 +36,7 @@ function matchesQueuePayload(
       return (
         file.name === candidate.name &&
         file.mimeType === candidate.mimeType &&
+        file.upload?.digest === candidate.upload?.digest &&
         file.base64 === candidate.base64
       );
     }) &&
@@ -106,6 +107,11 @@ export function createMessageQueue(
 ) {
   const queue: DurableQueueRow[] = [];
   // A recovered row requires a fresh choice. Only live rows retain their enqueue-time policy.
+  // Window-scoped handles must never survive restart or become ambient grants.
+  const liveResources = new WeakMap<
+    DurableQueueRow,
+    Pick<QueueMessage, "resourceHandles" | "resourceOffsets">
+  >();
   const computerRows = new WeakSet<DurableQueueRow>();
   const liveModes = new WeakMap<DurableQueueRow, QueueMessage["permissionMode"]>();
   const volatilePaused = new Map<string, DurableQueueRow>();
@@ -148,6 +154,7 @@ export function createMessageQueue(
 
   return {
     peek: () => queue[0],
+    resourcesFor: (row: DurableQueueRow) => liveResources.get(row),
     computerFor: (row: DurableQueueRow) => computerRows.has(row),
     permissionFor: (row: DurableQueueRow) => liveModes.get(row) ?? "read-only",
     shift: () => queue.shift(),
@@ -211,6 +218,11 @@ export function createMessageQueue(
           () => storage?.insert(row),
           () => {
             if (storage && journalDir) liveDurableRows.set(row, journalDir);
+            if (input.resourceHandles?.length)
+              liveResources.set(row, {
+                resourceHandles: [...input.resourceHandles],
+                resourceOffsets: input.resourceOffsets?.slice(),
+              });
             if (input.computerUse) computerRows.add(row);
             liveModes.set(row, input.permissionMode);
             queue.push(row);
@@ -253,6 +265,7 @@ export function createMessageQueue(
         applyQueueWrite(
           () => storage?.update(workspacePath, threadId, entry.id, change),
           () => {
+            liveResources.delete(entry);
             computerRows.delete(entry);
             entry.text = text;
           },

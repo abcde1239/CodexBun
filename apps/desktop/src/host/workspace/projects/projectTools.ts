@@ -419,9 +419,14 @@ export function createProjectTools({
           ),
         );
       },
-      getProjectFile: ({ workspacePath, relativePath, documentRange }: ProjectFileRequest) =>
+      getProjectFile: ({
+        workspacePath,
+        relativePath,
+        documentRange,
+        cursor,
+      }: ProjectFileRequest) =>
         readSelectedProject(workspacePath, (cwd) =>
-          readProjectFilePreview(cwd, relativePath, documentRange),
+          readProjectFilePreview(cwd, relativePath, documentRange, cursor),
         ),
       getProjectFileEntry: ({ workspacePath, path }: { workspacePath: string; path: string }) =>
         readSelectedProject(workspacePath, (cwd) => projectEntry(cwd, path)),

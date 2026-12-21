@@ -29,7 +29,7 @@ export const defaultWallpaperTheme = {
   composerRadius: 20,
   composerShadow: 0,
   showInChat: false,
-  chatWallpaperOpacity: 30,
+  chatWallpaperOpacity: 80,
 };
 
 export type WallpaperTheme = typeof defaultWallpaperTheme;

@@ -1,3 +1,4 @@
+import { createExcerptSearch } from "./literalSearch.ts";
 import type { CodexProjectLink, ThreadPeekTurn } from "@shared/workspace/workspace.ts";
 import { DesktopToolError } from "../../platform/toolContract.ts";
 import { readProjectThreadPreview } from "../../codex/threads/projectThreads.ts";
@@ -6,8 +7,6 @@ import { isArchivedRoute, mergeThreads, type ManagementThreadCatalog } from "./t
 
 const maxQuery = 128;
 const maxThreadsPerPage = 8;
-const maxTurnsPerThread = 128;
-const maxTextPerThread = 512_000;
 const maxResultBytes = 14_000;
 
 const string = { type: "string", minLength: 1 };
@@ -50,7 +49,6 @@ type Match = { threadId: string; title: string; snippet: string } & (
 type PartialReason =
   | NonNullable<ManagementThreadCatalog["partialReason"]>
   | "history_unavailable"
-  | "history_scan_limit"
   | "result_limit";
 
 type Dependencies = {
@@ -94,46 +92,20 @@ function parse(value: unknown) {
   return { query: query.trim(), workspacePath, cursor };
 }
 
-function snippet(text: string, literal: RegExp) {
-  const match = literal.exec(text);
-  if (!match) return;
-  const end = match.index + match[0].length;
-  const before = text.slice(Math.max(0, match.index - 56), match.index);
-  const after = text.slice(end, end + 72);
-  // Avoid returning a split surrogate pair at either edge of the excerpt.
-  return (
-    (before.length < match.index ? "\u2026" : "") +
-    before.replace(/^[\uDC00-\uDFFF]/u, "") +
-    match[0] +
-    after.replace(/[\uD800-\uDBFF]$/u, "") +
-    (end + after.length < text.length ? "\u2026" : "")
-  );
-}
-
-function searchTurns(turns: ThreadPeekTurn[], literal: RegExp) {
-  let remaining = maxTextPerThread;
-  let limited = turns.length > maxTurnsPerThread;
-  for (
-    let turnIndex = turns.length - 1;
-    turnIndex >= Math.max(0, turns.length - maxTurnsPerThread);
-    turnIndex--
-  ) {
-    const turn = turns[turnIndex]!;
-    const bodies = [
-      { source: "user" as const, text: turn.prompt },
-      ...turn.replies.map(({ text }) => ({ source: "assistant" as const, text })),
-    ];
-    for (const { source, text } of bodies) {
-      if (text.length > remaining) limited = true;
-      const segment = text.slice(0, remaining);
-      const found = snippet(segment, literal);
-      if (found !== undefined)
-        return { evidence: { source, turnId: turn.turnId, turnIndex, snippet: found }, limited };
-      remaining -= segment.length;
-      if (!remaining) return { limited: true };
+async function searchTurns(turns: ThreadPeekTurn[], find: ReturnType<typeof createExcerptSearch>) {
+  for (let index = turns.length - 1; index >= 0; index--) {
+    const turn = turns[index];
+    for (let n = -1; n < turn.replies.length; n++) {
+      const match = await find(n < 0 ? turn.prompt : turn.replies[n].text);
+      if (match)
+        return {
+          source: n < 0 ? ("user" as const) : ("assistant" as const),
+          turnId: turn.turnId,
+          turnIndex: index,
+          snippet: match.before + match.match + match.after,
+        };
     }
   }
-  return { limited };
 }
 
 function compare(left: Cursor, right: Cursor) {
@@ -163,6 +135,7 @@ export function createSessionSearch({ store, binary, readThreads }: Dependencies
     if (!project) throw new DesktopToolError("project_not_found");
     const scope = project.codexLink;
     const literal = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
+    const find = createExcerptSearch(literal, signal);
     const partialReasons = new Set<PartialReason>();
     let available: ManagementThreadCatalog;
     try {
@@ -209,7 +182,8 @@ export function createSessionSearch({ store, binary, readThreads }: Dependencies
       const localTitle =
         latest.overrides?.find(({ id }) => id === threadId)?.title ?? localRow?.title;
       const title = localTitle ?? row.title;
-      const titleMatch = snippet(title, literal);
+      const titleHit = await find(title);
+      const titleMatch = titleHit && titleHit.before + titleHit.match + titleHit.after;
       const identity = { threadId, title: Array.from(title).slice(0, 160).join("") };
       // Local titles are already accessible in the saved project catalog. An
       // engine title is returned only after an exact, account-scoped read.
@@ -230,8 +204,7 @@ export function createSessionSearch({ store, binary, readThreads }: Dependencies
         if (titleMatch !== undefined) {
           candidates.push({ match: { ...identity, source: "title", snippet: titleMatch }, bound });
         } else {
-          const { evidence, limited } = searchTurns(turns, literal);
-          if (limited) partialReasons.add("history_scan_limit");
+          const evidence = await searchTurns(turns, find);
           if (evidence) candidates.push({ match: { ...identity, ...evidence }, bound });
         }
       } catch {

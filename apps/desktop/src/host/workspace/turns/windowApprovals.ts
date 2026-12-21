@@ -75,7 +75,7 @@ export function windowApprovals(
       details: string,
       signal: AbortSignal,
     ) {
-      if (root.length + details.length > 1000 || details.split("\n").length > 16) return false;
+      // ask bounds the complete approval, including the repository and staged paths.
       return (await ask(title, root + "\n\n" + details, signal)) === "once";
     },
   };

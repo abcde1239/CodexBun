@@ -1,10 +1,11 @@
+import { diagnosticVersion } from "./diagnosticVersion.ts";
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { connectedKinds, kinds, observationLimit, outcomes, ruleVersion } from "./capture.ts";
 const maxLineBytes = 2048;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const versions = /^\d+(?:\.\d+){1,3}$/;
+
 const origins = ["desktop", "desktop-child", "mobile", "sidechat"] as const;
 const operations = [
   "command",
@@ -185,10 +186,12 @@ function readManifest(row: Record<string, unknown>) {
   requireFact(legacy || row.ruleVersion === ruleVersion, "unsupported-format");
   requireFact(
     typeof applicationVersion === "string" &&
-      (applicationVersion === "unknown" || versions.test(applicationVersion)),
+      (applicationVersion === "unknown" ||
+        diagnosticVersion(applicationVersion) === applicationVersion),
   );
   requireFact(
-    engineVersion === null || (typeof engineVersion === "string" && versions.test(engineVersion)),
+    engineVersion === null ||
+      (typeof engineVersion === "string" && diagnosticVersion(engineVersion) === engineVersion),
   );
   const capabilities = object(row.capabilities);
   const expected = {

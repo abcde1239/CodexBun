@@ -1,3 +1,4 @@
+import { diagnosticVersion } from "./diagnosticVersion.ts";
 import desktopPackage from "../../../../package.json" with { type: "json" };
 import type {
   DiagnosticsExportOptions,
@@ -122,11 +123,8 @@ export function createDiagnostics({
           capture.snapshot(),
           {
             includeDetails,
-            appVersion: /^[\d]+(?:\.[\d]+){1,3}$/.test(appVersion) ? appVersion : "unknown",
-            engineVersion:
-              engineVersion && /^\d+(?:\.\d+){1,3}$/.test(engineVersion)
-                ? engineVersion
-                : undefined,
+            appVersion: diagnosticVersion(appVersion) ?? "unknown",
+            engineVersion: diagnosticVersion(engineVersion),
           },
           signal,
           yieldTurn,

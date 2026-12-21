@@ -218,6 +218,8 @@ export function createAgentThemeTool(
             ? 100 - number(changes[key], key === "composerShadow" ? 70 : 0, 100)
             : (previous?.settings[role] ?? settings[role]);
       }
+      if (!previous && changes.chatWallpaper === undefined)
+        settings.chatWallpaperOpacity = settings.wallpaperOpacity;
       settings.showInChat = target === "all";
       const image = target === "none" ? undefined : resample ? source : (previous?.image ?? source);
       if (target !== "none" && !image) throw new DesktopToolError("theme_image_required");

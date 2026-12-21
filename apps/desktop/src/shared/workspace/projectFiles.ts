@@ -85,6 +85,7 @@ export type ProjectDirectory = {
 export type ProjectFile = { relativePath: string; text: string };
 
 export type ProjectFilePreview =
+  | { relativePath: string; pageText: string; page: number; pageCount: number }
   | ProjectFile
   | { relativePath: string; imageUrl: string }
   | { relativePath: string; documentText: string; documentPage?: DocumentPage };
@@ -97,7 +98,8 @@ export const projectFileErrors = {
   invalid: "仅支持项目内的普通文件和目录。",
   changed: "项目内容已变化，请重新读取。",
   binary: "仅支持 UTF-8 纯文本预览。",
-  oversized: "文件超过 128 KiB，无法预览。",
+  textPreviewOversized: "文本超过 8 MiB，无法预览。",
+  oversized: "文件超过 128 KiB，无法编辑。",
   imageOversized: "图片超过 8 MiB，无法预览。",
   unsupported: "不支持预览此二进制文件。",
   officeOversized: `文档超过 ${officeFileLimitMiB} MiB，无法预览。`,

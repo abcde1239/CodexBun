@@ -266,7 +266,7 @@ export type SubmitMessage = {
   text: string;
   images?: string[];
   attachments?: ComposerFileAttachment[];
-  // Opaque window/project handles for an idle main turn with accompanying text or images.
+  // Opaque window/project handles for a main turn with accompanying text or images.
   resourceHandles?: string[];
   /** UTF-16 positions in text, in the same order as resourceHandles. */
   resourceOffsets?: number[];
@@ -276,7 +276,14 @@ export type SteerTurn = InterruptTurn & Pick<SubmitMessage, "text" | "images" | 
 export type QueueMessage = InterruptTurn &
   Pick<
     SubmitMessage,
-    "text" | "images" | "attachments" | "options" | "permissionMode" | "computerUse"
+    | "text"
+    | "images"
+    | "attachments"
+    | "options"
+    | "permissionMode"
+    | "computerUse"
+    | "resourceHandles"
+    | "resourceOffsets"
   > & {
     queuedRequestId: string;
   };
@@ -287,6 +294,7 @@ export type EditQueuedMessage = CancelQueuedMessage &
 export type DesktopConversationEvent = Pick<SubmitMessage, "workspacePath" | "requestId"> & {
   mobileSequence?: number;
   sideChat?: true;
+  sideParent?: string;
   /** Host-verified permission mode for a question request. */
   questionPermissionMode?: MainChatPermissionMode;
   event:

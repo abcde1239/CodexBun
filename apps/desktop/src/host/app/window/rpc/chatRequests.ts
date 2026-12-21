@@ -1,7 +1,9 @@
+import { createAttachmentWriter } from "../../../platform/files/attachmentSpool.ts";
 import type { WindowWorkspace, DesktopRequests } from "./types.ts";
 
-export function chatRequests(workspace: WindowWorkspace) {
+export function chatRequests(workspace: WindowWorkspace, spool: string) {
   return {
+    stageAttachmentChunk: createAttachmentWriter(spool),
     getWorkspace: workspace.getWorkspace,
     listChatDirectory: workspace.listChatDirectory,
     listArchivedChats: workspace.listArchivedChats,

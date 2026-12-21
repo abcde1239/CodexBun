@@ -1,3 +1,4 @@
+import { createActivityIndex } from "@shared/conversation/liveActivity.ts";
 import { inboundAgentRequests } from "./rpc/inboundAgentRequests.ts";
 import { diagnostics } from "../observability/diagnostics.ts";
 import { agentDiagnosticsRequests } from "./rpc/agentDiagnosticsRequests.ts";
@@ -323,6 +324,7 @@ export async function openWorkspaceWindow(
   const stats = usageStore(join(Utils.paths.userData, "usage.sqlite"));
   const composerHandles = createComposerResourceHandles();
   const themeDirectory = join(Utils.paths.userData, "workbench-themes");
+  const activityIndex = createActivityIndex();
   const workspace = createConcurrentWindowWorkspace(
     () => projectPicker?.pick() ?? fallbackPicker(),
     {
@@ -409,6 +411,14 @@ export async function openWorkspaceWindow(
       attachmentDirectory: join(Utils.paths.userData, "composer-attachments"),
     },
     (message): void => {
+      const snapshot = activityIndex.observe(message);
+      if (snapshot) {
+        try {
+          rpc.send.activitySnapshot(snapshot);
+        } catch {
+          /* The next renderer reads the current snapshot. */
+        }
+      }
       if (message.sideChat) {
         mobile.observeChats(message);
         return;
@@ -436,7 +446,7 @@ export async function openWorkspaceWindow(
     undefined,
     worktreeLocation.resolveParent,
   );
-  const custom = process.platform === "win32";
+  const isWindows = process.platform === "win32";
   const startupPath = workspace.getWorkspace()?.path;
   const resources = resourceManager(
     Utils.paths.userData,
@@ -480,7 +490,8 @@ export async function openWorkspaceWindow(
   const rpc = BrowserView.defineRPC<DesktopRPC>({
     handlers: {
       requests: {
-        ...chatRequests(workspace),
+        ...chatRequests(workspace, join(Utils.paths.userData, "attachment-spool")),
+        getActivitySnapshot: activityIndex.snapshot,
         inboundAgent: inbound.request,
         ...externalAgentRequests(workspace, Utils.paths.userData, catalogOwner.signal),
         ...agentDiagnosticsRequests({
@@ -521,7 +532,7 @@ export async function openWorkspaceWindow(
         setDesktopPetSettings: pets.controller.set,
         toggleDesktopPet: pets.controller.toggle,
         getWindowChromeState: (): WindowChromeState => ({
-          custom,
+          custom: isWindows,
           maximized: window.isMaximized(),
         }),
         rendererReady(params) {
@@ -774,8 +785,8 @@ export async function openWorkspaceWindow(
   const page = "views://mainview/index.html";
   const navigationRules = ["^*", page];
 
-  if (custom) {
-    // Electrobun 2.0.7 creates this directory through Windows Shell on the window thread.
+  if (isWindows) {
+    // Electrobun creates this directory through Windows Shell on the window thread.
     try {
       await mkdir(join(Utils.paths.userData, "WebView2", "Partitions", "default"), {
         recursive: true,
@@ -789,22 +800,22 @@ export async function openWorkspaceWindow(
     url: page,
     title: "CodexBun",
     renderer: "native",
-    hidden: custom,
-    // Windows 2.0.7: hiddenInset retains WS_THICKFRAME; hidden is a borderless WS_POPUP.
-    titleBarStyle: custom ? "hiddenInset" : "default",
+    hidden: isWindows,
+    // Keep the resize frame without rendering a second caption.
+    titleBarStyle: isWindows ? "hiddenInset" : "default",
     // The Windows core converts this logical frame to physical pixels at the monitor DPI.
-    frame: custom
+    frame: isWindows
       ? windowsStartupFrame(Screen.getPrimaryDisplay().workArea)
       : { x: 48, y: 32, width: 1200, height: 800 },
     rpc,
   });
-  if (custom) {
-    // Electrobun 2.0.7 embeds the launcher icon but leaves the Windows HWND icon unset.
+  if (isWindows) {
+    // Electrobun embeds the launcher icon but leaves the Windows HWND icon unset.
     void import("../../platform/windows/windowIcon.ts")
       .then(({ setWindowsWindowIcon }) => setWindowsWindowIcon(window))
       .catch((error: unknown) => console.warn("Could not set the Windows window icon", error));
   }
-  // In 2.0.7 the native creation binding omits rules. Apply them to the new view.
+  // Apply navigation rules explicitly after native view creation.
   window.webview.setNavigationRules(navigationRules);
   const notifyCatalog = (event: DesktopCatalogChanged) => rpc.send.desktopCatalogChanged(event);
   function notifyProvider(event: import("@shared/settings/providerSettings.ts").ProviderChange) {
@@ -840,7 +851,7 @@ export async function openWorkspaceWindow(
     window.show();
     window.activate();
   }
-  if (custom) {
+  if (isWindows) {
     tray = attachWorkspaceTray(
       new Tray({
         title: "CodexBun",
@@ -926,7 +937,7 @@ export async function openWorkspaceWindow(
   window.on("close", () => {
     if (!closing) void shutdown();
   });
-  if (custom) {
+  if (isWindows) {
     startup = startWindowStartup({
       show() {
         window.show();
@@ -952,7 +963,7 @@ export async function openWorkspaceWindow(
       quit,
     });
   }
-  if (!custom) scheduleMaintenance();
+  if (!isWindows) scheduleMaintenance();
   return Object.assign(window, {
     restoreMainWindow,
     sendMessage: workspace.sendMessage,

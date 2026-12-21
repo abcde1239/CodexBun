@@ -1,3 +1,4 @@
+import { createExcerptSearch } from "./literalSearch.ts";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, isAbsolute } from "node:path";
@@ -21,7 +22,6 @@ const turnPageSize = 20;
 const maxCatalogPages = 10;
 const maxTurnPages = 25;
 const maxHits = 200;
-const maxText = 256_000;
 
 type Target = Omit<ChatBodyHit, "turnId" | "snippet"> & {
   cwd: string;
@@ -55,20 +55,6 @@ function advanceCursor(value: unknown, seen: Set<string>, rows: number) {
     throw new Error("Invalid conversation search cursor");
   seen.add(value);
   return value;
-}
-
-function snippet(text: string, literal: RegExp): ChatBodyHit["snippet"] | undefined {
-  const match = literal.exec(text);
-  if (!match) return;
-  const start = match.index;
-  const end = start + match[0].length;
-  const left = Math.max(0, start - 56);
-  const right = Math.min(text.length, end + 72);
-  return {
-    before: (left ? "…" : "") + text.slice(left, start),
-    match: match[0],
-    after: text.slice(end, right) + (right < text.length ? "…" : ""),
-  };
 }
 
 export function createThreadBodySearch({
@@ -235,6 +221,7 @@ export function createThreadBodySearch({
     current.working = true;
     const timeout = AbortSignal.timeout(8_000);
     const signal = AbortSignal.any([owner, timeout, current.controller.signal]);
+    const find = createExcerptSearch(current.literal, signal);
     const hits: ChatBodyHit[] = [];
     let engine: Engine | undefined;
     try {
@@ -298,14 +285,10 @@ export function createThreadBodySearch({
           if (!Array.isArray(page?.data) || page.data.length > turnPageSize)
             throw new Error("Invalid conversation history page");
           const cursor = advanceCursor(page.nextCursor, current.cursors, page.data.length);
-          const { workspacePath, projectName, threadId, title } = await authorize(
-            engine,
-            next,
-            signal,
-          );
+          const matches: Pick<ChatBodyHit, "turnId" | "snippet">[] = [];
           for (const raw of page.data) {
             signal.throwIfAborted();
-            const [turn] = readHistory(threadId, [raw]);
+            const [turn] = readHistory(next.threadId, [raw]);
             if (current.turns.has(turn.turnId)) {
               current.partial.add("unavailable");
               continue;
@@ -317,22 +300,24 @@ export function createThreadBodySearch({
             ];
             let match: ChatBodyHit["snippet"] | undefined;
             for (const body of bodies) {
-              if (body.length > maxText) current.partial.add("limit");
-              match = snippet(body.slice(0, maxText), current.literal);
+              match = await find(body);
               if (match) break;
             }
             if (match) {
-              hits.push({
-                workspacePath,
-                projectName,
-                threadId,
-                turnId: turn.turnId,
-                title,
-                snippet: match,
-              });
-              if (++current.hits === maxHits) break;
+              matches.push({ turnId: turn.turnId, snippet: match });
+              if (current.hits + matches.length === maxHits) break;
             }
           }
+          // The scan can yield. Recheck access after it, before publishing any matches.
+          const { workspacePath, projectName, threadId, title } = await authorize(
+            engine,
+            next,
+            signal,
+          );
+          signal.throwIfAborted();
+          for (const match of matches)
+            hits.push({ workspacePath, projectName, threadId, title, ...match });
+          current.hits += matches.length;
           if (++current.turnPages >= maxTurnPages && cursor) current.partial.add("limit");
           if (!cursor || current.turnPages >= maxTurnPages) finishThread(current);
           else current.turnCursor = cursor;

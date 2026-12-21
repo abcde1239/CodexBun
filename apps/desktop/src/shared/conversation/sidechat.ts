@@ -62,5 +62,5 @@ export type SideChatResult = {
   threadId?: string;
   summary?: SideChatSummary;
 };
-export const SIDE_CHAT_PROMPT_LIMIT = 16_384;
+export const SIDE_CHAT_PROMPT_LIMIT = 32_768;
 export const SIDE_CHAT_VISIBLE_TURNS = 24;

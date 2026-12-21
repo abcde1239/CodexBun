@@ -1,5 +1,5 @@
-export const MAX_IMAGES = 2;
-export const MAX_IMAGE_BYTES = 512 * 1024;
+export const MAX_IMAGES = 20;
+export const MAX_IMAGE_BYTES = 1024 * 1024;
 
 const png = "data:image/png;base64,";
 const jpeg = "data:image/jpeg;base64,";
@@ -33,7 +33,7 @@ export function validateImageInputs(value: unknown): string[] {
   const images: string[] = [];
   for (const url of value) {
     if (!isInlineImage(url))
-      throw new Error("Expected an inline PNG or JPEG image of at most 512 KiB");
+      throw new Error("Expected an inline PNG or JPEG image of at most 1 MiB");
     images.push(url);
   }
   return images;
