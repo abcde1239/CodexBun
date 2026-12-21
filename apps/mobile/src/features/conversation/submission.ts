@@ -107,9 +107,13 @@ export function createSubmission({
       ...(files.length && { attachments: files }),
     };
     const display = optimisticResourcePrompt(text, refs, inline);
+    const nextDraft = replacement ? snapshot : clearDraft(snapshot, snapshot.revision);
+    if (mounted.current) resumeFollowing();
     session.update((state) => ({
       ...state,
+      draft: nextDraft,
       send: {
+        clearedDraftRevision: replacement ? undefined : nextDraft.revision,
         op: key,
         phase: "posting",
         draft: replacement ? undefined : snapshot,
@@ -151,20 +155,14 @@ export function createSubmission({
       sendOptions,
       () => receipt.save(key),
       () => {
-        if (mounted.current) resumeFollowing();
-        session.update((state) => {
-          if (state.send?.op !== key) return state;
-          const draft = clearDraft(state.draft, state.send.draft?.revision);
-          return {
-            ...state,
-            draft,
-            send: {
-              ...state.send,
-              phase: "dispatching",
-              clearedDraftRevision: draft !== state.draft ? draft.revision : undefined,
-            },
-          };
-        });
+        session.update((state) =>
+          state.send?.op === key
+            ? {
+                ...state,
+                send: { ...state.send, phase: "dispatching" },
+              }
+            : state,
+        );
       },
     );
     if (result.kind === "not-sent") {

@@ -21,7 +21,7 @@ export const projectsMessages = selectMessages({
     projectCreationDenied: "The computer doesn't allow project creation.",
     creationUnconfirmed:
       "Couldn't confirm creation. Refresh the list and check the name before trying again.",
-    firstMessageTooLong: "The first message must be 2,000 characters or fewer.",
+    firstMessageTooLong: "The first message must be 32,768 characters or fewer.",
     newThread: "New thread",
     threadCreationDenied:
       "The computer doesn't allow thread creation. Your first message was kept.",
@@ -119,7 +119,7 @@ export const projectsMessages = selectMessages({
     projectCreationDenied: "PC 側でプロジェクトの作成が許可されていません。",
     creationUnconfirmed:
       "作成できたか確認できませんでした。再試行する前に、一覧を更新して名前を確認してください。",
-    firstMessageTooLong: "最初のメッセージは2,000文字以内にしてください。",
+    firstMessageTooLong: "最初のメッセージは32,768文字以内にしてください。",
     newThread: "新規スレッド",
     threadCreationDenied:
       "PC 側でスレッドの作成が許可されていません。最初のメッセージは保持されています。",
@@ -214,7 +214,7 @@ export const projectsMessages = selectMessages({
     creationNotStarted: "创建尚未开始，请检查桌面项目和服务后重试。",
     projectCreationDenied: "电脑已限制创建权限。",
     creationUnconfirmed: "创建未确认，请刷新列表核对名称后再试。",
-    firstMessageTooLong: "首条消息须在 2000 字符以内。",
+    firstMessageTooLong: "首条消息须在 32,768 字符以内。",
     newThread: "新会话",
     threadCreationDenied: "电脑已限制创建会话权限，首条消息已保留。",
     threadCreationUnconfirmed: "未确认会话创建，首条消息已保留，可以重试。",

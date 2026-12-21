@@ -1,6 +1,9 @@
 import { beforeEach, expect, test, vi } from "vite-plus/test";
 import { fromByteArray } from "base64-js";
-import { attachmentTextPreview } from "../../src/shared/attachments/attachmentData";
+import {
+  attachmentTextPreview,
+  attachmentDataUrl,
+} from "../../src/shared/attachments/attachmentData";
 import {
   isMobileChatAttachments,
   isMobileMessageAttachment,
@@ -184,10 +187,12 @@ test("bounds unknown-size streams and enforces image count and total item count 
   expect(result.items.map(({ name }) => name)).toEqual([
     "one.png",
     "two.png",
+    "three.png",
     "one.txt",
     "two.txt",
+    "three.txt",
   ]);
-  expect(result.warning).toBe("每条消息最多添加 4 个附件。");
+  expect(result.warning).toBeUndefined();
 });
 
 beforeEach(() => {
@@ -259,7 +264,7 @@ test.each([
 });
 
 test("counts HEIC as an image before attempting conversion", async () => {
-  const draft = ["one.jpg", "two.jpg"].map((name) => ({
+  const draft = Array.from({ length: 20 }, (_, i) => `${i}.jpg`).map((name) => ({
     name,
     mimeType: "image/jpeg",
     base64: "/9j/",
@@ -271,7 +276,7 @@ test("counts HEIC as an image before attempting conversion", async () => {
 
   expect(await pickComposerAttachments(draft)).toEqual({
     items: draft,
-    warning: "每条消息最多添加 2 张图片。",
+    warning: "每条消息最多添加 20 个附件。",
   });
   expect(manipulate).not.toHaveBeenCalled();
 });
@@ -306,7 +311,7 @@ test("cleans up conversion outputs that never meet the JPEG byte limit", async (
   });
   expect(await pickComposerAttachments([])).toEqual({
     items: [],
-    warning: "图片压缩后仍超过 512 KB。",
+    warning: "图片压缩后仍超过 1 MiB。",
   });
   expect(saveAsync).toHaveBeenCalledTimes(3);
   expect(savedUris.every((uri) => !files.has(uri))).toBe(true);
@@ -332,4 +337,17 @@ test("zero-byte documents round trip through upload, history and live progress, 
       }),
     ).toBe(valid);
   }
+});
+
+test("never uses executable names or renamed firmware for a mobile attachment preview", () => {
+  const base64 = fromByteArray(new TextEncoder().encode(":00000001FF"));
+  expect(
+    attachmentTextPreview({ name: "renamed.txt", mimeType: "text/plain", base64 }),
+  ).toBeUndefined();
+  expect(
+    attachmentTextPreview({ name: "update.HEX", mimeType: "text/plain", base64: "QUJD" }),
+  ).toBeUndefined();
+  expect(
+    attachmentDataUrl({ name: "update.exe", mimeType: "image/jpeg", base64: "/9j/" }),
+  ).toBeUndefined();
 });

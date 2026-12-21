@@ -34,11 +34,12 @@ test("display labels capitalize only the initial letter and preserve brand casin
 test("mobile positions require a matching bounded handle list; previous mobile clients can omit them", () => {
   const opts = { resourceHandles: ["ab".repeat(24)] };
   expect(isChatOptions(opts)).toBe(true);
+  expect(isChatOptions({ ...opts, resourceOffsets: [32768] })).toBe(true);
   const edit = { ...opts, editKey: "a".repeat(36), resourceOffsets: [1] };
   expect(isChatOptions(edit)).toBe(true);
   expect(isChatOptions({ ...edit, computerUse: true })).toBe(false);
   expect(isChatOptions({ ...opts, resourceOffsets: [0] })).toBe(true);
-  for (const resourceOffsets of [[], [0, 1], [-1], [2.3], [2001]])
+  for (const resourceOffsets of [[], [0, 1], [-1], [2.3], [32769]])
     expect(isChatOptions({ ...opts, resourceOffsets })).toBe(false);
   expect(isChatOptions({ resourceOffsets: [0] })).toBe(false);
 });

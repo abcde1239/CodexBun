@@ -6,6 +6,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
+  mobileChatPromptLimit,
   isMobileChatImageMimeType,
   mobileChatAttachmentMaxCount,
   mobileChatAttachmentMaxImages,
@@ -27,6 +28,7 @@ import { ControlPressable, Header, Icon, usePalette } from "../../shared/ui/Cont
 import { ComposerInput } from "./ComposerInput";
 import { selectedBrowseHandle, type ResourceSymbol } from "../resources/resourceCatalog";
 import {
+  computerPrompt,
   composerTrigger,
   computerReference,
   nativeReplacement,
@@ -331,7 +333,8 @@ function ThreadComposer({
           text,
           quoteOffset: leading.length,
           quoteLength: quoted.length,
-          disabled: draft.length - (fileToken.end - fileToken.start) + text.length > 2000,
+          disabled:
+            draft.length - (fileToken.end - fileToken.start) + text.length > mobileChatPromptLimit,
         };
       })
     : [];
@@ -398,12 +401,14 @@ function ThreadComposer({
       ? exactDraft.slice(1)
       : undefined;
   const localCommandName = exactCommand?.name ?? reservedName;
+  const length = computerPrompt(draft, references).length;
+  const tooLong = length > mobileChatPromptLimit;
   const sendDisabled = localCommandName
     ? !exactCommand ||
       !editable ||
       picking ||
       (isStandaloneCommand(exactCommand) && !canRunStandalone)
-    : disabled || picking || (selectedComputer && (!computerAllowed || running));
+    : tooLong || disabled || picking || (selectedComputer && (!computerAllowed || running));
   function runCommand(command: ComposerCommand, start: number, end: number) {
     const standalone = isStandaloneCommand(command);
     if (standalone && (!canRunStandalone || command.run() === false)) return;
@@ -633,6 +638,11 @@ function ThreadComposer({
         ) : (
           <Text style={{ color: c.soft }}>{composerMessages.resourceLimit}</Text>
         ))}
+      {tooLong && (
+        <Text accessibilityLiveRegion="polite" style={{ color: c.danger, paddingHorizontal: 8 }}>
+          {length} / {mobileChatPromptLimit}
+        </Text>
+      )}
       {attachmentIssue && (
         <Text accessibilityLiveRegion="polite" style={{ color: c.danger, paddingHorizontal: 8 }}>
           {attachmentIssue}
@@ -817,14 +827,7 @@ function ThreadComposer({
               }
               return;
             }
-            let next = replaceComposer(editor, references, edit.start, edit.end, edit.insert);
-            const overflow = next.draft.length - 2000;
-            if (overflow > 0) {
-              const insert = edit.insert
-                .slice(0, Math.max(0, edit.insert.length - overflow))
-                .replace(/[\uD800-\uDBFF]$/, "");
-              next = replaceComposer(editor, references, edit.start, edit.end, insert);
-            }
+            const next = replaceComposer(editor, references, edit.start, edit.end, edit.insert);
             updateDraft(next, text);
           }}
         />

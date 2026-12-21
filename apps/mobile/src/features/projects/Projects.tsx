@@ -1,3 +1,5 @@
+import { ActivitySheet } from "../activity/ActivitySheet";
+import { activityRows } from "../activity/activityRows";
 import type { DevicePermissions, Binding } from "@codexbun/mobile-protocol/pairing";
 import type {
   ChatProject,
@@ -574,6 +576,7 @@ export function Projects({
       ? directoryStatus.status
       : undefined
     : projectIndexStatus;
+  const activities = useMemo(() => activityRows(projects), [projects]);
   const directoryRows = p ? p.threads : projects;
   const canCreate = p ? permissions?.createThread : permissions?.createProject;
   const startCreation = () => {
@@ -686,6 +689,33 @@ export function Projects({
             settings={settings}
             refresh={refreshDirectory}
             refreshBusy={directoryRefreshing}
+            activity={
+              visible &&
+              active &&
+              connected &&
+              !editingName &&
+              activities.length > 0 &&
+              projectIndexStatus === "ready" ? (
+                <ActivitySheet
+                  key={project}
+                  rows={activities}
+                  refresh={refreshDirectory}
+                  resolve={async (row) => {
+                    const threads = await cache.threads(row.project, 0);
+                    if (!threads.some((t) => t.id === row.id)) return false;
+                    return true;
+                  }}
+                  visit={(row) => {
+                    const threads = cache.cachedThreads(row.project);
+                    if (!threads?.some((t) => t.id === row.id)) return;
+                    verifiedDirectories.current.set(row.project, threads);
+                    list((old) => old.map((p) => (p.id === row.project ? { ...p, threads } : p)));
+                    choose(row.project);
+                    open(row.id);
+                  }}
+                />
+              ) : undefined
+            }
           />
           <DirectoryList
             key={p?.id ?? "projects"}

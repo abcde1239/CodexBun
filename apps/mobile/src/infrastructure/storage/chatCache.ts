@@ -1,3 +1,4 @@
+import { prepareChatBody } from "../relay/attachmentUpload";
 import { isComputerApprovalReceipt } from "@codexbun/mobile-protocol/computerApproval";
 import type { Binding, DevicePermissions } from "@codexbun/mobile-protocol/pairing";
 import {
@@ -286,15 +287,27 @@ export function createChatCache(binding: Binding) {
       const result = Promise.resolve()
         .then(async (): Promise<SendResult> => {
           let dispatched = false;
+          let preparing = false;
           try {
             if (version !== epoch) return { kind: "not-sent" };
             await persist();
             if (version !== epoch) return { kind: "not-sent" };
+            preparing = true;
+            const catalog = peek<ChatCatalog>("models");
+            const body = await prepareChatBody(
+              binding,
+              thread,
+              { op, text, options },
+              catalog?.attachments === true && catalog.attachmentChunks === true,
+              () => version === epoch,
+            );
+            if (version !== epoch) return { kind: "not-sent" };
             const progress = await request<Progress>(
               binding,
               `/v1/threads/${thread}/messages`,
-              { op, text, options },
+              body,
               () => {
+                if (version !== epoch) throw Error("binding changed");
                 dispatched = true;
                 onDispatch?.();
               },
@@ -302,7 +315,11 @@ export function createChatCache(binding: Binding) {
             if (!isProgress(progress)) throw new Error("Invalid send receipt");
             return { kind: "received", progress };
           } catch (error) {
-            if (dispatched && error instanceof RequestError) {
+            if (error instanceof RequestError && (dispatched || (preparing && error.fromRelay))) {
+              // Before dispatch only the staging request can have failed. After
+              // dispatch rely solely on the explicit no-send receipt or route miss.
+              if (!dispatched && (error.status === 403 || error.status === 401))
+                return { kind: "not-sent", reason: "permission" };
               if (error.sendNotDispatched)
                 return {
                   kind: "not-sent",

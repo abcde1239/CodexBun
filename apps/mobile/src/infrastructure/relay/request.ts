@@ -33,8 +33,8 @@ export async function request<T>(
       ? 36000
       : path.endsWith("/messages") &&
           body &&
-          "options" in body &&
-          (body.options as ChatOptions | undefined)?.attachments?.length
+          ("uploadId" in body ||
+            ("options" in body && (body.options as ChatOptions | undefined)?.attachments?.length))
         ? 60000
         : 16000,
   );

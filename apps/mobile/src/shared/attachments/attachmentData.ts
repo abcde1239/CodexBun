@@ -1,10 +1,12 @@
+import { isProgramName, hasProgramHeader } from "@codexbun/presentation/executablePreview";
 import {
   isMobileChatImageMimeType,
   type MobileChatAttachment,
 } from "@codexbun/mobile-protocol/chats";
 import { toByteArray } from "base64-js";
 
-export function attachmentDataUrl({ mimeType, base64 }: MobileChatAttachment) {
+export function attachmentDataUrl({ name, mimeType, base64 }: MobileChatAttachment) {
+  if (isProgramName(name)) return;
   return isMobileChatImageMimeType(mimeType) ? `data:${mimeType};base64,${base64}` : undefined;
 }
 
@@ -31,11 +33,13 @@ export function attachmentSizeLabel(bytes: number) {
 }
 
 export function attachmentTextPreview({ name, mimeType, base64 }: MobileChatAttachment) {
+  if (isProgramName(name)) return;
   if (!mimeType.startsWith("text/") && !/\.(?:txt|md|csv|tsv|json|xml|log)$/i.test(name)) return;
   const limit = 16 * 1024;
   const truncated = attachmentByteLength(base64) > limit;
   try {
     const bytes = toByteArray(base64.slice(0, Math.ceil(limit / 3) * 4)).subarray(0, limit);
+    if (hasProgramHeader(bytes)) return;
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: truncated });
     if (!/\p{Cc}/u.test(text.replace(/[\t\n\r]/g, ""))) return { text, truncated };
   } catch {

@@ -23,11 +23,12 @@ it("requires attachment support and enforces limits within the device's authoriz
   const project = crypto.randomUUID();
   const send = vi.fn(async () => ({ status: "pending" as const, reply: "" }));
   const attachmentsAvailable = vi.fn(async () => true);
+  let shared = true;
   const chats = sharedChats(() => device, {
     attachmentsAvailable,
     models: async () => [],
     projects: async () => [{ id: project, name: "Project" }],
-    threads: async () => [{ id: "private-thread", name: "Thread" }],
+    threads: async () => (shared ? [{ id: "private-thread", name: "Thread" }] : []),
     stream: vi.fn(),
     history: vi.fn(),
     progress: vi.fn(),
@@ -81,6 +82,35 @@ it("requires attachment support and enforces limits within the device's authoriz
     options,
   );
 
+  const chunks = `threads/${route}/attachment-chunks`;
+  const encoded = JSON.stringify([note]);
+  const ack = (await (
+    await call(chunks, token, { op, offset: 0, chunk: encoded.slice(0, 10) })
+  ).json()) as { id: string; offset: number };
+  expect(ack.offset).toBe(10);
+  expect((await call(chunks, token, { ...ack, op, offset: 11, chunk: "x" })).status).toBe(400);
+  expect((await call(chunks, otherToken, { ...ack, op, chunk: "x" })).ok).toBe(false);
+  expect((await call(chunks, token, { ...ack, op, chunk: encoded.slice(10) })).status).toBe(200);
+  const staged = { op, text: "", options: { permissionMode: "read-only" }, uploadId: ack.id };
+  expect((await call(target, token, { ...staged, op: "different-operation" })).status).toBe(400);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect((await call(target, token, staged)).status).toBe(200);
+  expect(send).toHaveBeenLastCalledWith("private-thread", digest(`${route}:${op}`), "", options);
+  expect((await call(target, token, staged)).status).toBe(400);
+  expect(send).toHaveBeenCalledTimes(2);
+  for (const suffix of ["1", "2"])
+    expect((await call(chunks, token, { op: op + suffix, offset: 0, chunk: "[" })).status).toBe(
+      200,
+    );
+  shared = false;
+  expect(await (await call(`projects/${project}/threads`, token)).json()).toEqual({ threads: [] });
+  shared = true;
+  const restored = await directory(token);
+  expect(
+    (await call(`threads/${restored}/attachment-chunks`, token, { op, offset: 0, chunk: "[" }))
+      .status,
+  ).toBe(200);
+  expect(send).toHaveBeenCalledTimes(2);
   device = digest(otherToken);
   const otherRoute = await directory(otherToken);
   expect(otherRoute).not.toBe(route);
@@ -778,4 +808,43 @@ it("negotiates structured computer approval separately from ordinary approval an
   permissions.approveRequests = false;
   expect((await get(endpoint, "2", body)).status).toBe(403);
   expect(replies).toHaveBeenCalledTimes(2);
+});
+it("scopes activity previews to a device without granting a thread until directory lookup", async () => {
+  const project = crypto.randomUUID();
+  const raw = { id: "private-thread", name: "Review" };
+  let allowed = true;
+  const chats = sharedChats(
+    () => digest("one"),
+    {
+      projects: async () => [
+        { id: project, name: "P", activities: [{ ...raw, status: "running", at: 42 }] },
+      ],
+      threads: async () => [raw],
+      history: async () => ({ lines: [] }),
+      progress: vi.fn(),
+      stream: vi.fn(),
+      send: vi.fn(),
+    },
+    () => false,
+    () => ({
+      readProjects: allowed,
+      allowFull: false,
+      createThread: false,
+      createProject: false,
+      otherModes: false,
+    }),
+  );
+  const call = (path: string) => chats.http(new Request("https://example.test/v1/" + path), "one");
+  const index = (await (await call("projects")).json()) as {
+    projects: import("@codexbun/mobile-protocol/chats").ChatProject[];
+  };
+  const id = index.projects[0].activities![0].id;
+  expect(id).not.toBe(raw.id);
+  expect((await call(`threads/${id}/history`)).ok).toBe(false);
+  expect(await (await call(`projects/${project}/threads`)).json()).toMatchObject({
+    threads: [{ id }],
+  });
+  expect((await call(`threads/${id}/history`)).ok).toBe(true);
+  allowed = false;
+  expect((await call("projects")).status).toBe(403);
 });

@@ -1,3 +1,4 @@
+import { attachmentChunks } from "./attachmentChunks.ts";
 import {
   computerApprovalVersionFromHeaders,
   isWireComputerApprovalAnswer,
@@ -69,7 +70,13 @@ export function sharedChats(
     return (await bridge.attachmentsAvailable?.().catch(() => false)) === true;
   }
   type Share = { device: string; route: string; key: string; project: string };
+  const uploads = attachmentChunks();
   const shares = new Map<string, Share>();
+  function revokeShare(s: Share) {
+    if (shares.get(s.key) !== s) return;
+    uploads.release(s);
+    shares.delete(s.key);
+  }
   async function fileSearch(s: Share, query: string): Promise<MobileFileSearchResult> {
     const result = await bridge.fileSearch?.(s.route, query.trim());
     if (!Array.isArray(result?.paths)) throw new Error("unavailable");
@@ -95,15 +102,18 @@ export function sharedChats(
         .map((s) => [s.route, s]),
     );
   }
-  function shareThread(project: string, device: string, row: ChatEntry, existing?: Share) {
-    const hash = digest(JSON.stringify([device, project, row.id]));
-    const key = [
+  function shareKey(project: string, device: string, route: string) {
+    const hash = digest(JSON.stringify([device, project, route]));
+    return [
       hash.slice(0, 8),
       hash.slice(8, 12),
       hash.slice(12, 16),
       hash.slice(16, 20),
       hash.slice(20, 32),
     ].join("-");
+  }
+  function shareThread(project: string, device: string, row: ChatEntry, existing?: Share) {
+    const key = shareKey(project, device, row.id);
     const share = existing ?? { project, device, route: row.id, key };
     shares.set(share.key, share);
     return { id: share.key, name: row.name };
@@ -137,6 +147,7 @@ export function sharedChats(
     clear(this: void) {
       generation++;
       floor = undefined;
+      uploads.clear();
       shares.clear();
       resourceGrants.clear();
       directoryReads.clear();
@@ -278,7 +289,7 @@ export function sharedChats(
                 models,
                 allowFull: hostAllowsFull && allowsFull(device),
                 ...(permissions && { otherModes: !!permissions(device)?.otherModes }),
-                ...(attachments && { attachments: true }),
+                ...(attachments && { attachments: true, attachmentChunks: true }),
               })
             : reply(403);
         } catch {
@@ -344,7 +355,11 @@ export function sharedChats(
       if (match || path === "/v1/projects") {
         if (req.method !== "GET") return reply(405);
         const epoch = generation;
-        const valid = () => epoch === generation && current() === device;
+        const valid = () =>
+          epoch === generation &&
+          current() === device &&
+          permissions?.(device)?.readProjects !== false;
+        if (!valid()) return reply(403);
         const scope = match?.[1] ?? "projects";
         const read = {};
         directoryReads.set(scope, read);
@@ -357,10 +372,23 @@ export function sharedChats(
             const ids = new Set(rows.map((p) => p.id));
             for (const project of directoryReads.keys())
               if (project !== "projects" && !ids.has(project)) directoryReads.delete(project);
-            for (const s of before) if (!ids.has(s.project)) shares.delete(s.key);
+            for (const s of before) if (!ids.has(s.project)) revokeShare(s);
             stopRemovedStreams();
             return reply(200, {
-              projects: rows.map((p) => ({ ...p, threads: [] })),
+              // A preview must not register a share. Only a fresh thread listing grants access.
+              projects: rows.map(({ id, name, activities }) => ({
+                id,
+                name,
+                threads: [],
+                ...(activities?.length && {
+                  activities: activities.map((row) => ({
+                    id: shareKey(id, device, row.id),
+                    name: row.name,
+                    status: row.status,
+                    at: row.at,
+                  })),
+                }),
+              })),
               ...(permissions && { permissions: permissions(device) }),
             });
           }
@@ -374,7 +402,7 @@ export function sharedChats(
             before.delete(t.id);
             return shareThread(project, device, t, existing.get(t.id));
           });
-          for (const s of before.values()) shares.delete(s.key);
+          for (const s of before.values()) revokeShare(s);
           stopRemovedStreams();
           return reply(200, { threads });
         } catch (e) {
@@ -386,7 +414,7 @@ export function sharedChats(
         }
       }
       const m =
-        /^\/v1\/threads\/([\da-f-]{36})\/(timeline|history|messages|approvals|questions|file-preview|file-search|resource-browse|operations\/([A-Za-z0-9_-]{16,64})|resources\/(apps|skills|plugins))$/.exec(
+        /^\/v1\/threads\/([\da-f-]{36})\/(timeline|history|messages|attachment-chunks|approvals|questions|file-preview|file-search|resource-browse|operations\/([A-Za-z0-9_-]{16,64})|resources\/(apps|skills|plugins))$/.exec(
           path,
         );
       const s = m && shares.get(m[1]);
@@ -400,6 +428,14 @@ export function sharedChats(
         return m[2] === "messages" && req.method === "POST" ? rejectMessage(403) : reply(403);
       try {
         let data: unknown;
+        if (m[2] === "attachment-chunks" && req.method === "POST") {
+          if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
+            return reply(415);
+          const part: unknown = await req.json().catch(() => null);
+          if (!authorized()) return reply(403);
+          const result = uploads.append(s, part);
+          return result ? reply(200, result) : reply(400);
+        }
         if (m[3] && req.method === "POST") {
           if (!bridge.control) return reply(405);
           if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
@@ -601,7 +637,21 @@ export function sharedChats(
             op?: unknown;
             text?: unknown;
             options?: unknown;
+            uploadId?: unknown;
           } | null;
+          if (b && b.uploadId !== undefined) {
+            if (
+              !isOp(b.op) ||
+              !isChatOptions(b.options) ||
+              b.options.attachments !== undefined ||
+              !authorized()
+            )
+              return rejectMessage(400);
+            const attachments = uploads.take(s, b.op, b.uploadId);
+            if (!attachments) return rejectMessage(400);
+            b.options = { ...b.options, attachments };
+            delete b.uploadId;
+          }
           if (
             !isOp(b?.op) ||
             Object.keys(b).some((k) => !["op", "text", "options"].includes(k)) ||

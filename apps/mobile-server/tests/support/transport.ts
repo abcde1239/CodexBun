@@ -94,6 +94,7 @@ async function chatReconnect() {
   const session = pairing("Fixture PC", origin, grants);
   const commits = operationCommits();
   const dispatched: string[] = [];
+  const submittedText: string[] = [];
   const submissionTasks: Promise<void>[] = [];
   const accepted = Promise.withResolvers<void>();
   const lostResponse = Promise.withResolvers<void>();
@@ -106,6 +107,7 @@ async function chatReconnect() {
           assert.ok(commit);
           const checkpoint = commit().then(() => {
             dispatched.push(input.requestId);
+            submittedText.push(input.text);
             if (input.text !== "uncertain") {
               for (const type of ["turn", "completed"] as const)
                 bridge.observe({
@@ -242,7 +244,7 @@ async function chatReconnect() {
     bearer = (await request<{ token: string }>("poll", { method: "POST", token: claim.ticket }))
       .token;
     const thread = await discover();
-    const first = { op: randomUUID(), text: "completed" };
+    const first = { op: randomUUID(), text: "字".repeat(32768) };
     const disconnect = new AbortController();
     const post = request<Progress>(thread + "/messages", {
       body: first,
@@ -261,6 +263,7 @@ async function chatReconnect() {
       "completed",
     );
     assert.equal(dispatched.length, 1);
+    assert.deepEqual(submittedText, [first.text]);
 
     const pending = { op: randomUUID(), text: "uncertain" };
     assert.equal(
@@ -276,7 +279,7 @@ async function chatReconnect() {
         "pending",
       );
     }
-    bridge.close();
+    await bridge.close();
     bridge = startBridge();
     assert.equal(await discover(), thread);
     assert.deepEqual(await watch(thread, pending.op), { status: "unknown", reply: "" });
@@ -302,7 +305,7 @@ async function chatReconnect() {
     releaseResponse.resolve();
     await phone.stop(true);
     await desktop.stop(true);
-    bridge.close();
+    await bridge.close();
     db.close();
     await rm(workspace, { recursive: true, force: true });
   }

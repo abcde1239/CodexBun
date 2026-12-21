@@ -4,6 +4,8 @@ import {
   isOp,
   isPrompt,
   mobileChatRequestMaxBytes,
+  attachmentChunkChars,
+  mobileChatTextRequestMaxBytes,
 } from "@codexbun/mobile-protocol/chats";
 import {
   compatibleRevision,
@@ -73,7 +75,15 @@ export function serveChats(
       if (!m && !presence) {
         const message =
           req.method === "POST" && /^\/v1\/threads\/[\da-f-]{36}\/messages$/.test(url.pathname);
-        if (!message && Number(req.headers.get("content-length")) > 16384)
+        const bodyLimit =
+          req.method === "POST" &&
+          /^\/v1\/threads\/[\da-f-]{36}\/attachment-chunks$/.test(url.pathname)
+            ? attachmentChunkChars + 8192
+            : req.method === "POST" &&
+                /^\/v1\/threads\/[\da-f-]{36}\/operations\/[A-Za-z0-9_-]{16,64}$/.test(url.pathname)
+              ? mobileChatTextRequestMaxBytes
+              : 16384;
+        if (!message && Number(req.headers.get("content-length")) > bodyLimit)
           return new Response(null, { status: 413 });
         if (
           req.method === "GET" &&
@@ -99,7 +109,7 @@ export function serveChats(
           new TransformStream({
             transform(chunk: Uint8Array, controller) {
               bytes += chunk.byteLength;
-              if (bytes > 16384) controller.error(new Error("Request body too large"));
+              if (bytes > bodyLimit) controller.error(new Error("Request body too large"));
               else controller.enqueue(chunk);
             },
           }),
@@ -144,7 +154,7 @@ export function serveChats(
       data: {} as SocketData,
       sendPings: true,
       idleTimeout: 120,
-      maxPayloadLength: 16384,
+      maxPayloadLength: mobileChatTextRequestMaxBytes,
       backpressureLimit: 131072,
       closeOnBackpressureLimit: true,
       open(ws) {

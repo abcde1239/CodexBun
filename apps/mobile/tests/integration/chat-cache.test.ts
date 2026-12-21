@@ -461,3 +461,72 @@ it.each(["timeline", "history"])(
     }
   },
 );
+
+it.each(["complete", "interrupted", "unbind", "legacy", "permission", "route", "cleared"])(
+  "dispatches attachments only after upload: %s",
+  async (scenario) => {
+    const cache = createChatCache({ origin: "https://example.test", token: "phone" });
+    const dispatch = vi.fn();
+    const sent: unknown[] = [];
+    let chunks = 0;
+    const id = "00000000-0000-4000-8000-000000000001";
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith("/catalog"))
+        return Response.json({
+          models: [],
+          attachments: true,
+          attachmentChunks: scenario !== "legacy",
+        });
+      if (typeof init.body !== "string") throw Error("missing json");
+      const body = JSON.parse(init.body);
+      if (url.endsWith("/attachment-chunks")) {
+        if (body.cancel) return Response.json({ id, offset: 0 });
+        chunks++;
+        if (scenario === "unbind") cache.clear();
+        if (chunks === 2 && (scenario === "permission" || scenario === "route"))
+          return Response.json(
+            {},
+            {
+              status: scenario === "permission" ? 403 : 404,
+              headers: { "X-CodexBun-Protocol": "1-2" },
+            },
+          );
+        if (scenario === "interrupted" && chunks === 2) throw Error("offline");
+        return Response.json({ id, offset: body.offset + body.chunk.length });
+      }
+      sent.push(body);
+      return Response.json({ status: "pending", reply: "" });
+    });
+    try {
+      await cache.catalog(0);
+      if (scenario === "cleared") cache.clear();
+      const inline = scenario === "legacy" || scenario === "cleared";
+      const options = {
+        attachments: [{ name: "x.txt", mimeType: "text/plain", base64: "YWFh".repeat(55000) }],
+      };
+      const op = "attachment-operation";
+      const result = await cache.submit("a", op, "hello", options, async () => {}, dispatch);
+      expect(chunks).toBe(inline ? 0 : scenario === "unbind" ? 1 : 2);
+      if (scenario === "complete" || inline) {
+        expect(result.kind).toBe("received");
+        expect(dispatch).toHaveBeenCalledOnce();
+        expect(sent).toEqual([
+          {
+            op,
+            text: "hello",
+            ...(inline ? { options } : { options: {}, uploadId: id }),
+          },
+        ]);
+      } else {
+        expect(result.kind).toBe("not-sent");
+        if (scenario === "permission" || scenario === "route")
+          expect(result).toMatchObject({ reason: scenario });
+        expect(dispatch).not.toHaveBeenCalled();
+        expect(sent).toEqual([]);
+      }
+    } finally {
+      cache.clear();
+      vi.unstubAllGlobals();
+    }
+  },
+);

@@ -35,13 +35,20 @@ function isHeifImageMimeType(mimeType: string) {
 
 async function boundedBase64(file: File, limit: number) {
   const reader = file.readableStream().getReader();
-  const bytes = new Uint8Array(limit);
+  let bytes = new Uint8Array(Math.min(limit, 64 * 1024));
   let length = 0;
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) return fromByteArray(bytes.subarray(0, length));
       if (length + value.length > limit) throw new Error(composerMessages.fileTooLarge);
+      if (length + value.length > bytes.length) {
+        const next = new Uint8Array(
+          Math.min(limit, Math.max(bytes.length * 2, length + value.length)),
+        );
+        next.set(bytes);
+        bytes = next;
+      }
       bytes.set(value, length);
       length += value.length;
     }

@@ -235,6 +235,7 @@ vi.mock("../../src/shared/ui/Controls", () => ({
   IconButton: Press,
   ListRow: Press,
   Header: ({
+    activity,
     title,
     back,
     directory,
@@ -242,12 +243,14 @@ vi.mock("../../src/shared/ui/Controls", () => ({
     refresh,
   }: {
     title: string;
+    activity?: ReactNode;
     back?: () => void;
     directory?: () => void;
     refresh?: () => void;
     refreshBusy?: boolean;
   }) => (
     <header data-refreshing={!!refreshBusy}>
+      {activity}
       {title}
       {back && <Press label="返回" onPress={back} />}
       {directory && <Press label="打开会话目录" onPress={directory} />}
@@ -1524,6 +1527,8 @@ test("unbinding while two chats wait for receipt persistence aborts both preflig
     storage.set(slot, value);
   };
   await press("发送文字");
+  expect(draftText()).toBe("");
+  expect(posts).toHaveLength(0);
   await switchChat(b.name);
   await input("other chat text");
   await press("发送文字");
@@ -2982,4 +2987,34 @@ test("refresh updates same-ID attachment preparation without adding visible stat
   await act(async () => vi.advanceTimersByTimeAsync(800));
   await press("刷新会话");
   expect(button("预览文件 report.pdf")).toBeDefined();
+});
+
+test("keeps over-limit paste intact and re-enables send after editing", async () => {
+  await act(async () => render());
+  await visit();
+  const text = "🐇".repeat(16384);
+  await input(text + "字");
+  expect(draftText()).toBe(text + "字");
+  expect(button("发送文字")?.disabled).toBe(true);
+  await input(text);
+  expect(draftText()).toBe(text);
+  expect(button("发送文字")?.disabled).toBe(false);
+});
+test("activity sheet rejects a retired thread and leaves the project list usable", async () => {
+  const row = {
+    id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    name: "Review",
+    status: "question",
+    at: 12,
+  };
+  index = async () => Response.json({ projects: [{ ...project, activities: [row] }] });
+  await act(async () => render());
+  await press("活动 (1)");
+  const target = host.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-busy="false"]');
+  expect(target?.textContent).toContain("等待回答");
+  await act(async () => target!.click());
+  expect(host.textContent).toContain("无法打开会话");
+  await press("关闭");
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  expect(button(project.name)).toBeDefined();
 });

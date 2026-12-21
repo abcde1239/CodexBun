@@ -25,6 +25,7 @@ export function useTranscriptScroll({
 }) {
   const scroll = useRef<FlatList<MobileTranscriptLine[]>>(null);
   const atEnd = useRef(true);
+  const following = useRef(true);
   const positioned = useRef(false);
   const dragging = useRef(false);
   const jumpTarget = useRef<number | null>(null);
@@ -40,6 +41,7 @@ export function useTranscriptScroll({
   }
 
   function updatePosition() {
+    // Visible content controls history sync and the button, not the decision to follow.
     atEnd.current = endOffset() - geometry.current.offset <= endTolerance;
     setShowReturnToLatest(!atEnd.current);
   }
@@ -60,7 +62,7 @@ export function useTranscriptScroll({
   function reconcileLayout() {
     const { content, viewport } = geometry.current;
     if ((!ready && !positioned.current) || !content || !viewport) return;
-    const shouldFollow = (follow || !positioned.current) && atEnd.current;
+    const shouldFollow = (follow || !positioned.current) && following.current;
     positioned.current = true;
     if (!dragging.current && shouldFollow) jumpToEnd();
     else if (jumpTarget.current === null) updatePosition();
@@ -77,15 +79,20 @@ export function useTranscriptScroll({
     const target = jumpTarget.current;
     if (target !== null && y >= offset && y < Math.min(target, endOffset()) - 2) return;
     jumpTarget.current = null;
+    const gap = endOffset() - y;
+    if (gap > 2 && (y < offset || gap > endTolerance)) following.current = false;
+    else if (gap <= 2 && y > offset) following.current = true;
     updatePosition();
   }
 
   function pauseFollowing() {
     jumpTarget.current = null;
+    following.current = false;
     atEnd.current = false;
   }
 
   function resumeFollowing() {
+    following.current = true;
     atEnd.current = true;
   }
 

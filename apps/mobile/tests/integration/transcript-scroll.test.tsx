@@ -171,3 +171,32 @@ test("a user drag pauses a jump and prepending history uses a native visible anc
   expect(scrollToEnd).not.toHaveBeenCalled();
   expect(button()).not.toBeNull();
 });
+
+test("a temporary keyboard resize cannot resume a paused transcript", () => {
+  arrange();
+  scroll(420, 1000);
+  viewport(580);
+  scroll(420, 1000, 580);
+  viewport(400);
+  grow(1080);
+  expect(scrollToEnd).not.toHaveBeenCalled();
+  expect(button()).not.toBeNull();
+  scroll(680, 1080);
+  grow(1120);
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+});
+
+test("dragging up within the bottom padding stops the next streamed jump", () => {
+  arrange();
+  act(() => current.scrollProps.onScrollBeginDrag());
+  scroll(592, 1000);
+  expect(current.atEnd.current).toBe(true);
+  act(() =>
+    current.scrollProps.onScrollEndDrag({
+      nativeEvent: { contentOffset: { y: 592 } },
+    } as NativeSyntheticEvent<NativeScrollEvent>),
+  );
+  grow(1080);
+  expect(scrollToEnd).not.toHaveBeenCalled();
+  expect(button()).not.toBeNull();
+});

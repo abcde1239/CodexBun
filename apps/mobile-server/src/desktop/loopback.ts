@@ -20,6 +20,7 @@ import {
   type ResourceCatalog,
   type ThreadTimeline,
   type ChatEntry,
+  type ProjectEntry,
   type Progress,
   type Line,
 } from "@codexbun/mobile-protocol/chats";
@@ -62,7 +63,7 @@ export type DesktopChatBridge = {
     before?: string,
     version?: ComputerApprovalWireVersion,
   ): Promise<ThreadTimeline>;
-  projects(): Promise<ChatEntry[]>;
+  projects(): Promise<ProjectEntry[]>;
   threads(project: string): Promise<ChatEntry[]>;
   history(route: string): Promise<{ lines: Line[] }>;
   resourceBrowse?(route: string, request: ResourceBrowseRequest): Promise<ResourceBrowseResult>;

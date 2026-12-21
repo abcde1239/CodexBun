@@ -134,7 +134,6 @@ export function ComposerInput({
       onScroll={cancelTap}
       multiline
       textBreakStrategy="simple"
-      maxLength={2000 + editor.spans.reduce((width, span) => width + span.body.length, 0)}
       onChangeText={(text) => {
         cancelTap();
         onEdit(text);

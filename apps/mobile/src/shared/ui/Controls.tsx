@@ -10,6 +10,7 @@ export { usePalette } from "../theme/usePalette";
 export function Header({
   title,
   subtitle,
+  activity,
   directory,
   back,
   settings,
@@ -18,6 +19,7 @@ export function Header({
 }: {
   title: string;
   subtitle?: string;
+  activity?: React.ReactNode;
   directory?: () => void;
   back?: () => void;
   settings?: () => void;
@@ -26,11 +28,16 @@ export function Header({
 }) {
   const c = usePalette();
   const sideWidth =
-    48 * Math.max(Number(!!back) + Number(!!directory), Number(!!settings) + Number(!!refresh));
+    48 *
+    Math.max(
+      Number(!!back) + Number(!!directory) + Number(!!activity),
+      Number(!!settings) + Number(!!refresh),
+    );
   return (
     <View style={[s.header, { borderColor: c.line }]}>
       <View style={{ width: sideWidth, flexDirection: "row" }}>
         {back && <IconButton name="chevron-back" onPress={back} label={navigationMessages.back} />}
+        {activity}
         {directory && (
           <IconButton
             name="directory"
