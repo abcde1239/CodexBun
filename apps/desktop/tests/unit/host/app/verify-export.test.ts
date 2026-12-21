@@ -1,3 +1,4 @@
+import { diagnosticVersion } from "@host/app/observability/diagnosticVersion.ts";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,7 +35,7 @@ async function exportFixture({
   const diagnostics = createDiagnostics({
     now: () => ++time,
     captureSize,
-    engineVersion: "0.179.0",
+    engineVersion: "codex-cli 0.179.0-beta.2+local",
     yieldTurn: () => {
       const callback = afterSnapshot;
       afterSnapshot = undefined;
@@ -488,4 +489,10 @@ test("the manifest cannot declare an open long turn complete just by clearing it
     status: "invalid",
     reason: "invalid-evidence",
   });
+});
+
+test("diagnostics retain the release channel but discard arbitrary local metadata", () => {
+  expect(diagnosticVersion("codex-cli 0.179.0-beta.2+local")).toBe("0.179.0-beta.2");
+  expect(diagnosticVersion("v1.2.3-rc1")).toBe("1.2.3-rc1");
+  expect(diagnosticVersion("1.2.3-user-name")).toBeUndefined();
 });

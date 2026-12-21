@@ -1,4 +1,8 @@
 // @vitest-environment jsdom
+import {
+  hostApprovalSnapshot,
+  answerHostApproval,
+} from "@renderer/services/platform/hostApprovals";
 import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
@@ -482,7 +486,7 @@ test.each(["click", "shortcut"] as const)(
   },
 );
 
-test("accepts only trusted single-line paste without submitting, and only user copy of selections", async () => {
+test("requires one-time confirmation for trusted multiline paste and cancels on hide", async () => {
   const clipboardListeners = new Map<string, EventListener>();
   // jsdom cannot manufacture trusted browser events. Capture just the callbacks
   // attached to the viewport and invoke them with controlled event provenance.
@@ -515,18 +519,33 @@ test("accepts only trusted single-line paste without submitting, and only user c
   expect(clipboardEvent("cut", true).preventDefault).toHaveBeenCalledOnce();
   expect(clipboardEvent("paste", false, "synthetic").clipboardData.getData).not.toHaveBeenCalled();
   await act(async () => {
-    for (const data of ["line\nother", "line\r", "\x1b[31m", "\t", "line\u2028break"]) {
+    for (const data of ["\x1b[31m", "\t", "line\u2028break"]) {
       expect(clipboardEvent("paste", true, data).preventDefault).toHaveBeenCalledOnce();
     }
   });
-  expect(status()).toContain("单行文本");
+  expect(status()).toContain("控制字符");
   expect(rpc.writeProjectTerminal).not.toHaveBeenCalled();
   await act(async () => {
-    const event = clipboardEvent("paste", true, "你好 clipboard");
+    const event = clipboardEvent("paste", true, "你好 clipboard\r\n");
     expect(event.clipboardData.getData).toHaveBeenCalledWith("text/plain");
     expect(event.stopPropagation).toHaveBeenCalledOnce();
   });
   expect(rpc.writeProjectTerminal.mock.calls).toEqual([[{ ...first, data: "你好 clipboard" }]]);
+  const paste = () => {
+    clipboardEvent("paste", true, "one\r\ntwo\n");
+    return hostApprovalSnapshot()[0];
+  };
+  const denied = paste();
+  expect(denied.details).toBe("one\ntwo");
+  await act(async () => answerHostApproval(denied, "deny"));
+  expect(rpc.writeProjectTerminal).toHaveBeenCalledTimes(1);
+  await act(async () => answerHostApproval(paste(), "once"));
+  expect(rpc.writeProjectTerminal).toHaveBeenLastCalledWith({ ...first, data: "one\rtwo" });
+  const stale = paste();
+  await render(first.workspacePath, false);
+  expect(hostApprovalSnapshot()).toHaveLength(0);
+  await act(async () => answerHostApproval(stale, "once"));
+  expect(rpc.writeProjectTerminal).toHaveBeenCalledTimes(2);
 });
 
 test("retries an unacknowledged resize only once for the same size without replaying input", async () => {

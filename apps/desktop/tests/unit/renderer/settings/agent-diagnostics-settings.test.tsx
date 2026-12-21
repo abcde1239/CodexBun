@@ -60,7 +60,7 @@ it("requires consent, defaults to aggregate, and only offers cancellation for it
     expect(button("取消导出")?.querySelector(".about-diagnostics-spinner")).not.toBeNull();
     expect(container.querySelector("select")?.disabled).toBe(true);
     await act(async () => button("取消导出")!.click());
-    expect(container.textContent).toContain("已取消导出。");
+    expect(document.querySelector(".app-notification")?.textContent).toContain("已取消导出。");
     exportResult = Promise.withResolvers<AgentDiagnosticsResponse>();
     await act(async () => {
       const select = container.querySelector("select")!;

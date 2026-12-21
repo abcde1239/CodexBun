@@ -154,8 +154,8 @@ test.each([true, false])(
     expect(toggleDesktopPet).toHaveBeenCalledTimes(1);
     expect(edit).toHaveBeenCalledExactlyOnceWith("");
     expect(send).not.toHaveBeenCalled();
-    const feedback = container.querySelector(
-      succeeds ? ".composer-feedback[role=status]" : ".composer-feedback[role=alert]",
+    const feedback = document.querySelector(
+      succeeds ? ".app-notification [role=status]" : ".app-notification [role=alert]",
     );
     expect(feedback?.textContent).toContain(succeeds ? "已隐藏桌面宠物" : "无法确认桌面宠物已切换");
   },

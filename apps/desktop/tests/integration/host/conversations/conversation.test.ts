@@ -1236,7 +1236,10 @@ test("projects a scoped retry before the receipt without leaking proxy details o
       type: "connection",
       threadId,
       turnId: patchRoute.turnId,
-      connection: { label: "正在重新连接 2/5", detail: "HTTP 502 · 上游连接握手失败。" },
+      connection: {
+        label: "正在重新连接 2/5",
+        detail: "HTTP 502 · 上游连接握手失败，连接提前关闭（unexpected EOF）。",
+      },
     }),
   );
   expect(onEvent.mock.calls.map(([e]) => e.type)).toEqual(["thread", "turn", "connection"]);

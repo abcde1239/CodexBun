@@ -125,12 +125,14 @@ test("previews a wallpaper independently, saves it, and restores it with the edi
       opacity.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(preview?.style.getPropertyValue("--theme-picture-opacity")).toBe("65%");
+    expect(preview?.style.getPropertyValue("--theme-chat-picture-opacity")).toBe("65%");
     expect(document.documentElement.dataset.themeWallpaper).toBeUndefined();
     await click(node, "保存为新主题");
     expect(mocks.save).toHaveBeenCalledWith({
       settings: {
         ...defaultWallpaperTheme,
         wallpaperOpacity: 65,
+        chatWallpaperOpacity: 65,
         projectListOpacity: 34,
         colors: { light: { accent: "#476d94" }, dark: { accent: "#342638" } },
       },

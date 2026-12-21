@@ -166,6 +166,22 @@ test("read-only opt-in persists and syncs across settings consumers, with visibl
   expect(container.querySelector('.settings-center-section [role="status"]')).toBeNull();
 });
 
+test("shrinking a wide settings page keeps the selected detail unless search has focus", async () => {
+  await renderSettings(<SettingsCenter onClose={vi.fn()} />);
+  category("外观").focus();
+  await click(category("外观"));
+  narrow = true;
+  await act(async () => {
+    window.dispatchEvent(new Event("resize"));
+  });
+  expect(get(".settings-center-detail").dataset.detail).toBe("true");
+  narrow = false;
+  await act(async () => {
+    get<HTMLInputElement>("input[type=search]").focus();
+  });
+  expect(get(".settings-center-detail").dataset.detail).toBe("false");
+});
+
 test("search matches settings terms, shows no results, and opens narrow detail with a way back", async () => {
   narrow = true;
   await renderSettings(<SettingsCenter onClose={vi.fn()} />);

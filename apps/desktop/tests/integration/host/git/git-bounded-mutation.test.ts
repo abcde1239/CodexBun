@@ -1,3 +1,4 @@
+import { windowApprovals } from "@host/workspace/turns/windowApprovals.ts";
 import { repositorySeed } from "./repositorySeed";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -305,3 +306,35 @@ test("status exposes the configured push destination and pinned HEAD only on a b
   git(root, "switch", "--detach");
   expect((await readGitStatus(root)).pushUpstream).toBeUndefined();
 }, 30_000);
+
+test.skipIf(process.platform !== "win32")(
+  "approves and commits the complete multi-line message and staged path list",
+  async () => {
+    const root = fixture();
+    const paths = Array.from({ length: 16 }, (_, i) => `example-${i}-${"x".repeat(60)}.txt`);
+    for (const name of paths) writeFileSync(join(root, name), name);
+    git(root, "add", "--", ...paths);
+    const message = "feat: update examples\n\n" + "details ".repeat(20).trim();
+    let details = "";
+    const { confirmBoundedGitMutation } = windowApprovals(
+      async (request) => {
+        details = request.details;
+        return "once";
+      },
+      () => {},
+      new AbortController().signal,
+    );
+    await expect(
+      runBoundedGitMutation(
+        root,
+        { kind: "commit", branch: "main", paths, message },
+        assertOwner,
+        (title, body) => confirmBoundedGitMutation(root, title, body, new AbortController().signal),
+      ),
+    ).resolves.toEqual({ outcome: "committed" });
+    expect(details).toContain(message);
+    for (const path of paths) expect(details).toContain(path);
+    expect(git(root, "log", "-1", "--format=%B").trim()).toBe(message);
+  },
+  mutationScenarioTimeout,
+);

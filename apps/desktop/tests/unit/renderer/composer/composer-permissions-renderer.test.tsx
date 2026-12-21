@@ -374,8 +374,8 @@ test.each([
     await addImage("原图片.png");
     if (mode === "full-access") await chooseFull();
     await send(mainForm(), "原文字");
-    expect(draft()).toBe("原文字");
-    expect(imageNames()).toEqual(["原图片.png"]);
+    expect(draft()).toBe("");
+    expect(imageNames()).toEqual([]);
     expect(rpc.request.submitMessage.mock.lastCall?.[0]).toMatchObject({
       text: "原文字",
       images: ["data:image/png;base64,iVBORw0KGgo="],
@@ -403,7 +403,8 @@ test.each(["turn starts", "permission denied"])(
     await chooseFull();
     await send(mainForm(), "原文字");
     await addImage("刚加入的图片.png");
-    await act(async () => setDraft(mainForm(), outcome === "turn starts" ? "刚输入的新草稿" : ""));
+    await act(async () => setDraft(mainForm(), "刚输入的新草稿"));
+    if (outcome === "permission denied") await act(async () => setDraft(mainForm(), ""));
     if (outcome === "turn starts") {
       await emit({ type: "turn", ...turn });
       expect(draft()).toBe("刚输入的新草稿");

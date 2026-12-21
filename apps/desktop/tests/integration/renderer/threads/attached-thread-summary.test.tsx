@@ -95,12 +95,12 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-const render = (
+const render = async (
   threadId = "parent-a",
   workspacePath = "project-a",
   turns: ChatState["turns"] = [],
-) =>
-  act(async () =>
+) => {
+  await act(async () =>
     root.render(
       <ProjectWorkbench
         workspace={{ name: workspacePath, path: workspacePath }}
@@ -123,6 +123,9 @@ const render = (
       </ProjectWorkbench>,
     ),
   );
+  const toggle = button(".thread-summary-trigger");
+  if (toggle.getAttribute("aria-expanded") === "false") await click(toggle);
+};
 const group = () =>
   Array.from(el.querySelectorAll(".thread-summary section")).find(
     (section) => section.querySelector("h2")?.textContent === "侧边聊天",
@@ -218,7 +221,7 @@ test("a bound tab keeps its creation parent, is focused by id, and can be reopen
     parentThreadId === "parent-a" ? [namedThread] : [],
   );
   await render();
-  await click(el.querySelector<HTMLButtonElement>('button[aria-label="主对话摘要"]')!);
+  expect(button('[aria-label="主对话摘要"]').getAttribute("aria-expanded")).toBe("true");
   await click(row(namedThread.title)!);
   expect(tabs()).toEqual([originalTab]);
   expect(document.activeElement).toBe(originalTab);
@@ -268,7 +271,7 @@ test("reset clears an attached tab's lookup and hydration ids without closing it
   expect(original.dataset.parent).toBe("parent-a");
   expect(original.dataset.attached).toBeUndefined();
 
-  await click(button('button[aria-label="主对话摘要"]'));
+  expect(button('[aria-label="主对话摘要"]').getAttribute("aria-expanded")).toBe("true");
   await click(row(namedThread.title)!);
   expect(tabs()).toHaveLength(2);
   expect(panels()[1]?.dataset.attached).toBe(namedThread.id);

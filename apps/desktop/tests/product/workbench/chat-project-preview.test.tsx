@@ -142,12 +142,16 @@ test("saved Git instructions reach only the current project draft and leave comm
   await activate(find("保存指令"));
   await activate(find("在聊天中起草提交说明"));
   expect(editor.value).toBe("已有草稿");
-  expect(host.textContent).toContain("请打开此项目可编辑的普通聊天");
+  expect(document.querySelector('.app-notification[data-type="info"]')?.textContent).toContain(
+    "请打开此项目可编辑的普通聊天",
+  );
   await show(project);
   await activate(find("在聊天中起草提交说明"));
   expect(editor.value).toMatch(/^已有草稿\n\n.*git diff --cached/s);
   expect(editor.value).toContain("使用中文和 Conventional Commits");
-  expect(host.textContent).toContain("已加入聊天草稿");
+  expect(document.querySelector('.app-notification[data-type="success"]')?.textContent).toContain(
+    "已加入聊天草稿",
+  );
   expect(find("确认提交…").disabled).toBe(true);
   expect(run).not.toHaveBeenCalled();
   await act(async () => editTextarea(instructions, ""));
@@ -319,6 +323,7 @@ test("closing summary immediately disables interaction; rapid reopening cancels 
   await render();
   const toggle = node<HTMLButtonElement>(".thread-summary-trigger");
   const surface = node(".thread-summary-surface");
+  await activate(toggle);
   vi.useFakeTimers();
   try {
     expect(toggle.getAttribute("aria-expanded")).toBe("true");

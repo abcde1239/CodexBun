@@ -231,6 +231,35 @@ function click(button: HTMLButtonElement) {
   });
 }
 
+test("single custom caption keeps the toolbar and separate wide and split sidebar choices", async () => {
+  const split = Object.assign(new EventTarget(), { matches: false });
+  vi.stubGlobal("matchMedia", (query: string) =>
+    query === "(max-width: 900px)" ? split : Object.assign(new EventTarget(), { matches: false }),
+  );
+  await renderApp();
+  expect(host.querySelectorAll(".window-titlebar")).toHaveLength(1);
+  expect(host.querySelectorAll(".window-caption-controls button")).toHaveLength(3);
+  expect(host.querySelector(".window-drag-region")).not.toBeNull();
+  expect(host.querySelector(".application-menu")).not.toBeNull();
+  const resize = (matches: boolean) =>
+    act(async () => {
+      split.matches = matches;
+      split.dispatchEvent(new Event("change"));
+    });
+  const collapsed = () => host.querySelector(".shell")?.getAttribute("data-sidebar-collapsed");
+  expect(collapsed()).toBe("false");
+  await resize(true);
+  expect(collapsed()).toBe("true");
+  await click(button("展开侧栏"));
+  expect(collapsed()).toBe("false");
+  await resize(false);
+  await click(button("收起侧栏"));
+  await resize(true);
+  expect(collapsed()).toBe("false");
+  await resize(false);
+  expect(collapsed()).toBe("true");
+});
+
 test("body search opens the requested project and turn while retaining unrelated drafts", async () => {
   const match = {
     workspacePath: "b",
@@ -762,7 +791,7 @@ test.each([false, true])(
       expect(submitMessage).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ expectedThreadId: "a1", text: draft }),
       );
-      expect(mainInput().value).toBe(draft);
+      expect(mainInput().value).toBe("");
       await act(async () =>
         receipt.resolve({ requestId: vi.mocked(submitMessage).mock.lastCall![0].requestId }),
       );
@@ -789,10 +818,9 @@ test("the active conversation header exposes More, Summary, Git Changes and Show
   expect(controls.map((control) => control.getAttribute("aria-label"))).toEqual([
     expect.stringMatching(/^当前聊天操作：/),
     "摘要",
-    "查看 Git 更改",
     "显示标签页",
   ]);
-  const [more, summary, , tabs] = controls;
+  const [more, summary, tabs] = controls;
   await click(more!);
   expect(more!.getAttribute("aria-expanded")).toBe("true");
   await click(more!);
@@ -840,7 +868,13 @@ test("slow saved history waits outside the conversation and reveals the editor w
     await act(async () => root.render(<App />));
     expect(host.querySelector(".chat, .thread-summary-surface")).toBeNull();
     await act(async () => vi.advanceTimersByTimeAsync(200));
-    expect(host.querySelector('.chat-route-wait [data-scene="chat"]')).not.toBeNull();
+    const frame = host.querySelector(
+      '.turn-workbench[data-review-open="false"] > .chat-route-wait[data-established-thread]',
+    )!;
+    expect(
+      frame.querySelector('.chat-transcript > .chat-column [data-scene="chat"]'),
+    ).not.toBeNull();
+    expect(frame.querySelector(":scope > .chat-composer .composer-input-area")).not.toBeNull();
     await act(async () => history.resolve([]));
     expect(host.querySelector(".chat-route-wait")).toBeNull();
     expect(mainInput()).toBeTruthy();
@@ -1783,7 +1817,16 @@ test("new-chat pickers filter local targets and carry only the text draft to an 
     });
   }
   await act(async () => editTextarea(mainInput(), "keep this draft"));
-  await click(button("此计算机", picker()));
+  const location = button("此计算机", picker());
+  const bounds = vi
+    .spyOn(location, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(80, innerHeight - 120, 100, 30));
+  await click(location);
+  const popup = dialog() as HTMLElement;
+  expect(popup.style.top).toBe(`${innerHeight - 86}px`);
+  expect(popup.style.bottom).toBe("");
+  expect(popup.style.maxHeight).toBe("80px");
+  bounds.mockRestore();
   await filter("cloud");
   expect(dialog().textContent).toContain("在浏览器中打开");
   await filter("unknown-location");

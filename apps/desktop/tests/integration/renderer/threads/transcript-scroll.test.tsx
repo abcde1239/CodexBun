@@ -287,7 +287,6 @@ test("latest scoped check locates the original command and a re-run does not era
               visible
               threadId="main"
               turns={turns}
-              onContentChange={() => {}}
               onOpenChanges={() => {}}
               onEscape={() => {}}
             />
@@ -570,6 +569,7 @@ test("transcripts follow the tail through content and viewport reflow without pu
       mainForm.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(),
     );
     expect(main.scrollTop).toBe(mainScroll.bottom());
+    expect(mainForm.querySelector("textarea")!.value).toBe("");
     const { requestId, workspacePath } = vi.mocked(submitMessage).mock.calls[0]![0];
     const deliver = vi.mocked(subscribeConversation).mock.calls[0]![0];
     mainScroll.grow(120);
@@ -604,7 +604,7 @@ async function withScrollHook(
   const root = createRoot(host);
   let revision = 0;
   function Transcript({ revision }: { revision: number }) {
-    const { viewportRef, contentRef, onScroll } = useTranscriptScroll(revision, 32);
+    const { viewportRef, contentRef, onScroll } = useTranscriptScroll(revision);
     return (
       <div ref={viewportRef} onScroll={onScroll} tabIndex={0}>
         <div ref={contentRef} />
@@ -627,6 +627,73 @@ async function withScrollHook(
     vi.unstubAllGlobals();
   }
 }
+
+test("reading holds a paragraph through expansion, collapse and native scroll compensation", async () => {
+  await withScrollHook(async (viewport, scroll, revise) => {
+    const paragraph = viewport.firstElementChild!.appendChild(document.createElement("p"));
+    let y = 410;
+    paragraph.getBoundingClientRect = () => new DOMRect(0, y - viewport.scrollTop, 300, 60);
+    const previous = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+    document.elementFromPoint = () => paragraph;
+    try {
+      scroll.userScrollTo(400);
+      y += 80;
+      scroll.grow(80);
+      TestResizeObserver.resize(viewport);
+      expect(viewport.scrollTop).toBe(480);
+      y -= 60;
+      await revise();
+      expect(viewport.scrollTop).toBe(420);
+      y += 20;
+      viewport.scrollTop += 20;
+      await revise();
+      expect(viewport.scrollTop).toBe(440);
+    } finally {
+      if (previous) Object.defineProperty(document, "elementFromPoint", previous);
+      else Reflect.deleteProperty(document, "elementFromPoint");
+    }
+  });
+});
+
+test("a small downward bounce does not take the reader back to the live tail", async () => {
+  await withScrollHook(async (viewport, scroll, revise) => {
+    scroll.userScrollTo(480);
+    scroll.userScrollTo(490);
+    scroll.grow(90);
+    await revise();
+    expect(viewport.scrollTop).toBe(490);
+    scroll.userScrollTo(scroll.bottom());
+    scroll.grow(40);
+    await revise();
+    expect(viewport.scrollTop).toBe(scroll.bottom());
+  });
+});
+
+test("selecting transcript text pauses streaming without hijacking other selections", async () => {
+  await withScrollHook(async (viewport, scroll, revise) => {
+    const selection = document.getSelection()!;
+    const outside = document.body.appendChild(document.createElement("p"));
+    outside.textContent = "outside";
+    try {
+      selection.selectAllChildren(outside);
+      document.dispatchEvent(new Event("selectionchange"));
+      scroll.grow(40);
+      await revise();
+      expect(viewport.scrollTop).toBe(scroll.bottom());
+      const content = viewport.firstElementChild!;
+      content.textContent = "copy this";
+      selection.selectAllChildren(content);
+      document.dispatchEvent(new Event("selectionchange"));
+      const reading = viewport.scrollTop;
+      scroll.grow(80);
+      await revise();
+      expect(viewport.scrollTop).toBe(reading);
+    } finally {
+      selection.removeAllRanges();
+      outside.remove();
+    }
+  });
+});
 
 // The integration test moves beyond the threshold; these cases cover a small upward
 // move and updates that arrive before the native movement or its scroll event.

@@ -58,7 +58,10 @@ test("authorizes registered and projectless scopes and preserves distinct turn I
     expect([id(1), id(2), id(3)]).toContain(params.threadId);
     if (params.threadId === id(1)) {
       return params.cursor
-        ? { data: [turn("older-original", "prefix NEEDLE.+ suffix")], nextCursor: null }
+        ? {
+            data: [turn("older-original", "a".repeat(511_990) + "prefix NEEDLE.+ suffix")],
+            nextCursor: null,
+          }
         : {
             data: [
               turn("newer-original", "prefix NEEDLE.+ suffix"),
@@ -93,7 +96,7 @@ test("authorizes registered and projectless scopes and preserves distinct turn I
       ["local-chat:", id(3), "other-original"],
     ]);
     expect(firstPage?.hits[1].snippet).toEqual({
-      before: "prefix ",
+      before: "…" + "a".repeat(49) + "prefix ",
       match: "NEEDLE.+",
       after: " suffix",
     });

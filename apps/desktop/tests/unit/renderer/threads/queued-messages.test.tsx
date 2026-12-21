@@ -158,3 +158,17 @@ test("edits via the shortcut or menu, ignores IME Enter, keeps Shift+Enter and d
   expect(document.activeElement).toBe(button("更多队列操作", row()));
   expect(row().textContent).toContain("report.csv");
 });
+
+test("shows live references without exposing their handles or implying a paused row still has them", async () => {
+  const entry: QueuedDraft = {
+    ...first,
+    imageCount: 0,
+    fileAttachments: undefined,
+    references: [{ kind: "skills", name: "review", handle: "local-reference" }],
+  };
+  await render({ entries: [entry] });
+  expect(row().querySelector(".resource-mention")?.textContent).toMatch(/review/i);
+  expect(row().outerHTML).not.toContain("local-reference");
+  await render({ entries: [{ ...entry, abandoned: true }] });
+  expect(row().querySelector(".resource-mention")).toBeNull();
+});

@@ -5,7 +5,7 @@ const png = "data:image/png;base64,iVBORw0KGgo=";
 const jpeg = "data:image/jpeg;base64,/9j/";
 
 test("accepts only bounded, signature-matched canonical inline inputs", () => {
-  expect([MAX_IMAGES, MAX_IMAGE_BYTES]).toEqual([2, 512 * 1024]);
+  expect([MAX_IMAGES, MAX_IMAGE_BYTES]).toEqual([20, 1024 * 1024]);
   expect(validateImageInputs(undefined)).toEqual([]);
   expect(validateImageInputs([])).toEqual([]);
   expect(validateImageInputs([png, jpeg])).toEqual([png, jpeg]);
@@ -22,7 +22,7 @@ test("accepts only bounded, signature-matched canonical inline inputs", () => {
     {},
     [null],
     Array(1),
-    [png, png, png],
+    Array(MAX_IMAGES + 1).fill(png),
     [sized(MAX_IMAGE_BYTES + 1)],
     ["C:\\private.png"],
     ["file:///private.png"],

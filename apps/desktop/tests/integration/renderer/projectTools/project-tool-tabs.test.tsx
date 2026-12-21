@@ -864,7 +864,7 @@ test("the workbench closes an empty side pane and restores the opener before reo
   expect(document.activeElement).toBe(find(`${launcher} input`));
 });
 
-test("new chat tabs use their initial layout, keep a manual split through first send, and leave existing chats alone", async () => {
+test("new chats open in split view unless launching a specific tool with full view enabled", async () => {
   localStorage.setItem("codexBun.tools.defaultFullView", "on");
   const show = (route: number, threadId: string | null) =>
     act(async () =>
@@ -890,6 +890,8 @@ test("new chat tabs use their initial layout, keep a manual split through first 
   await show(1, null);
   expect(expanded()).toBe("false");
   await named("显示标签页");
+  expect(expanded()).toBe("false");
+  await named("进入完整视图");
   expect(expanded()).toBe("true");
   await named("退出完整视图");
   await show(1, "first-send");
@@ -900,6 +902,13 @@ test("new chat tabs use their initial layout, keep a manual split through first 
   await show(2, "older-thread");
   expect(expanded()).toBe("false");
   await show(3, null);
+  expect(expanded()).toBe("false");
+  await named("关闭右侧栏");
+  await act(async () => {
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { code: "Backquote", ctrlKey: true, cancelable: true }),
+    );
+  });
   expect(expanded()).toBe("true");
   localStorage.setItem("codexBun.tools.defaultFullView", "off");
   await show(3, "next-first-send");

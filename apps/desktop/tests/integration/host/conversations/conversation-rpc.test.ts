@@ -606,7 +606,7 @@ test("invalid attachments are rejected before opening or reserving; image-only R
   const image = "data:image/png;base64,iVBORw0KGgo=";
   const invalid = `${image}private`;
   expect(() => workspace.submitMessage({ ...firstRequest, images: [invalid] })).toThrow(
-    /^Expected an inline PNG or JPEG image of at most 512 KiB$/,
+    /^Expected an inline PNG or JPEG image of at most 1 MiB$/,
   );
   expect(open).not.toHaveBeenCalled();
   expect(publish).not.toHaveBeenCalled();

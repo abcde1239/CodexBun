@@ -546,8 +546,8 @@ test("rejects bad, replayed-in-another-window, stale, or wrong-route handles bef
   expect(() => f.submit([handle], { text: " " })).toThrow(/text or images/);
   expect(() => f.submit([handle], { expectedThreadId: undefined })).toThrow(/明确当前会话/);
   expect(() => f.submit([handle], { expectedThreadId: resumed })).toThrow(/会话已切换/);
-  expect(() => f.submit([handle], { recoveredQueueId: "old" })).toThrow(/不能排队/);
-  expect(() => f.submit([handle], { continueFromTurnId: "old" })).toThrow(/不能排队/);
+  expect(() => f.submit([handle], { recoveredQueueId: "old" })).toThrow(/不支持引导/);
+  expect(() => f.submit([handle], { continueFromTurnId: "old" })).toThrow(/不支持引导/);
   expect(() => f.submit([handle], { options: { collaborationMode: "plan" } })).toThrow(
     /普通主聊天/,
   );
@@ -562,7 +562,7 @@ test("rejects bad, replayed-in-another-window, stale, or wrong-route handles bef
   expect(f.requests.map(({ method }) => method)).toEqual(["skills/list"]);
 });
 
-test("while a verified reference turn is active, reject resource handles on queue and steer RPCs", async () => {
+test("while a verified reference turn is active, revalidate queued references and still reject steering", async () => {
   const f = await fixture();
   const resourceHandles = await f.handles();
   f.submit(resourceHandles);
@@ -575,8 +575,13 @@ test("while a verified reference turn is active, reject resource handles on queu
     text: "follow up",
     resourceHandles,
   };
-  expect(() => f.host.queueMessage({ ...target, queuedRequestId: "queued" })).toThrow(/不能排队/);
-  await expect(f.host.steerTurn(target)).rejects.toThrow(/不能排队/);
+  expect(() =>
+    f.host.queueMessage({ ...target, queuedRequestId: "bad", resourceOffsets: [999] }),
+  ).toThrow();
+  expect(f.host.queueMessage({ ...target, queuedRequestId: "queued" })).toEqual({
+    queuedRequestId: "queued",
+  });
+  await expect(f.host.steerTurn(target)).rejects.toThrow(/不支持引导/);
   expect(() => f.submit(resourceHandles, { requestId: "busy", expectedThreadId: first })).toThrow(
     /already in progress/,
   );
@@ -585,6 +590,12 @@ test("while a verified reference turn is active, reject resource handles on queu
   ).toEqual(["turn/start"]);
   f.complete();
   await f.waitForEvent("completed");
+  await vi.waitFor(() =>
+    expect(f.requests.filter((r) => r.method === "turn/start")).toHaveLength(2),
+  );
+  const calls = f.requests.filter((r) => r.method === "turn/start");
+  expect(JSON.stringify(calls[1].params)).toContain("qa-plugin-skill");
+  f.complete();
 });
 
 test("a handle expiring during refresh cannot start a turn", async () => {

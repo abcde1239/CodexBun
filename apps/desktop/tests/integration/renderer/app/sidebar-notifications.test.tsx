@@ -12,6 +12,9 @@ import {
 } from "@renderer/features/threads/state/threadRunningStore";
 import { NotificationSettings } from "@renderer/features/settings/components/general/NotificationSettings";
 
+import type { ActivityView } from "@shared/conversation/liveActivity";
+let live: ActivityView[] = [];
+vi.mock("@renderer/features/app/hooks/useLiveActivity", () => ({ useLiveActivity: () => live }));
 const today = new Date(2026, 0, 15, 12);
 const yesterday = new Date(2026, 0, 14, 12);
 const directory = [
@@ -87,6 +90,7 @@ beforeEach(() => {
   vi.setSystemTime(today);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
+  live = [];
   vi.clearAllMocks();
   snapshot = [
     notice("first", "/beta", "same"),
@@ -123,7 +127,7 @@ test("the bell swaps the project list in place and Escape restores the trigger",
   expect(bell().getAttribute("aria-controls")).toBe(list().id);
   expect(container.querySelector(".sidebar-compose")?.closest("[hidden]")).toBeNull();
   expect(container.querySelector('[aria-label="搜索项目和会话"]')).toBeTruthy();
-  expect(row("当前聊天").getAttribute("aria-current")).toBe("true");
+  expect(row("当前聊天")).toBeUndefined();
   expect(list().querySelectorAll('[aria-label="未读"]')).toHaveLength(2);
   await act(async () => {
     filter().focus();
@@ -146,7 +150,7 @@ test("activity routes across projects and local sessions, persists reads per thr
   await render();
   await click(row("发布计划"));
   expect(actions.onOpenProject).toHaveBeenCalledExactlyOnceWith("/beta", "same");
-  expect(row("发布计划").closest("section")?.getAttribute("aria-label")).toBe("昨天");
+  expect(row("发布计划")).toBeUndefined();
   expect(bell().getAttribute("aria-label")).toContain("1 个未读会话");
   await click(filter());
   expect(row("发布计划")).toBeUndefined();
@@ -161,7 +165,7 @@ test("activity routes across projects and local sessions, persists reads per thr
   });
   await click(bell());
   expect(row("发布计划").querySelector('[aria-label="未读"]')).toBeTruthy();
-  expect(row("草稿").querySelector('[aria-label="未读"]')).toBeNull();
+  expect(row("草稿")).toBeUndefined();
 });
 
 test("the badge setting affects the bell while live running and unread indicators follow each thread", async () => {
@@ -177,12 +181,71 @@ test("the badge setting affects the bell while live running and unread indicator
     release = store.getState().publish("/alpha", "same");
     releaseSecond = store.getState().publish("/alpha", "same");
   });
-  expect(row("当前聊天").closest("section")?.getAttribute("aria-label")).toBe("优先事项");
+  expect(row("当前聊天").closest("section")?.getAttribute("aria-label")).toBe("项目");
   expect(row("当前聊天").querySelector('[aria-label="会话运行中"]')).toBeTruthy();
   await act(async () => release());
   expect(row("当前聊天").querySelector('[aria-label="会话运行中"]')).toBeTruthy();
   await act(async () => releaseSecond());
-  expect(row("当前聊天").querySelector('[aria-label="会话运行中"]')).toBeNull();
+  expect(row("当前聊天")).toBeUndefined();
   await click(badgeSwitch);
   expect(bell().querySelector(".sidebar-notifications-dot")).toBeTruthy();
+});
+
+test("pins active projects and individual chats once and routes a side chat to its parent", async () => {
+  localStorage.setItem(
+    "codexBun.sidebarPins.v1",
+    JSON.stringify([
+      { path: "/alpha", threadId: null, title: "Alpha" },
+      { path: "/beta", threadId: "same", title: "Beta" },
+    ]),
+  );
+  live = [
+    { path: "/alpha", thread: "same", status: "running", at: 1 },
+    { path: "/alpha", thread: "side", sideParent: "same", status: "question", at: 2 },
+  ];
+  const onActivity = vi.fn(async () => true);
+  await render({ onActivity });
+  await click(bell());
+  expect(bell().textContent).toBe("1");
+  const pinned = list().querySelector('[aria-label="置顶"]')!;
+  expect(pinned.querySelectorAll(".sidebar-activity-row")).toHaveLength(3);
+  expect(list().querySelectorAll(".sidebar-activity-row")).toHaveLength(4);
+  expect(row("当前聊天").getAttribute("aria-current")).toBe("true");
+  const folder = pinned.querySelector<HTMLButtonElement>(".sidebar-activity-folder")!;
+  await click(folder);
+  expect(row("当前聊天")).toBeUndefined();
+  await click(folder);
+  await click(row("侧聊等待回答"));
+  expect(onActivity).toHaveBeenCalledWith("/alpha", "side", "same");
+});
+
+test("clips long project groups and removes archived notices and pending prompts together", async () => {
+  snapshot = [notice("old", "/alpha", "archived")];
+  live = [
+    { path: "/alpha", thread: "archived", status: "approval", at: 11 },
+    ...Array.from({ length: 9 }, (_, i) => ({
+      path: "/alpha",
+      thread: `t${i}`,
+      status: "running" as const,
+      at: i,
+    })),
+  ];
+  await render({
+    navigation: { ...navigation, archivedThreads: [{ id: "archived", title: "Archived" }] },
+  });
+  expect(bell().querySelector(".sidebar-activity-count,.sidebar-notifications-dot")).toBeNull();
+  await click(bell());
+  const count = () => list().querySelectorAll(".sidebar-activity-running").length;
+  expect(count()).toBe(8);
+  await click(row("显示更多"));
+  expect(count()).toBe(9);
+  await click(row("收起"));
+  expect(count()).toBe(8);
+});
+test("a failed navigation does not consume a notification", async () => {
+  await render({ onActivity: async () => false });
+  await click(bell());
+  await click(row("发布计划"));
+  expect(list().querySelector('[role="status"]')?.textContent).toBe("无法打开会话");
+  expect(bell().getAttribute("aria-label")).toContain("2 个未读会话");
 });

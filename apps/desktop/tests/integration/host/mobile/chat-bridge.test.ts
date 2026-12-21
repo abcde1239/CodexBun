@@ -101,7 +101,7 @@ it("exposes a side approval on its own mobile route and rejects history and send
     });
     await expect(list()).resolves.toEqual([main]);
   } finally {
-    host.close();
+    await host.close();
   }
 });
 
@@ -144,7 +144,7 @@ it("coalesces progress for a stalled reader and delivers the final snapshot once
       },
     ]);
   } finally {
-    h.close();
+    await h.close();
     vi.useRealTimers();
   }
 });
@@ -222,7 +222,7 @@ it("binds control to the live operation, thread and permission and deduplicates 
     });
     await expect(h.dispatch(control)).rejects.toThrow();
   } finally {
-    h.close();
+    await h.close();
   }
 });
 
@@ -258,7 +258,7 @@ it("keeps an existing share when discovery temporarily misses it and removes it 
     await h.dispatch(query);
     await expect(h.dispatch({ action: "history", route: a.id })).rejects.toThrow();
   } finally {
-    h.close();
+    await h.close();
   }
 });
 
@@ -467,7 +467,7 @@ it("only serves linked files for the issuing thread of a still shared project", 
     await expect(bridge.dispatch(officeRequest)).rejects.toThrow();
     await expect(bridge.dispatch(markdownRequest)).rejects.toThrow();
   } finally {
-    bridge.close();
+    await bridge.close();
     rmSync(root, { recursive: true, force: true });
   }
 });
@@ -792,7 +792,7 @@ it("pages back to an editable saved prompt without dropping rows or enabling str
       "mobile",
     );
   } finally {
-    bridge.close();
+    await bridge.close();
   }
 });
 
@@ -844,7 +844,7 @@ it("binds edit receipts to the original message and latest turn and replays a su
     await expect(bridge.dispatch(stale)).resolves.toMatchObject({ status: "failed" });
     expect(submitMessage).toHaveBeenCalledTimes(1);
   } finally {
-    bridge.close();
+    await bridge.close();
   }
 });
 it("projects only recent prompts and assistant text, never structured tools or raw engine IDs", async () => {
@@ -878,7 +878,7 @@ it("projects only recent prompts and assistant text, never structured tools or r
       ],
     });
   } finally {
-    bridge.close();
+    await bridge.close();
   }
 });
 it("lists untouched and empty projects, skips archived rows and drops stale routes", async () => {
@@ -1209,7 +1209,7 @@ it("preserves pre-turn rejections across restart and keeps turn failures distinc
     const failed = { status: "failed", reply: "", turnAccepted: true };
     await expect(bridge.dispatch({ ...started, action: "progress" })).resolves.toEqual(failed);
 
-    bridge.close();
+    await bridge.close();
     modelAvailable = true;
     bridge = start();
     expect(await register()).toBe(route);
@@ -1230,7 +1230,7 @@ it("preserves pre-turn rejections across restart and keeps turn failures distinc
     await expect(bridge.dispatch(mismatch)).resolves.toEqual(rejected);
     expect(submitMessage).toHaveBeenCalledTimes(3);
   } finally {
-    bridge.close();
+    await bridge.close();
     rmSync(root, { recursive: true, force: true });
   }
 });
@@ -1293,7 +1293,7 @@ it("accepts 1000 completed operations and rejects replay after eviction or host 
       });
     }
     await expect(bridge.dispatch(send(1000))).resolves.toMatchObject({ status: "pending" });
-    bridge.close();
+    await bridge.close();
     bridge = start();
     expect(await register()).toBe(route);
     await expect(bridge.dispatch(send(0))).resolves.toMatchObject({ status: "completed" });
@@ -1309,7 +1309,7 @@ it("accepts 1000 completed operations and rejects replay after eviction or host 
     });
     expect(submitMessage).toHaveBeenCalledTimes(1256);
   } finally {
-    bridge.close();
+    await bridge.close();
     rmSync(root, { recursive: true, force: true });
   }
 }, 30000);
@@ -1355,7 +1355,7 @@ it("recovers acknowledged creates and resumes only a checkpointed engine thread 
     const unknown = { ...recover, op: "thread-before-checkpoint", text: "Unknown" };
     await expect(bridge.dispatch(recover)).rejects.toThrow();
     await expect(bridge.dispatch(unknown)).rejects.toThrow();
-    bridge.close();
+    await bridge.close();
     bridge = setup();
     expect(await bridge.dispatch(add)).toEqual(row);
     expect(project).toHaveBeenCalledOnce();
@@ -1366,7 +1366,7 @@ it("recovers acknowledged creates and resumes only a checkpointed engine thread 
     expect(engineStart).toHaveBeenCalledTimes(2);
     await expect(bridge.dispatch({ ...recover, text: "Other" })).rejects.toThrow();
   } finally {
-    bridge.close();
+    await bridge.close();
     rmSync(root, { recursive: true, force: true });
   }
 });
@@ -1477,7 +1477,7 @@ it("resolves structured historical resources exactly in their original phone thr
     await expect(raced).rejects.toThrow();
     expect(browse).toHaveBeenCalledTimes(3);
   } finally {
-    h.close();
+    await h.close();
   }
 });
 
@@ -1558,6 +1558,96 @@ it("keeps an opaque phone cursor across engine pages and refuses forged receipts
       bridge.dispatch({ action: "timeline", route, text: "engine-token" }),
     ).rejects.toThrow();
   } finally {
-    bridge.close();
+    await bridge.close();
+  }
+});
+
+it("paginates full mobile prompts without making longer desktop previews editable", () => {
+  const texts = ["a", "b", "c", "d"].map((c) => c.repeat(32768));
+  texts.push("x".repeat(32767) + "🐇");
+  const turns = readHistory(
+    id,
+    texts.map((text, i) => ({
+      id: String(i),
+      status: "completed",
+      items: [{ id: String(i), type: "userMessage", content: [{ type: "text", text }] }],
+    })),
+  );
+  const page = timelinePage(
+    turns,
+    () => other,
+    undefined,
+    () => id,
+  );
+  expect(page.lines.at(-1)).toMatchObject({ truncated: true, text: "x".repeat(32767) });
+  expect(page.lines.at(-1)).not.toHaveProperty("editKey");
+  expect(page.before).toBeTruthy();
+  let cursor = page.before;
+  const all = [...page.lines];
+  while (cursor && all.length < texts.length) {
+    const next = timelinePage(
+      turns,
+      () => other,
+      cursor,
+      () => id,
+    );
+    expect(next.lines.length).toBeGreaterThan(0);
+    all.unshift(...next.lines);
+    cursor = next.before;
+  }
+  expect(all.slice(0, -1)).toMatchObject(
+    texts.slice(0, -1).map((text) => ({ text, editKey: other })),
+  );
+  expect(cursor).toBeUndefined();
+});
+it("projects current activity independently of notification delivery and removes archived targets", async () => {
+  const threads = [{ id, title: "Thread" }];
+  let archived = false;
+  const host = chatBridge(
+    { getProjectThreads: async () => ({ threads }), submitMessage: vi.fn() },
+    {
+      savedPaths: () => [path],
+      projectThreads: () => ({
+        activeThreadId: id,
+        threads,
+        overrides: archived ? [{ id, archivedTitle: "Thread" }] : [],
+      }),
+    },
+    vi.fn(),
+  );
+  const read = async () =>
+    (
+      (await host.dispatch({
+        action: "projects",
+      })) as import("@codexbun/mobile-protocol/chats").ProjectEntry[]
+    )[0];
+  try {
+    const source = { requestId: "req", workspacePath: path };
+    const ref = { threadId: id, turnId: "t" };
+    host.observe({ ...source, event: { ...ref, type: "turn" } });
+    host.observe({
+      ...source,
+      event: {
+        ...ref,
+        type: "planQuestionRequested",
+        itemId: "i",
+        questionKey: "private",
+        questions: [],
+      },
+    });
+    const project = await read();
+    const [route] = (await host.dispatch({ action: "threads", route: project.id })) as {
+      id: string;
+    }[];
+    expect(project.activities).toMatchObject([
+      { id: route.id, name: "Thread", status: "question" },
+    ]);
+    expect(JSON.stringify(project)).not.toContain("private");
+    host.observe({ ...source, event: { ...ref, type: "completed" } });
+    expect((await read()).activities?.[0].status).toBe("completed");
+    archived = true;
+    expect((await read()).activities).toBeUndefined();
+  } finally {
+    await host.close();
   }
 });

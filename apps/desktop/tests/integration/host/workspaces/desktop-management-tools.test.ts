@@ -552,8 +552,13 @@ test("session search stays within the registered project and returns literal mat
       {
         turnId: "source-turn",
         prompt: "No match in this prompt.",
-        replies: [{ id: "reply", text: `${"a".repeat(120)} [Needle] ${"z".repeat(120)}` }],
+        replies: [{ id: "reply", text: `${"a".repeat(511995)} [Needle] ${"z".repeat(120)}` }],
       },
+      ...Array.from({ length: 130 }, (_, i) => ({
+        turnId: `later-${i}`,
+        prompt: "recent",
+        replies: [],
+      })),
     ];
   });
   const confirm = vi.fn();

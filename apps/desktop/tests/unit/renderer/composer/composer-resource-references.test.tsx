@@ -210,7 +210,7 @@ test("cap keeps the name action available but prevents a ninth reference", async
 });
 
 test.each(["queue", "steer"])(
-  "selected references block active %s and its alternate menu path",
+  "selected references always queue instead of steering under %s",
   async (intent) => {
     localStorage.setItem(runningIntentKey, intent);
     await render({
@@ -219,15 +219,10 @@ test.each(["queue", "steer"])(
       pending: true,
       onStop: vi.fn(),
     });
-    expect(action().disabled).toBe(true);
+    expect(action().disabled).toBe(false);
+    expect(action().getAttribute("aria-label")).toBe("排队发送");
     await key("Enter");
-    await act(async () => {
-      locate("添加文件等内容")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
-    });
-    expect(locate("排队发送")).toBeUndefined();
-    expect(locate("引导当前回复")).toBeUndefined();
-    expect(locate("停止回复")).toBeDefined();
-    expect(onQueue).not.toHaveBeenCalled();
+    expect(onQueue).toHaveBeenCalledOnce();
     expect(onSteer).not.toHaveBeenCalled();
     expect(onSend).not.toHaveBeenCalled();
   },
@@ -288,16 +283,15 @@ test("an image alone meets the existing content requirement with a reference", a
   );
 });
 
-test("a pending send locks and keeps the submitted chips visible until settlement", async () => {
+test("a pending send hides submitted chips and prevents resubmission until settlement", async () => {
   const receipt = Promise.withResolvers<boolean>();
   onSend.mockReturnValueOnce(receipt.promise);
   await render({ initialRefs: [skill], initialDraft: "question" });
   await key("Enter");
   expect(onSend).toHaveBeenCalledExactlyOnceWith([], undefined, [skill]);
   await render({ resourceReferences: [app] });
-  expect(locate("移除技能引用 Review")?.disabled).toBe(true);
+  expect(locate("移除技能引用 Review")).toBeUndefined();
   expect(locate("移除应用引用 Calendar")).toBeUndefined();
-  await click("移除技能引用 Review");
   await key("Enter");
   expect(onChange).not.toHaveBeenCalled();
   expect(onSend).toHaveBeenCalledTimes(1);

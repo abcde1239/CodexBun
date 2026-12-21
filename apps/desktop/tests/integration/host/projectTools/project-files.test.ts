@@ -419,3 +419,43 @@ test("accepts the exact byte limit and rejects oversized, binary and invalid UTF
     await expect(readProjectFile(project, "data")).rejects.toThrow("纯文本");
   }
 });
+
+test("pages large text without breaking UTF-8 or allowing partial writes or hidden private keys", async () => {
+  const text = "x".repeat(128 * 1024 - 1) + "🐇下一页";
+  const path = join(project, "large.txt");
+  await writeFile(path, text);
+  const first = await readProjectFilePreview(project, "large.txt");
+  const next = await readProjectFilePreview(project, "large.txt", undefined, 1);
+  if (!("pageText" in first) || !("pageText" in next)) throw Error("expected pages");
+  expect(first.pageText + next.pageText).toBe(text);
+  expect(next.page).toBe(2);
+  await writeFile(path, "a".repeat(128 * 1024 - 1) + "🐇");
+  expect(await readProjectFilePreview(project, "large.txt", undefined, 1)).toMatchObject({
+    pageText: "🐇",
+  });
+  await writeFile(path, "a".repeat(128 * 1024) + "\uFEFF末页");
+  expect(await readProjectFilePreview(project, "large.txt", undefined, 1)).toMatchObject({
+    pageText: "\uFEFF末页",
+  });
+  await expect(readProjectFilePreview(project, "large.txt", undefined, 2)).rejects.toThrow();
+  await writeFile(path, text + "\n-----BEGIN PRIVATE KEY-----");
+  await expect(readProjectFilePreview(project, "large.txt")).rejects.toThrow();
+});
+
+test("blocks firmware and programs before image detection, paging or text editing", async () => {
+  for (const [name, data] of [
+    ["firmware.HEX", "x".repeat(140000)],
+    ["program.exe", Buffer.from("89504e470d0a1a0a", "hex")],
+    ["plugin.so.1", "plain"],
+    ["renamed.txt", ":00000001FF\n"],
+    ["program", "MZexample"],
+    ["program.pdf", "MZ%PDF-1.6"],
+    ["lib", Buffer.from("7f454c46", "hex")],
+  ] as const) {
+    await writeFile(join(project, name), data);
+    await expect(readProjectFilePreview(project, name)).rejects.toThrow("不支持");
+    await expect(readProjectFile(project, name)).rejects.toThrow();
+  }
+  await writeFile(join(project, "hex.ts"), "const color = '#fff';");
+  expect(await readProjectFilePreview(project, "hex.ts")).toHaveProperty("text");
+});

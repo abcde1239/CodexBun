@@ -74,11 +74,12 @@ test("bound drafts retain explicit references; history and live turns show their
     .mockResolvedValue(history)
     .mockResolvedValueOnce(history)
     .mockResolvedValueOnce([]);
-  const mount = async (id: string) => {
+  const mount = async (id: string, draftHandoff?: ComponentProps<typeof Chat>["draftHandoff"]) => {
     await act(async () =>
       root.render(
         <Chat
           key={id}
+          draftHandoff={draftHandoff}
           route={{ id: 1, foreground: true, savedThreadId: id, onRetentionChange: () => {} }}
           registeredProject
           threadDraft={{ key: id, threadId: id, drafts }}
@@ -127,7 +128,12 @@ test("bound drafts retain explicit references; history and live turns show their
     });
     const requestId = vi.mocked(submitMessage).mock.calls.at(-1)![0].requestId;
     const receive = vi.mocked(subscribeConversation).mock.calls.at(-1)![0];
-    expect(controls.resourceReferences).toEqual(references);
+    expect(controls.draft).toBe("");
+    expect(controls.resourceReferences ?? []).toEqual([]);
+    expect(drafts.has("a")).toBe(false);
+    await mount("a", { id: 42, text: "from plugin", reference: plugin });
+    expect(controls.draft).toBe("from plugin");
+    expect(controls.resourceReferences).toEqual([plugin]);
     await act(async () => {
       controls.onEdit("new text");
       receive({
@@ -137,7 +143,7 @@ test("bound drafts retain explicit references; history and live turns show their
       });
     });
     expect(controls.draft).toBe("new text");
-    expect(controls.resourceReferences ?? []).toEqual([]);
+    expect(controls.resourceReferences).toEqual([plugin]);
     expect(labels().slice(-2)).toEqual(["Canvas", "Atlas"]);
     const bubble = [...el.querySelectorAll(".chat-prompt")].at(-1)!;
     expect(bubble.textContent).toBe("Canvasuse Atlasatlas");

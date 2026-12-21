@@ -131,6 +131,7 @@ test("retains a dropped file on side-chat failure and sends a file-only turn on 
   await vi.waitFor(() => expect(form.querySelector(".composer-attachment")).not.toBeNull());
   expect(form.querySelector('.loading-skeleton[data-scene="control"]')).toBeNull();
   await click("submit");
+  expect(form.querySelector(".composer-attachment")).toBeNull();
   expect(container.querySelector(".sidechat-turn .user-file-attachment")?.textContent).toBe(
     "notes.txt",
   );

@@ -252,3 +252,25 @@ test("paginates the last successful file search after a new search fails", async
   expect(element.querySelector(".project-file-search ul")?.textContent).toContain("甲.txt");
   expect(element.querySelector(".project-file-search ul")?.textContent).toContain("乙.txt");
 });
+
+test("keeps large text pages read-only and resets the cursor when changing files", async () => {
+  const base = { relativePath: "甲.txt", pageCount: 2 };
+  preview
+    .mockResolvedValueOnce({ ...base, pageText: "one", page: 1 })
+    .mockResolvedValueOnce({ ...base, pageText: "two", page: 2 })
+    .mockResolvedValueOnce({ relativePath: "乙.txt", text: "small" });
+  await render("当前");
+  await click("甲.txt");
+  const buttons = () =>
+    element.querySelectorAll<HTMLButtonElement>(".document-reader-controls button");
+  expect(buttons()[0].disabled).toBe(true);
+  expect(element.querySelector("pre")?.textContent).toBe("one");
+  await act(async () => buttons()[1].click());
+  expect(preview).toHaveBeenLastCalledWith("当前", "甲.txt", undefined, 1);
+  expect(element.querySelector("pre")?.textContent).toBe("two");
+  expect(buttons()[1].disabled).toBe(true);
+  expect(element.querySelector(".project-file-preview textarea")).toBeNull();
+  await click("乙.txt");
+  expect(preview).toHaveBeenLastCalledWith("当前", "乙.txt");
+  expect(buttons()).toHaveLength(0);
+});

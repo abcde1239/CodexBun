@@ -142,7 +142,7 @@ test.each([
   ["unsupported image MIME", file("file.svg", "image/svg+xml")],
   ["empty file", file("empty.png", "image/png", [])],
   [
-    "over the byte limit",
+    "oversized invalid image without a decoder",
     new File([new Uint8Array(MAX_IMAGE_BYTES + 1)], "large.png", { type: "image/png" }),
   ],
 ])("rejects %s before reading, leaving the previous draft intact", async (_label, invalid) => {
@@ -158,17 +158,52 @@ test.each([
   expect(draft().error).toBe("");
 });
 
-test("a claimed PNG with JPEG bytes rejects the entire batch; cancelling the picker is a no-op", async () => {
+test("oversized screenshots are fitted before encoding the inline attachment", async () => {
+  const close = vi.fn();
+  const drawImage = vi.fn();
+  vi.stubGlobal(
+    "createImageBitmap",
+    vi.fn(async () => ({ width: 3840, height: 2160, close })),
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    drawImage,
+    fillRect: vi.fn(),
+  } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done, type) => {
+    done(
+      type === "image/jpeg"
+        ? file("small.jpg", type, jpeg)
+        : new Blob([new Uint8Array(MAX_IMAGE_BYTES + 1)], { type }),
+    );
+  });
+  const screenshot = new File(
+    [Uint8Array.from(png), new Uint8Array(MAX_IMAGE_BYTES)],
+    "screen.png",
+    { type: "image/png" },
+  );
+  await act(async () => draft().add([screenshot]));
+  expect(draft().error).toBe("");
+  expect(draft().images[0]).toMatchObject({
+    name: "screen.png",
+    url: "data:image/jpeg;base64,/9j/2Q==",
+  });
+  expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 2560, 1440);
+  expect(close).toHaveBeenCalledOnce();
+  expect(screenshot.size).toBeGreaterThan(MAX_IMAGE_BYTES);
+});
+
+test("a claimed PNG with JPEG bytes does not discard valid siblings; cancelling the picker is a no-op", async () => {
   await act(async () => draft().add([file(), file("fake.png", "image/png", jpeg)]));
   expect(draft().error).not.toBe("");
-  expect(draft().images).toEqual([]);
+  expect(draft().images).toHaveLength(1);
+  expect(draft().error).toContain("跳过 1 项");
   expect(draft().reading).toBe(false);
   const error = draft().error;
   await act(async () => draft().add([]));
   expect(draft().error).toBe(error);
   await act(async () => draft().add([file()]));
   expect(draft().error).toBe("");
-  expect(draft().images).toHaveLength(1);
+  expect(draft().images).toHaveLength(2);
 });
 
 test("read errors release reserved slots, preserve existing images and end the reading state", async () => {
@@ -193,6 +228,8 @@ test("read errors release reserved slots, preserve existing images and end the r
 });
 
 test("concurrent adds reserve capacity and merge in selection order, not completion order", async () => {
+  const prior = Array.from({ length: 18 }, (_, i) => file(String(i)));
+  await act(async () => draft().add(prior));
   const held = holdReads();
   const first = await begin([file("first")]);
   const second = await begin([file("second")]);
@@ -208,7 +245,11 @@ test("concurrent adds reserve capacity and merge in selection order, not complet
     await held[0].finish();
     await first.done;
   });
-  expect(draft().images.map(({ name }) => name)).toEqual(["first", "second"]);
+  expect(
+    draft()
+      .images.slice(-2)
+      .map(({ name }) => name),
+  ).toEqual(["first", "second"]);
   expect(draft().reading).toBe(false);
 });
 
@@ -307,8 +348,8 @@ test("chat locks navigation while reading or holding an image-only draft and unl
     text: "",
     images: ["data:image/png;base64,iVBORw0KGgo="],
   });
-  // A transport receipt is not a successful policy check or a started turn.
-  expect(container.querySelector(".composer-attachments")).not.toBeNull();
+  // Hidden immediately, but retained until the scoped turn starts.
+  expect(container.querySelector(".composer-attachments")).toBeNull();
   expect(onNavigationLock).toHaveBeenLastCalledWith(expect.stringContaining("回合进行中"));
   const requestId = vi.mocked(submitMessage).mock.calls[0][0].requestId;
   const receive = vi.mocked(subscribeConversation).mock.lastCall![0];
@@ -429,7 +470,9 @@ test("uses the same draft for picked and pasted files, previews safely, and reta
     type: "image/jpeg",
   });
   await act(async () => paste({ files: [oversized], types: ["Files"] }));
-  expect(container.textContent).toMatch(/album\.jpg.*512 KiB.*缩小图片或压缩/);
+  expect(container.textContent).not.toContain("512 KiB");
+  expect(container.querySelector(".composer-feedback")).toBeNull();
+  expect(document.querySelector(".app-notification")?.textContent).toContain("无法添加");
   expect(reads).toHaveLength(2);
 });
 
@@ -479,6 +522,8 @@ test("shows the mixed main input before its receipt and keeps the mixed steer in
   }
   await draftInput("Original text", firstImage.file, "first", 0);
   await clickSend();
+  expect(editor.value).toBe("");
+  expect(container.querySelector(".composer-attachments")).toBeNull();
   const [request] = vi.mocked(submitMessage).mock.lastCall!;
   expect(request).toMatchObject({
     text: "Original text",
@@ -524,6 +569,8 @@ test("shows the mixed main input before its receipt and keeps the mixed steer in
   const existing = container.querySelector(".chat-reply");
   await draftInput("More text", steerImage.file, "steer", 2);
   await clickSend();
+  expect(editor.value).toBe("");
+  expect(container.querySelector(".composer-attachments")).toBeNull();
   expect(steerTurn).toHaveBeenCalledExactlyOnceWith({
     ...target,
     workspacePath,
@@ -694,4 +741,40 @@ test("opens each live PDF by its acknowledged turn-wide index before restoring h
   }
   expect(openDocument).toHaveBeenCalledTimes(3);
   expect(history).toHaveBeenCalledTimes(historyReads);
+});
+
+test.each([
+  ["webp", "RIFF1234WEBP"],
+  ["bmp", "BM1234567890"],
+  ["avif", "1234ftypavif"],
+])("only decodes signed %s sources, then validates the PNG replacement", async (ext, header) => {
+  const close = vi.fn();
+  const decode = vi.fn(async () => ({ width: 16, height: 16, close }));
+  vi.stubGlobal("createImageBitmap", decode);
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    drawImage: vi.fn(),
+  } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) => done(file()));
+  const source = new File([header], `source.${ext}`, { type: "application/octet-stream" });
+  await act(async () => draft().add([file(`fake.${ext}`, `image/${ext}`), source, file()]));
+  expect(decode).toHaveBeenCalledExactlyOnceWith(source);
+  expect(close).toHaveBeenCalledOnce();
+  expect(draft().images.map((image) => image.name)).toEqual([source.name, "test.png"]);
+  expect(draft().images[0].url).toMatch(/^data:image\/png;/);
+  expect(draft().error).toContain("跳过 1 项");
+});
+
+test.each([
+  ["firmware.hex", "readable"],
+  ["renamed.txt", ":00000001FF"],
+  ["app.EXE", "plain"],
+])("shows only attachment metadata for %s", async (name, body) => {
+  stubDialog();
+  await act(async () => draft().add([new File([body], name, { type: "text/plain" })]));
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>(".composer-file-preview")!.click(),
+  );
+  const dialog = document.querySelector(".draft-file-preview");
+  expect(dialog?.textContent).toContain(name);
+  expect(dialog?.querySelector("pre")).toBeNull();
 });

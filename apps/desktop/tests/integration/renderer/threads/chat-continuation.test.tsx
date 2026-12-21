@@ -169,11 +169,11 @@ test("retries a rejected continuation in the same thread with a fresh request an
     });
   });
   const details = container.querySelector<HTMLDetailsElement>("details.turn-connection")!;
-  expect(details.open).toBe(false);
+  expect(details.open).toBe(true);
+  expect(details.textContent).toContain("HTTP 502 · 上游连接握手失败。");
   expect(details.querySelector("summary")?.textContent).toBe("正在重新连接 2/5");
   await act(async () => details.querySelector("summary")!.click());
-  expect(details.open).toBe(true);
-  expect(details.textContent).toContain("HTTP 502");
+  expect(details.open).toBe(false);
   await act(async () =>
     receive({
       workspacePath,
@@ -301,6 +301,9 @@ test("opens saved child history from the right summary, sends explicitly read-on
   const button = (text: string) =>
     [...container.querySelectorAll("button")].find((entry) => entry.textContent === text);
   await act(async () => root.render(<Workbench />));
+  const summary = container.querySelector<HTMLButtonElement>(".thread-summary-trigger")!;
+  expect(summary.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => summary.click());
   await act(async () =>
     container.querySelector<HTMLButtonElement>(".thread-summary-agent-overview")!.click(),
   );

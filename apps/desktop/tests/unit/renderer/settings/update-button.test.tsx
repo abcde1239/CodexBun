@@ -38,6 +38,19 @@ test("the corner only reads status and routes independent app and managed engine
     expect(host.textContent).toContain("重启并更新");
     await act(async () => publishCliUpdate({ phase: "updating", version: "0.2.0" }));
     expect(host.textContent).toContain("正在更新至 0.2.0");
+    const trigger = host.querySelector<HTMLButtonElement>(".workbench-update")!;
+    const panel = host.querySelector<HTMLElement>("[popover]")!;
+    const rect = vi
+      .spyOn(trigger, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(18, 640, 26, 26));
+    await act(async () => {
+      panel.dispatchEvent(Object.assign(new Event("toggle"), { newState: "open" }));
+    });
+    expect(panel.style.top).toBe("auto");
+    rect.mockReturnValue(new DOMRect(12, 18, 26, 26));
+    window.dispatchEvent(new Event("resize"));
+    expect(panel.style.top).toBe("52px");
+    expect(panel.style.left).toBe("12px");
     const rows = host.querySelectorAll<HTMLButtonElement>("[popover] button");
     expect(rows).toHaveLength(2);
     await act(async () => rows[0].click());

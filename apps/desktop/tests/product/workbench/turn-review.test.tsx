@@ -265,6 +265,10 @@ test("conversation summary opens a real repository tab, not turn review, and doe
       });
     await act(async () => root.render(<Home {...props} navigation={navigation("thread-a")} />));
     expect(trigger().getAttribute("aria-controls")).toBe(surface().id);
+    expect(surface().hidden).toBe(true);
+    expect(getGitWorktreeStatus).not.toHaveBeenCalled();
+    await click(trigger());
+    expect(summary().querySelector(".thread-summary-title")?.textContent).toBe("摘要");
     expect(surface().hidden).toBe(false);
     expect(getGitWorktreeStatus).toHaveBeenCalledWith("demo");
     const composer = host.querySelector<HTMLTextAreaElement>(".composer textarea")!;
@@ -344,7 +348,7 @@ test("conversation summary opens a real repository tab, not turn review, and doe
     await act(async () =>
       root.render(<Home {...props} navigation={navigation("thread-b")} selectionVersion={1} />),
     );
-    expect(surface().hidden).toBe(false);
+    expect(surface().hidden).toBe(true);
     await act(async () =>
       root.render(<Home {...props} navigation={navigation("thread-a")} selectionVersion={2} />),
     );
@@ -369,6 +373,9 @@ test("session sources survive Git errors but never follow navigation to another 
           selectionVersion={version}
         />,
       ),
+    );
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>(".thread-summary-trigger")!.click(),
     );
     return host.querySelector<HTMLElement>(".thread-summary")!;
   };
@@ -510,6 +517,7 @@ test("summary opens an explicit child through the selected route and restores th
       return true;
     });
     await act(async () => render(parent, 0));
+    await act(async () => trigger().click());
     const childGroup = () =>
       host.querySelector<HTMLButtonElement>(".thread-summary-child-group button")!;
     expect(childGroup().getAttribute("aria-expanded")).toBe("false");
@@ -586,7 +594,7 @@ test("an empty automatic summary takes no space; manual choice wins over delayed
 });
 
 test.each([false, true])(
-  "Git changes open with the transcript only within the first-paint budget (slow: %s)",
+  "Git changes load only on demand and do not move the transcript (slow: %s)",
   async (slow) => {
     const { root, host, props, cleanup } = setup();
     const git = Promise.withResolvers<Awaited<ReturnType<typeof getGitWorktreeStatus>>>();
@@ -611,8 +619,10 @@ test.each([false, true])(
       const reading = transcript();
       expect(reading.textContent).toContain("restored");
       expectSummaryOpen(false);
+      expect(getGitWorktreeStatus).not.toHaveBeenCalled();
+      await act(async () => trigger().click());
       await act(async () => vi.advanceTimersByTimeAsync(slow ? 251 : 249));
-      expectSummaryOpen(false);
+      expectSummaryOpen(true);
       await act(async () =>
         git.resolve({
           isRepository: true,
@@ -621,12 +631,8 @@ test.each([false, true])(
           truncated: false,
         }),
       );
-      expectSummaryOpen(!slow);
+      expectSummaryOpen(true);
       expect(transcript()).toBe(reading);
-      if (slow) {
-        await act(async () => trigger().click());
-        expectSummaryOpen(true);
-      }
       expect(surface().querySelector(".thread-summary-repo")?.textContent).toContain("main");
     } finally {
       try {

@@ -102,6 +102,8 @@ test("reopens an image-only row without writing or consuming it, and persists ta
   expect(files[0]).toMatch(/^[a-f0-9]{64}\.json$/u);
   const file = join(root, files[0]!);
   const before = readFileSync(file);
+  expect(before.toString()).not.toContain(png);
+  expect(readdirSync(root).filter((name) => name.endsWith(".payload"))).toHaveLength(1);
   const reopened = createQueueJournal(root);
   const restored = reopened.list(workspace, "thread");
   expect(restored).toEqual([saved]);
@@ -111,6 +113,7 @@ test("reopens an image-only row without writing or consuming it, and persists ta
   expect(reopened.list(workspace, "thread")).toEqual([saved]);
   expect(readFileSync(file)).toEqual(before);
   expect(reopened.take(workspace, "thread", saved.id)).toEqual(saved);
+  expect(readdirSync(root).some((name) => name.endsWith(".payload"))).toBe(false);
   const again = createQueueJournal(root);
   expect(again.list(workspace, "thread")).toEqual([]);
   expect(() => again.take(workspace, "thread", saved.id)).toThrow("未找到");
@@ -141,7 +144,9 @@ test("recovers file-only queue payloads and rejects changed or path-bearing atta
   const fileName = join(root, journalFiles()[0]!);
   const valid = readFileSync(fileName, "utf8");
   const corrupt = JSON.parse(valid);
-  corrupt.rows[0].attachments[0].path = workspace;
+  expect(valid).not.toContain(file.base64);
+  expect(corrupt.rows[0].payloadId).toMatch(/^[a-f0-9]{64}$/);
+  corrupt.rows[0].payloadId = "../escape";
   writeFileSync(fileName, JSON.stringify(corrupt));
   expect(() => reopened.listRecovered(project, origin.threadId)).toThrow();
   writeFileSync(fileName, valid);
@@ -723,7 +728,7 @@ test("rejects invalid input and bounds the number of rows without changing saved
   expect(() => journal.put({ ...row("a"), images: ["data:image/png;base64,AAAA"] })).toThrow(
     "队列图片",
   );
-  expect(() => journal.put({ ...row("a"), text: "字".repeat(22_000) })).toThrow("64 KiB");
+  expect(() => journal.put({ ...row("a"), text: "字".repeat(32_769) })).toThrow("96 KiB");
   const rows = Array.from({ length: 32 }, (_, index) => row(`row-${index}`));
   for (const entry of rows) journal.put(entry);
   expect(() => journal.put(row("overflow"))).toThrow("最多保存 32 条");
@@ -731,4 +736,46 @@ test("rejects invalid input and bounds the number of rows without changing saved
     "须包含文字、图片或文件",
   );
   expect(createQueueJournal(root).list(workspace, "thread")).toEqual(rows);
+});
+
+test("upgrades a legacy inline payload on mutation, keeping shared data until the last reference", () => {
+  const journal = createQueueJournal(root);
+  journal.put(row("old"));
+  const file = join(root, journalFiles()[0]!);
+  const old = { ...row("old"), images: [png] };
+  writeFileSync(
+    file,
+    JSON.stringify({ version: 1, workspacePath: workspace, threadId: "thread", rows: [old] }),
+  );
+  expect(journal.list(workspace, "thread")).toEqual([old]);
+  journal.put({ ...old, id: "new" });
+  vi.mocked(openSync).mockClear();
+  const recovered = journal.list(workspace, "thread");
+  expect(
+    vi
+      .mocked(openSync)
+      .mock.calls.filter(([name]) => typeof name === "string" && name.endsWith(".payload")),
+  ).toHaveLength(1);
+  recovered[0].images.pop();
+  expect(recovered[1].images).toEqual([png]);
+  expect(readFileSync(file, "utf8")).not.toContain(png);
+  journal.take(workspace, "thread", "old");
+  expect(journal.take(workspace, "thread", "new")?.images).toEqual([png]);
+  expect(readdirSync(root).some((name) => name.endsWith(".payload"))).toBe(false);
+});
+
+test("keeps a 100 MiB staged reference across journal reopen without serializing the body", () => {
+  const saved = {
+    ...row("upload"),
+    attachments: [
+      {
+        name: "data.bin",
+        mimeType: "application/octet-stream",
+        base64: "",
+        upload: { id: "a".repeat(32), digest: "b".repeat(64), size: 100 * 1024 ** 2 },
+      },
+    ],
+  };
+  createQueueJournal(root).put(saved);
+  expect(createQueueJournal(root).list(workspace, "thread")).toEqual([saved]);
 });

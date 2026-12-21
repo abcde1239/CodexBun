@@ -181,7 +181,7 @@ test.each([true, false])(
     expect(requests("submitMessage")).toHaveLength(0);
     expect(editor.value).toBe("");
     await act(async () => reply("toggleDesktopPet", { pets, selectedKey: "one", enabled: true }));
-    expect(container.textContent).toContain("已显示桌面宠物");
+    expect(document.querySelector(".app-notification")?.textContent).toContain("已显示桌面宠物");
   },
 );
 
