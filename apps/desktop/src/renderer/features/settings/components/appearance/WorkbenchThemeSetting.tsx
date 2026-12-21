@@ -253,7 +253,16 @@ export function WorkbenchThemeSetting() {
       (current) =>
         current && {
           ...current,
-          settings: { ...current.settings, [key]: value },
+          settings: {
+            ...current.settings,
+            // Keep matching scenes in sync until the user chooses a distinct chat strength.
+            ...(key === "wallpaperOpacity" &&
+            typeof value === "number" &&
+            current.settings.wallpaperOpacity === current.settings.chatWallpaperOpacity
+              ? { chatWallpaperOpacity: value }
+              : {}),
+            [key]: value,
+          },
         },
     );
   }

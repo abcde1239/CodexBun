@@ -45,7 +45,7 @@ export function ChatTranscript({
   historyStatus?: string;
 }) {
   const [away, setAway] = useState(false);
-  const scroll = useTranscriptScroll(turns.at(-1), 32, setAway);
+  const scroll = useTranscriptScroll(turns.at(-1), setAway);
   const { viewportRef, contentRef, pauseFollowing } = scroll;
   const owner = turns[0]?.requestId;
   const [windowStart, setWindowStart] = useState<{ owner?: string; index: number }>();

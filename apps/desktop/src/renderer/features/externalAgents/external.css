@@ -1,5 +1,4 @@
-.ext-agents,
-.ext-notice {
+.ext-agents {
   color: var(--text-primary);
   font: inherit;
   font-size: 14px;
@@ -8,8 +7,7 @@
 }
 .ext-row,
 .ext-agents summary,
-.ext-agents footer,
-.ext-notice {
+.ext-agents footer {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -53,8 +51,7 @@
 }
 .ext-agents :is(summary span, .ext-badge),
 .ext-agents details .ext-row,
-.ext-dialog > bdi,
-.ext-notice {
+.ext-dialog > bdi {
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 400;
@@ -69,8 +66,7 @@
   padding: 4px 8px 12px;
   flex-wrap: wrap;
 }
-.ext-agents button,
-.ext-notice button {
+.ext-agents button {
   border: none;
   border-radius: 8px;
   background: var(--rail-selected);
@@ -96,8 +92,7 @@
   opacity: 0.5;
 }
 .ext-agents summary:hover,
-.ext-agents button:not(.ext-primary):enabled:hover,
-.ext-notice button:hover {
+.ext-agents button:not(.ext-primary):enabled:hover {
   background: color-mix(in srgb, currentColor 9%, transparent);
 }
 .ext-agents button:enabled:hover {
@@ -149,9 +144,6 @@
   height: min(28vh, 180px);
   font-size: 14px;
   line-height: 1.65;
-}
-.ext-notice {
-  justify-content: center;
 }
 @media (forced-colors: active) {
   .ext-agents button {

@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { uiText } from "@renderer/features/composer/locale";
 import { useAgents } from "../../externalAgents/useAgents";
 import { DelegateDialog } from "../../externalAgents/DelegateDialog";
@@ -23,7 +24,7 @@ import {
 } from "react";
 import { ReviewLauncher } from "./controls/ReviewLauncher";
 import type { ReviewTarget, TurnOptions } from "@shared/composer/composerModel";
-import { MAX_IMAGES, MAX_IMAGE_BYTES } from "@shared/composer/imageInput.ts";
+import { MAX_IMAGES } from "@shared/composer/imageInput.ts";
 import { useDefaultComposerModelPreference } from "@renderer/features/settings/preferences/defaultComposerModelPreference";
 import {
   useComposerRunningSubmitPreference,
@@ -100,6 +101,7 @@ type ComposerProps = {
   inheritedModel?: import("@shared/composer/composerModel").ModelDisplay;
   placeholder?: string;
   draft: string;
+  draftStaged?: boolean;
   pending: boolean;
   disabled: boolean;
   onStop?: () => void;
@@ -146,6 +148,7 @@ export function Composer({
   inheritedModel,
   placeholder,
   draft,
+  draftStaged = false,
   pending,
   disabled,
   onStop,
@@ -202,20 +205,21 @@ export function Composer({
   const [sketchOpen, setSketchOpen] = useState(false);
   const addTrigger = useRef<HTMLButtonElement>(null);
   const openDirectory = useRef<(() => void) | null>(null);
-  const attachmentBusy = sketchOpen || attachments.reading || attachments.items.length > 0;
+  const attachmentBusy = sketchOpen || attachments.reading || attachments.hasStoredItems;
   useLayoutEffect(() => {
     onAttachmentBusyChange?.(attachmentBusy);
   }, [attachmentBusy, onAttachmentBusyChange]);
   const editor = useRef<HTMLTextAreaElement>(null);
   const [resourceScope, setResourceScope] = useState<string | null>(null);
-  type ReferenceFlight = { path: string; references: readonly ComposerResourceReference[] };
+  type ReferenceFlight = { path: string };
   const referenceFlight = useRef<ReferenceFlight | null>(null);
   const [awaitingReferenceSend, setAwaitingReferenceSend] = useState<ReferenceFlight | null>(null);
-  const frozenReferences =
-    awaitingReferenceSend?.path === workspacePath ? awaitingReferenceSend.references : undefined;
-  const references = frozenReferences ?? resourceReferences ?? NO_RESOURCE_REFERENCES;
+  const referencesInFlight = awaitingReferenceSend?.path === workspacePath;
+  const references = referencesInFlight
+    ? NO_RESOURCE_REFERENCES
+    : (resourceReferences ?? NO_RESOURCE_REFERENCES);
   const hasReferences = references.length > 0;
-  const referencesLocked = disabled || submissionPending || Boolean(frozenReferences);
+  const referencesLocked = disabled || submissionPending || referencesInFlight;
   const resourceAvailable = catalogEnabled && !referencesLocked;
   const themeAvailable = themeToolEnabled && !plan?.selected && !hasReferences;
   const { marker, editToolMention, selectToolMention, clearToolMention } = useComposerToolMention(
@@ -224,6 +228,7 @@ export function Composer({
     draft,
     replacement,
     themeAvailable,
+    draftStaged,
   );
 
   const hasComputerMention = marker === computerMention;
@@ -234,8 +239,7 @@ export function Composer({
     catalogEnabled &&
     Boolean(onResourceReferencesChange) &&
     newChat !== null &&
-    !pending &&
-    !onStop &&
+    ((!pending && !onStop) || Boolean(pending && onStop && onQueue)) &&
     !stopping &&
     !referencesLocked &&
     !plan?.selected &&
@@ -252,6 +256,7 @@ export function Composer({
     projection,
     Boolean(onOpenProjectFile),
     replacement,
+    draftStaged,
   );
   function plainEdit(start: number, end: number, length: number, from = projection) {
     return { start: plainDraftOffset(from, start), end: plainDraftOffset(from, end), length };
@@ -545,10 +550,13 @@ export function Composer({
   const bound = pending && Boolean(onStop);
   const waiting = pending && !bound;
   const pickerReady = !pickerModels.resolvingDefault;
-  const steerPrimary = !marker && bound && runningIntent === "steer" && Boolean(onSteer);
+  const steerPrimary =
+    !hasReferences && !marker && bound && runningIntent === "steer" && Boolean(onSteer);
   const submit = hasReferences
     ? referenceSubmitAllowed
-      ? onSend
+      ? bound
+        ? onQueue
+        : onSend
       : undefined
     : bound
       ? steerPrimary
@@ -595,7 +603,9 @@ export function Composer({
     pickerReady &&
     Boolean(onContinue);
   const submitLabel = hasReferences
-    ? uiText.send
+    ? bound
+      ? uiText.queue
+      : uiText.send
     : steerPrimary
       ? uiText.steer
       : bound
@@ -658,11 +668,11 @@ export function Composer({
     }
     if (
       referenceFlight.current?.path === workspacePath ||
-      (hasReferences && (!referenceSubmitAllowed || action !== onSend))
+      (hasReferences && (!referenceSubmitAllowed || action !== (bound ? onQueue : onSend)))
     )
       return;
     const submitted = attachments.items;
-    const flight = hasReferences ? { path: workspacePath, references: [...references] } : null;
+    const flight = hasReferences ? { path: workspacePath } : null;
     if (flight) referenceFlight.current = flight;
     function unlock() {
       if (flight && referenceFlight.current === flight) referenceFlight.current = null;
@@ -689,9 +699,10 @@ export function Composer({
     }
     if (typeof result === "object" && result) {
       if (flight) setAwaitingReferenceSend(flight);
+      const settleAttachments = attachments.stage(submitted);
       function settle(accepted: boolean) {
+        settleAttachments(accepted);
         if (accepted) {
-          attachments.consume(submitted);
           clearToolMention();
           projectPaths.clearPaths();
         }
@@ -900,7 +911,7 @@ export function Composer({
                 onSketch={() => setSketchOpen(true)}
                 filePickerDisabled={cannotAdd}
                 sketchDisabled={cannotSketch}
-                filePickerHint={`图片支持 PNG 或 JPEG，最多 ${MAX_IMAGES} 张，每张不超过 ${MAX_IMAGE_BYTES / 1024} KiB`}
+                filePickerHint={`图片支持 PNG 或 JPEG，最多 ${MAX_IMAGES} 张，大图自动压缩`}
                 onPickFiles={() => picker.current?.click()}
                 onStop={bound && hasDraft && !stopping ? onStop : undefined}
                 onQueue={
@@ -1017,9 +1028,7 @@ export function Composer({
         </ComposerInput>
 
         {context.saveError && (
-          <p className="composer-feedback" role="status">
-            无法保存上下文显示偏好，仅在此窗口生效。
-          </p>
+          <Notification type="warning">无法保存上下文显示偏好，仅在此窗口生效。</Notification>
         )}
         {exactModelCommand && !canRunLocalCommand && (
           <p className="composer-feedback" role="status">
@@ -1031,17 +1040,17 @@ export function Composer({
           </p>
         )}
         {sent && agents?.enabled && (
-          <div className="ext-notice" role="status">
+          <Notification type="success" onClose={() => notify(false)}>
             任务已委派，可在会话摘要中查看
-            <button type="button" aria-label="关闭提示" onClick={() => notify(false)}>
-              ×
-            </button>
-          </div>
+          </Notification>
         )}
         {petStatus && (
-          <p className="composer-feedback" role={petStatus.error ? "alert" : "status"}>
+          <Notification
+            type={petStatus.error ? "error" : "success"}
+            onClose={() => setPetStatus(undefined)}
+          >
             {petStatus.message}
-          </p>
+          </Notification>
         )}
         {computerIssue && (
           <p className="composer-feedback" role="status">
@@ -1049,11 +1058,11 @@ export function Composer({
           </p>
         )}
         {hasReferences && !referenceSubmitAllowed && !referencesLocked && (
-          <p className="composer-feedback" role="status">
+          <Notification type="warning">
             {references.length > MAX_RESOURCE_REFERENCES
               ? `每条消息最多引用 ${MAX_RESOURCE_REFERENCES} 项，请移除多余引用。`
-              : "引用只能在已登记项目的主聊天空闲时随普通消息发送。请等待或移除引用。"}
-          </p>
+              : "当前无法发送引用，请稍后重试或移除引用。"}
+          </Notification>
         )}
         {hasReferences && !hasDraft && referenceSubmitAllowed && (
           <p className="chat-sr-only" role="status">
@@ -1065,9 +1074,14 @@ export function Composer({
             下条消息将请求计划模式。
           </p>
         )}
-        {(attachments.error || attachments.reading) && (
+        {attachments.error && (
+          <Notification type="error" onClose={attachments.dismissError}>
+            {attachments.error}
+          </Notification>
+        )}
+        {attachments.reading && (
           <p className="composer-feedback" role="status">
-            {attachments.error || <LoadingSkeleton scene="control" label="正在读取附件" />}
+            <LoadingSkeleton scene="control" label="正在读取附件" />
           </p>
         )}
         {pickerModels.resolvingDefault && !disabled && (

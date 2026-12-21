@@ -116,6 +116,8 @@ button.user-file-attachment:focus-visible {
   gap: 0.25rem;
 }
 .user-attachments[data-layout="source"] :is(.user-attachment-images, .user-attachment-files) {
+  flex-direction: column;
+  gap: 0.25rem;
   inline-size: 100%;
   margin: 0;
   padding: 0;

@@ -14,7 +14,7 @@
 
 .thread-summary {
   --summary-secondary: color-mix(in srgb, var(--text-muted) 84%, transparent);
-  padding: 12px 19px 14px;
+  padding: 16px 18px;
   border: 1px solid var(--border-subtle);
   border-radius: 16px;
   box-shadow: 0 3px 14px rgb(0 0 0 / 8%);
@@ -24,6 +24,11 @@
   line-height: 1.5;
 }
 
+.thread-summary-title {
+  margin: 0 0 16px;
+  font: 600 0.9375rem/1.5 var(--font-ui);
+  color: var(--text-selected);
+}
 .thread-summary :is(h2, p) {
   margin: 0;
   color: var(--summary-secondary);
@@ -54,8 +59,8 @@ button.thread-summary-trigger {
 }
 
 .thread-summary-trigger svg {
-  inline-size: 16px;
-  block-size: 16px;
+  inline-size: 18px;
+  block-size: 18px;
   stroke-width: 1.5;
   stroke-linecap: round;
 }
@@ -265,10 +270,8 @@ button.thread-summary-trigger:enabled:is([aria-expanded="true"], :active) {
   }
 }
 
-.thread-summary > section:not(:first-child) {
-  margin-block-start: 10px;
-  padding-block-start: 10px;
-  border-block-start: 1px solid var(--border-subtle);
+.thread-summary > section + section {
+  margin-block-start: 18px;
 }
 .thread-summary ul {
   margin: 0;

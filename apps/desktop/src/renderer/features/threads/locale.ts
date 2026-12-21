@@ -94,6 +94,7 @@ export const queuedMessages = selectMessages({
 
 export const threadSummary = selectMessages({
   "zh-CN": {
+    title: "摘要",
     summary: "会话摘要",
     childPrompt: "子会话首条消息",
     changes: "更改",
@@ -117,6 +118,7 @@ export const threadSummary = selectMessages({
     showAllSources: "查看全部",
   },
   "en-US": {
+    title: "Summary",
     summary: "Conversation summary",
     childPrompt: "First message in the child conversation",
     changes: "Changes",
@@ -142,6 +144,7 @@ export const threadSummary = selectMessages({
     showAllSources: "Show all sources",
   },
   "ja-JP": {
+    title: "概要",
     summary: "会話の概要",
     childPrompt: "子会話の最初のメッセージ",
     changes: "変更",

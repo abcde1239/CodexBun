@@ -1,3 +1,4 @@
+import { ResourceMention } from "@renderer/features/composer/components/resources/ResourceMention";
 import { queuedMessages as messages } from "../../locale";
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import type { MenuAction } from "../../../app/components/menus/ActionMenuItems";
@@ -112,6 +113,7 @@ function QueueRow({
   const restoreFocus = useRef(false);
   const live = !entry.abandoned;
   const editing = live && text !== null;
+  const references = live && !editing ? entry.references : undefined;
   const sending = queue.sendingId === entry.id;
   const updating = queue.updatingId === entry.id;
   const disabled = queue.disabled || !entry.acknowledged;
@@ -278,8 +280,13 @@ function QueueRow({
         ) : (
           <QueuePrompt prompt={entry.prompt} visible={visible} />
         )}
-        {(Boolean(entry.imageCount) || Boolean(entry.fileAttachments?.length)) && (
+        {(Boolean(references?.length) ||
+          Boolean(entry.imageCount) ||
+          Boolean(entry.fileAttachments?.length)) && (
           <div className="queue-attachments">
+            {references?.map(({ handle, kind, name, presentation }) => (
+              <ResourceMention key={handle} kind={kind} name={name} presentation={presentation} />
+            ))}
             {Boolean(entry.imageCount) && (
               <span className="chat-image-count">{messages.imageCount(entry.imageCount ?? 0)}</span>
             )}

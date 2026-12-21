@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { messages } from "../locale";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { confirmViewAction } from "@renderer/services/platform/hostApprovals";
@@ -164,7 +165,14 @@ export function FileEditor({
         </button>
       </div>
       {dirty && <p role="status">{messages.unsaved}</p>}
-      {message && <p role="status">{message}</p>}
+      {message && (
+        <Notification
+          type={message === messages.saved || message === messages.reloaded ? "success" : "error"}
+          onClose={() => setMessage("")}
+        >
+          {message}
+        </Notification>
+      )}
       {editing ? (
         <textarea
           className="programming-editor"

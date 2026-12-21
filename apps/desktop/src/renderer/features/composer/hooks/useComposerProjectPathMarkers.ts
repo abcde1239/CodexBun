@@ -40,6 +40,7 @@ export function useComposerProjectPathMarkers(
   draft: Projection,
   enabled: boolean,
   replacement: unknown,
+  staged = false,
 ) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const inputSelection = useRef<
@@ -54,8 +55,8 @@ export function useComposerProjectPathMarkers(
     enabled && snapshot?.scope === scope && snapshot.text === draft.text ? snapshot : undefined;
 
   useLayoutEffect(() => {
-    if (snapshot && !current) setSnapshot(undefined);
-  }, [current, snapshot]);
+    if (snapshot && !current && !staged) setSnapshot(undefined);
+  }, [current, snapshot, staged]);
 
   // A native replacement can paste exactly the same text. Invalidate touched selections
   // even when React sees no textual change and would not call onChange.

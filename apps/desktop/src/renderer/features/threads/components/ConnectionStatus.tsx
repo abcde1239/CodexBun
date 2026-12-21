@@ -26,6 +26,7 @@ export function ConnectionStatus({
   return (
     <details
       className={connection ? "turn-connection" : "turn-connection retry-history"}
+      open={Boolean(retrying)}
       data-retrying={retrying || undefined}
     >
       <summary>

@@ -194,7 +194,7 @@
 .project-tools .project-tool-body header {
   justify-content: flex-end;
 }
-@container project-surfaces (max-width: 680px) {
+@container project-surfaces (width < 570px) {
   .project-tools .tools-heading .tools-expand {
     display: none;
   }

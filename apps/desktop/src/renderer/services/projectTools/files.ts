@@ -58,10 +58,12 @@ export async function getProjectFile(
   workspacePath: string,
   relativePath: string,
   documentRange?: DocumentRange,
+  cursor?: number,
 ): Promise<ProjectFilePreview> {
   return (await getDesktopRpc()).request.getProjectFile({
     workspacePath,
     relativePath,
+    ...(cursor !== undefined && { cursor }),
     ...(documentRange ? { documentRange } : {}),
   });
 }

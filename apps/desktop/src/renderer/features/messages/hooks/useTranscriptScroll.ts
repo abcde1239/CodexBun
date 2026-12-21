@@ -5,26 +5,44 @@ function movedUpWithoutClamp(top: number, previousTop: number, bottom: number) {
   return top < previousTop && (previousTop <= bottom || top < bottom - 1);
 }
 
-export function useTranscriptScroll(
-  revision: unknown,
-  threshold: number,
-  onAwayChange?: (away: boolean) => void,
-) {
+function readingAnchor(viewport: HTMLDivElement) {
+  const rect = viewport.getBoundingClientRect();
+  // Hit-test only the visible document, never scan the transcript on streaming updates.
+  for (const inset of [16, 48, 96]) {
+    const node = viewport.ownerDocument.elementFromPoint?.(
+      rect.left + rect.width / 2,
+      rect.top + inset,
+    );
+    if (!node || node === viewport || !viewport.contains(node)) continue;
+    const block = node.closest("p, li, pre, tr, h1, h2, h3, blockquote, summary") ?? node;
+    if (block !== viewport && viewport.contains(block) && !block.matches(".chat-column")) {
+      return { block, offset: block.getBoundingClientRect().top - rect.top };
+    }
+  }
+  return null;
+}
+
+export function useTranscriptScroll(revision: unknown, onAwayChange?: (away: boolean) => void) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const observerRef = useRef<ResizeObserver | null>(null);
+  const anchor = useRef<ReturnType<typeof readingAnchor>>(null);
   const following = useRef(true);
+  const selecting = useRef(false);
   const lastTop = useRef<number | null>(null);
 
   const resumeFollowing = useCallback(() => {
     const viewport = viewportRef.current;
+    anchor.current = null;
     following.current = true;
+    selecting.current = false;
     lastTop.current = viewport?.clientHeight ? viewport.scrollTop : null;
   }, []);
 
   const pauseFollowing = useCallback(() => {
     following.current = false;
     const viewport = viewportRef.current;
+    anchor.current = viewport?.clientHeight ? readingAnchor(viewport) : null;
     lastTop.current = viewport?.scrollTop ?? null;
     if (viewport)
       onAwayChange?.(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop > 1);
@@ -88,9 +106,18 @@ export function useTranscriptScroll(
       }
       detach();
     };
+    const doc = viewport.ownerDocument;
+    const onSelection = () => {
+      const selection = doc.getSelection();
+      selecting.current = Boolean(
+        selection && !selection.isCollapsed && viewport.contains(selection.anchorNode),
+      );
+    };
+    doc.addEventListener("selectionchange", onSelection);
     viewport.addEventListener("keydown", onKeyDown);
     viewport.addEventListener("wheel", onWheel, { passive: true });
     return () => {
+      doc.removeEventListener("selectionchange", onSelection);
       viewport.removeEventListener("keydown", onKeyDown);
       viewport.removeEventListener("wheel", onWheel);
     };
@@ -100,22 +127,35 @@ export function useTranscriptScroll(
     const viewport = viewportRef.current;
     if (!viewport?.clientHeight) {
       // Hidden panes have no usable scroll position; keep the last follow decision.
+      anchor.current = null;
       lastTop.current = null;
       onAwayChange?.(false);
       return;
     }
     const top = viewport.scrollTop;
     const bottom = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+    if (selecting.current && bottom - top > 1) following.current = false;
     if (!following.current) {
-      onAwayChange?.(bottom - top > 1);
-      // A restored pane establishes a baseline, not a new follow decision.
-      lastTop.current ??= top;
+      const saved = anchor.current;
+      // Do not undo user movement, history jumps or native scroll anchoring.
+      if (saved && viewport.contains(saved.block) && top === lastTop.current) {
+        const delta =
+          saved.block.getBoundingClientRect().top -
+          viewport.getBoundingClientRect().top -
+          saved.offset;
+        if (Math.abs(delta) >= 0.5) viewport.scrollTop = Math.min(bottom, Math.max(0, top + delta));
+      } else {
+        anchor.current = readingAnchor(viewport);
+      }
+      lastTop.current = viewport.scrollTop;
+      onAwayChange?.(bottom - lastTop.current > 1);
       return;
     }
     // Scrollbar and touch movement can be visible before the scroll event is dispatched.
     if (lastTop.current !== null && movedUpWithoutClamp(top, lastTop.current, bottom)) {
       lastTop.current = top;
       following.current = false;
+      anchor.current = readingAnchor(viewport);
       onAwayChange?.(bottom - top > 1);
       return;
     }
@@ -152,6 +192,7 @@ export function useTranscriptScroll(
 
   function onScroll({ currentTarget: viewport }: UIEvent<HTMLDivElement>) {
     if (!viewport.clientHeight) {
+      anchor.current = null;
       lastTop.current = null;
       onAwayChange?.(false);
       return;
@@ -165,10 +206,11 @@ export function useTranscriptScroll(
     const bottom = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
     if (movedUpWithoutClamp(top, previousTop, bottom)) {
       following.current = false;
-    } else if (top > previousTop && bottom - top <= threshold) {
-      // The threshold only applies on the way back to the tail.
+    } else if (top > previousTop && bottom - top <= 1) {
+      // Allow fractional pixels, not a touchpad bounce near the tail.
       following.current = true;
     }
+    anchor.current = following.current ? null : readingAnchor(viewport);
   }
 
   return { viewportRef, contentRef, onScroll, resumeFollowing, pauseFollowing };

@@ -59,7 +59,7 @@
   display: block;
 }
 .git-patch-layout-toggle:focus-visible,
-.git-mutation-forms :is(summary, input, button):focus-visible,
+.git-mutation-forms :is(summary, input, textarea, button):focus-visible,
 .git-split-overflow:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
@@ -81,7 +81,7 @@
   gap: 2px;
   inline-size: 100%;
 }
-.git-mutation-forms input {
+.git-mutation-forms :is(input, textarea) {
   min-inline-size: 0;
   padding: 4px 6px;
   color: var(--text-primary);
@@ -96,7 +96,15 @@
   .git-split-table :is(th, td) {
     border-color: CanvasText;
   }
-  .git-mutation-forms input {
+  .git-mutation-forms :is(input, textarea) {
     border-color: ButtonText;
   }
+}
+
+.git-mutation-forms textarea {
+  resize: none;
+  font: inherit;
+  line-height: 1.5;
+  padding: 8px 10px;
+  border-radius: 8px;
 }

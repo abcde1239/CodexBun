@@ -28,8 +28,8 @@
   min-height: 0;
   overflow: auto;
 }
-.sidechat-log > .loading-skeleton[data-scene="chat"] {
-  flex: 1;
+.sidechat > .skeleton-chat-composer {
+  padding-block-start: 0;
 }
 .sidechat-earlier {
   align-self: center;
@@ -109,8 +109,9 @@
   background: transparent;
 }
 .sidechat-log {
-  margin-inline: 14px;
-  padding: 44px 10px 10px;
+  scrollbar-gutter: stable both-edges;
+  padding-block: 44px 10px;
+  padding-inline: calc(var(--chat-inset) - var(--thin-scrollbar-size, 0px));
   gap: 18px;
 }
 .sidechat-turn {

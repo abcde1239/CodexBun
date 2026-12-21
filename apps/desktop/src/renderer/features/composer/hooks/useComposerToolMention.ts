@@ -11,6 +11,7 @@ export function useComposerToolMention(
   draft: string,
   replacement: unknown,
   themeAvailable: boolean,
+  staged = false,
 ) {
   const [selection, setSelection] = useState<{
     scope: string;
@@ -24,8 +25,8 @@ export function useComposerToolMention(
       ? selection.marker
       : undefined;
   useLayoutEffect(() => {
-    if (!marker) setSelection(undefined);
-  }, [marker]);
+    if (!marker && !staged) setSelection(undefined);
+  }, [marker, staged]);
 
   // A paste can replace the selected marker with identical text. The final string alone
   // cannot distinguish that edit from appending to the instruction.
@@ -51,7 +52,8 @@ export function useComposerToolMention(
   }, [marker, replacement]);
 
   function editToolMention(value: string, caret?: number) {
-    if (marker) {
+    if (staged) setSelection(undefined);
+    else if (marker) {
       const { start, end } = changedRange(draft, value, caret);
       const offset = draft.indexOf(marker);
       const keep =

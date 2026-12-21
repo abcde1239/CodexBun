@@ -1,5 +1,4 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { MAX_IMAGE_BYTES } from "@shared/composer/imageInput";
 import "./composer-sketch.css";
 
 type Point = [number, number];
@@ -84,7 +83,7 @@ export function ComposerSketch({
     setError("");
     canvas.toBlob((blob) => {
       if (!dialog.current?.open) return;
-      if (!blob || blob.size > MAX_IMAGE_BYTES) {
+      if (!blob?.size) {
         setExporting(false);
         setError("无法添加此图，试试撤销部分笔画。");
         return;

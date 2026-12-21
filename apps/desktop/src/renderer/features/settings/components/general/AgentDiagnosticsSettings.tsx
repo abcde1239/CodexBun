@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AgentDiagnosticsRequest } from "@shared/desktopRpc";
 import type { DiagnosticsExportResult, DiagnosticsStatus } from "@shared/diagnostics";
@@ -163,9 +164,22 @@ export function AgentDiagnosticsSettings() {
           </div>
         </>
       )}
-      <div role="status" className="about-agent-diagnostics-status">
-        {status && message}
-      </div>
+      {status && message && (
+        <Notification
+          type={
+            message === exportMessages.exported
+              ? "success"
+              : message === exportMessages.cancelled
+                ? "info"
+                : message === exportMessages.busy
+                  ? "warning"
+                  : "error"
+          }
+          onClose={() => setMessage("")}
+        >
+          {message}
+        </Notification>
+      )}
     </section>
   );
 }

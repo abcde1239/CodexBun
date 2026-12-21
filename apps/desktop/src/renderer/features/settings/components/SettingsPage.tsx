@@ -95,9 +95,7 @@ function SettingsContent({
   const [chromeShortcut, setChromeShortcut] = useState(false);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<SettingsSectionId>(initialSection);
-  const [narrowDetail, setNarrowDetail] = useState(
-    () => initialSection !== "general" && Boolean(window.matchMedia?.(narrowQuery).matches),
-  );
+  const [narrowDetail, setNarrowDetail] = useState(() => initialSection !== "general");
   const term = query.trim().toLowerCase();
   const words = term.split(/\s+/u);
   const showPreloadScope = words.some(
@@ -117,7 +115,7 @@ function SettingsContent({
     setSelected(section);
     setChromeShortcut(focus === "chrome-bridge");
     focusNext.current = focus;
-    if (window.matchMedia?.(narrowQuery).matches) setNarrowDetail(true);
+    setNarrowDetail(true);
   }
 
   useLayoutEffect(() => {
@@ -126,7 +124,7 @@ function SettingsContent({
   }, [active?.id]);
 
   useLayoutEffect(() => {
-    if (initialSection !== "general" && window.matchMedia?.(narrowQuery).matches)
+    if (initialSection !== "general")
       (
         heading.current ?? detail.current?.querySelector<HTMLElement>("[data-settings-heading]")
       )?.focus({ preventScroll: true });
@@ -162,6 +160,7 @@ function SettingsContent({
           </svg>
           <input
             ref={search}
+            onFocus={() => setNarrowDetail(false)}
             type="search"
             aria-label={settingsNavigation.searchLabel}
             placeholder={settingsNavigation.searchPlaceholder}
@@ -186,10 +185,9 @@ function SettingsContent({
                           onClick={() => {
                             setSelected(section);
                             setChromeShortcut(false);
-                            if (window.matchMedia?.(narrowQuery).matches) {
+                            setNarrowDetail(true);
+                            if (window.matchMedia?.(narrowQuery).matches)
                               focusNext.current = "heading";
-                              setNarrowDetail(true);
-                            }
                           }}
                         >
                           <SectionIcon section={section} />
@@ -220,7 +218,12 @@ function SettingsContent({
           )}
         </nav>
       </div>
-      <div ref={detail} className="settings-center-detail" data-detail={narrowDetail}>
+      <div
+        ref={detail}
+        className="settings-center-detail"
+        data-detail={narrowDetail}
+        onFocusCapture={() => setNarrowDetail(true)}
+      >
         <button
           className="settings-center-back"
           type="button"

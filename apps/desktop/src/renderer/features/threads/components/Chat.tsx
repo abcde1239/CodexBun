@@ -6,7 +6,10 @@ import { ConnectionStatus } from "./ConnectionStatus";
 import { preferredApprovalMode } from "@shared/settings/permissions";
 import { useHostApprovals } from "@renderer/features/threads/hooks/useHostApprovals";
 import { HostApprovalCard } from "./approvals/HostApprovalCard";
-import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
+import {
+  ChatRouteSkeleton,
+  LoadingSkeleton,
+} from "@renderer/features/app/components/LoadingSkeleton";
 import { createRequestId } from "@renderer/services/conversations/requestId";
 import { useThreadHistory } from "../hooks/useThreadHistory";
 import {
@@ -177,17 +180,21 @@ export function Chat({
   onTurnSettled?: () => void;
 }) {
   const { foreground = true, savedThreadId, id: routeId, onRetentionChange } = route ?? {};
-  const { state, dispatch, editDraft } = useChatRouteState({
-    threadDraft,
-    workspacePath,
-    projectPickerDraft,
-    draftHandoff,
-    interruptedBlankDrafts,
-    projectHome,
-    navigationPending,
-    registeredProject,
-    routeHistory,
-  });
+  const [busyInput, setBusyInput] = useState<{ id: string; revision: number } | null>(null);
+  const busyInputId = busyInput?.id;
+  const { state, dispatch, editDraft, draftStaged, visibleDraft, visibleReferences } =
+    useChatRouteState({
+      submittingRevision: busyInput?.revision,
+      threadDraft,
+      workspacePath,
+      projectPickerDraft,
+      draftHandoff,
+      interruptedBlankDrafts,
+      projectHome,
+      navigationPending,
+      registeredProject,
+      routeHistory,
+    });
   // Review selection belongs to this route, not to the workbench.
   const availability = useApprovalAvailability(workspacePath, foreground);
   const defaultPermission = useDefaultChatPermission().value;
@@ -316,7 +323,6 @@ export function Chat({
   const editFlight = useRef<{ requestId: string; resolve: (started: boolean) => void }>(null);
   const stopRequested = useRef(false);
   const inputInFlight = useRef(false);
-  const [busyInputId, setBusyInputId] = useState<string | null>(null);
   const [inputError, setInputError] = useState("");
   const [updatingQueueId, setUpdatingQueueId] = useState<string | null>(null);
   const queueUpdateInFlight = useRef(false);
@@ -680,13 +686,13 @@ export function Chat({
         (!detail.threadId || detail.threadId === savedThreadId) &&
         (!detail.onApplied || commitDraftAvailable)
       ) {
-        editDraft([state.draft, detail.text].filter(Boolean).join("\n\n"));
+        editDraft([visibleDraft, detail.text].filter(Boolean).join("\n\n"));
         detail.onApplied?.();
       }
     };
     window.addEventListener("codexbun:ask-context", context);
     return () => window.removeEventListener("codexbun:ask-context", context);
-  }, [foreground, workspacePath, savedThreadId, state.draft, editDraft, commitDraftAvailable]);
+  }, [foreground, workspacePath, savedThreadId, visibleDraft, editDraft, commitDraftAvailable]);
   const canSelectPlan =
     !childRoute &&
     !state.resourceReferences?.length &&
@@ -1009,7 +1015,7 @@ export function Chat({
   ) {
     const attachments = attachmentInput?.files;
     if (
-      state.resourceReferences?.length ||
+      (state.resourceReferences?.length && (kind !== "queue" || computerUse || themeTask)) ||
       childRoute ||
       currentPeek ||
       !target ||
@@ -1041,7 +1047,8 @@ export function Chat({
     const revision = state.draftRevision;
     const activityIndex = last?.items.length;
     inputInFlight.current = true;
-    setBusyInputId(input.id);
+    setBusyInput({ id: input.id, revision });
+    if (kind === "steer") resumeFollowing.current?.();
     setInputError("");
     const message = {
       ...target,
@@ -1054,7 +1061,12 @@ export function Chat({
         queuedAttachments.current.set(input.id, { images, attachments });
       dispatch({
         type: "queueDraft",
-        entry: { ...input, origin: target, ...(options ? { options } : {}) },
+        entry: {
+          ...input,
+          ...(state.resourceReferences?.length && { references: state.resourceReferences }),
+          origin: target,
+          ...(options ? { options } : {}),
+        },
       });
     }
     const receipt: Promise<{ accepted: boolean; fileAttachments?: typeof input.fileAttachments }> =
@@ -1062,6 +1074,10 @@ export function Chat({
         ? queueMessage({
             ...message,
             queuedRequestId: input.id,
+            ...(state.resourceReferences?.length && {
+              resourceHandles: state.resourceReferences.map((r) => r.handle),
+              resourceOffsets: state.resourceReferences.map((r) => r.draftOffset ?? 0),
+            }),
             ...(computerUse && { computerUse }),
             permissionMode: nextPermissionMode ?? undefined,
             ...(options ? { options } : {}),
@@ -1094,7 +1110,6 @@ export function Chat({
               }
             : { queueAck: { id: input.id, origin: target } }),
         });
-        if (kind === "steer") resumeFollowing.current?.();
         return true;
       })
       .catch((error: unknown) => {
@@ -1111,7 +1126,7 @@ export function Chat({
       })
       .finally(() => {
         inputInFlight.current = false;
-        setBusyInputId(null);
+        setBusyInput(null);
       });
   }
 
@@ -1363,13 +1378,7 @@ export function Chat({
     !state.turns.length &&
     state.history.status === "loading"
   )
-    return (
-      <div className="turn-workbench" data-review-open={false}>
-        <div className="chat-route-wait">
-          <LoadingSkeleton scene="chat" label="正在打开会话…" />
-        </div>
-      </div>
-    );
+    return <ChatRouteSkeleton label="正在打开会话…" />;
 
   return (
     <div className="turn-workbench" data-review-open={inlineReview}>
@@ -1731,7 +1740,7 @@ export function Chat({
               ) : undefined
             }
             inheritedModel={state.modelDisplay}
-            resourceReferences={state.resourceReferences}
+            resourceReferences={visibleReferences}
             onResourceReferencesChange={
               (registeredProject || projectless) &&
               foreground &&
@@ -1767,7 +1776,8 @@ export function Chat({
             }
             workspacePath={workspacePath}
             newChat={expectedThreadId === undefined ? projectHome : expectedThreadId === null}
-            draft={state.draft}
+            draft={visibleDraft}
+            draftStaged={draftStaged}
             disabled={composerDisabled}
             onNewChat={composerDisabled || lockReason ? undefined : onNewChat}
             onPrepareReview={
@@ -1892,7 +1902,7 @@ export function Chat({
                 ? (images, options, attachments) => followUp("steer", images, options, attachments)
                 : undefined
             }
-            submissionPending={busyInputId !== null || (!pending && queueWaiting)}
+            submissionPending={busyInput !== null || (!pending && queueWaiting)}
           />
         )}
         {currentPeek && (

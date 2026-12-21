@@ -136,7 +136,16 @@ function ProjectSourcePreview({
   onRead,
   ...location
 }: ProjectPreviewProps) {
-  const result = useProjectRead<Preview>(location, getProjectFile);
+  const [cursor, setCursor] = useState(0);
+  const load = useCallback(
+    (workspace: string, path: string) =>
+      cursor ? getProjectFile(workspace, path, undefined, cursor) : getProjectFile(workspace, path),
+    [cursor],
+  );
+  const result = useProjectRead<Preview>(location, load);
+  const page = result.phase === "ready" && "pageText" in result.value ? result.value : undefined;
+  const pagination = messages.pagination.pdf;
+  const busy = page?.page !== cursor + 1;
   useLayoutEffect(() => {
     if (result.phase !== "loading") onRead?.(location.relativePath, result.phase === "ready");
   }, [result, location.relativePath, onRead]);
@@ -174,6 +183,37 @@ function ProjectSourcePreview({
               onError={() => setBrokenImage(true)}
             />
           )
+        ) : "pageText" in result.value ? (
+          <>
+            <div
+              className="document-reader-controls"
+              role="group"
+              aria-label={messages.documentPagination}
+            >
+              <button
+                type="button"
+                disabled={busy || cursor === 0}
+                aria-disabled={busy || cursor === 0}
+                onClick={() => setCursor(cursor - 1)}
+              >
+                {pagination.previous}
+              </button>
+              <span role="status">
+                {pagination.status(result.value.page, result.value.pageCount)}
+              </span>
+              <button
+                type="button"
+                disabled={busy || cursor + 1 >= result.value.pageCount}
+                aria-disabled={busy || cursor + 1 >= result.value.pageCount}
+                onClick={() => setCursor(cursor + 1)}
+              >
+                {pagination.next}
+              </button>
+            </div>
+            <pre key={result.value.page} aria-busy={busy} tabIndex={0}>
+              <code>{result.value.pageText}</code>
+            </pre>
+          </>
         ) : !("text" in result.value) ? (
           <p role="alert">{fileReadErrors.unsupported}</p>
         ) : standalone ? (
@@ -296,7 +336,7 @@ function DirectoryPage(props: Location & Selection & { cursor: number }) {
           ))}
         </ul>
       ) : (
-        <p>{messages.noEntries}</p>
+        nextCursor === undefined && props.cursor === 0 && <p>{messages.noEntries}</p>
       )}
       {nextCursor !== undefined &&
         (more ? (

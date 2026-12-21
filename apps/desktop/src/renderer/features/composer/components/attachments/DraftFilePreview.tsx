@@ -1,3 +1,5 @@
+import { uploadPreview } from "@renderer/services/conversations/stageFile";
+import { hasProgramHeader, isProgramName } from "@codexbun/presentation/executablePreview";
 import { locale } from "@codexbun/presentation/locale";
 import { AttachmentPreviewDialog } from "@renderer/features/messages/components/ImagePreviewDialog";
 import type { ComposerFileAttachment } from "@shared/composer/attachmentInput";
@@ -5,6 +7,7 @@ import type { ComposerFileAttachment } from "@shared/composer/attachmentInput";
 const previewBytes = 8 * 1024;
 
 function textExcerpt(file: ComposerFileAttachment, size: number) {
+  if (isProgramName(file.name)) return;
   if (
     !/^text\//iu.test(file.mimeType) &&
     !/^application\/(?:json|xml|x-ndjson)$/iu.test(file.mimeType) &&
@@ -13,8 +16,11 @@ function textExcerpt(file: ComposerFileAttachment, size: number) {
     )
   )
     return;
-  const prefix = atob(file.base64.slice(0, 4 * Math.ceil(previewBytes / 3))).slice(0, previewBytes);
+  const encoded = file.upload ? uploadPreview(file) : file.base64;
+  if (encoded === undefined) return;
+  const prefix = atob(encoded.slice(0, 4 * Math.ceil(previewBytes / 3))).slice(0, previewBytes);
   const bytes = Uint8Array.from(prefix, (byte) => byte.charCodeAt(0));
+  if (hasProgramHeader(bytes)) return;
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes, {
       stream: size > previewBytes,

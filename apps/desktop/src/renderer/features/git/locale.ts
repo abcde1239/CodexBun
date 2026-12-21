@@ -136,7 +136,7 @@ export const gitMessages = selectMessages({
     draftCommitInChat: "Draft commit message in chat",
     confirmCommit: "Confirm commit…",
     commitLimit:
-      "Only additions, edits, or deletions of up to 12 regular files are supported here.",
+      "Only additions, edits, or deletions of up to 128 regular files (12,288 path characters total) are supported here.",
     createWorktree: "Create worktree",
     createWorktreeHint:
       "Create a detached worktree from the current branch's commit. The parent folder comes from worktree settings. The full path is shown at confirmation.",
@@ -350,7 +350,8 @@ export const gitMessages = selectMessages({
       "コミットメッセージを下書きするには、このプロジェクトの編集可能なチャットを開いてください。",
     draftCommitInChat: "チャットでコミットメッセージを下書き",
     confirmCommit: "コミットを確認…",
-    commitLimit: "ここで追加、変更、削除できる通常ファイルは最大 12 件です。",
+    commitLimit:
+      "ここで追加、変更、削除できる通常ファイルは最大 128 件（パス合計 12,288 文字以内）です。",
     createWorktree: "ワークツリーを作成",
     createWorktreeHint:
       "現在のブランチのコミットから分離ワークツリーを作成します。親フォルダーはワークツリーの設定を使用し、確認時にフルパスを表示します。",
@@ -552,7 +553,7 @@ export const gitMessages = selectMessages({
     commitOpenChat: "请打开此项目可编辑的普通聊天，再起草提交说明。",
     draftCommitInChat: "在聊天中起草提交说明",
     confirmCommit: "确认提交…",
-    commitLimit: "此处仅支持最多 12 个常规文件的新增、修改或删除。",
+    commitLimit: "此处仅支持最多 128 个常规文件（路径合计 12,288 字符以内）的新增、修改或删除。",
     createWorktree: "创建工作树",
     createWorktreeHint:
       "从当前分支的提交创建分离工作树。父目录取自工作树设置，确认时显示完整路径。",

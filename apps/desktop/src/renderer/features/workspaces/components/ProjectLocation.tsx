@@ -82,7 +82,7 @@ export function ProjectLocation({
       if (!rect) return;
       const below = innerHeight - rect.bottom - 10,
         above = rect.top - 10;
-      const down = local ? below >= 100 || below > above : above < 220 && below > above;
+      const down = local || (above < 220 && below > above);
       setPosition({
         left: Math.max(8, Math.min(rect.left, innerWidth - 272)),
         ...(down ? { top: rect.bottom + 4 } : { bottom: innerHeight - rect.top + 4 }),
@@ -94,7 +94,8 @@ export function ProjectLocation({
     }
     panel.current?.showPopover?.();
     place();
-    search.current?.focus();
+    search.current?.focus({ preventScroll: true });
+    if (panel.current) panel.current.scrollTop = 0;
     window.addEventListener("resize", place);
     document.addEventListener("pointerdown", dismiss);
     return () => {

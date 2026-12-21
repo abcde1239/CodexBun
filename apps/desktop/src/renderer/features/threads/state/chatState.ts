@@ -42,6 +42,7 @@ type FollowUp = FollowUpInput & {
   resourceLabels?: ResourceLabel[];
 };
 export type QueuedDraft = FollowUpInput & {
+  references?: ComposerResourceReference[];
   computerTask?: true;
   themeTask?: true;
   origin: InterruptTurn;
@@ -641,10 +642,18 @@ function reduceChatState(state: ChatState, action: ChatAction): ChatState {
     };
   }
   if (action.type === "edit" || action.type === "restoreDraft") {
+    const submitted = state.turns.at(-1);
+    const startsNewDraft =
+      submitted?.status === "pending" && submitted.retainedDraftRevision === state.draftRevision;
     return {
       ...state,
       draft: action.text,
-      ...(action.type === "restoreDraft" ? { resourceReferences: action.resourceReferences } : {}),
+      resourceReferences:
+        action.type === "restoreDraft"
+          ? action.resourceReferences
+          : startsNewDraft
+            ? undefined
+            : state.resourceReferences,
       draftRevision: state.draftRevision + 1,
     };
   }
@@ -695,7 +704,13 @@ function reduceChatState(state: ChatState, action: ChatAction): ChatState {
         ...state,
         queue: state.queue.map((row) =>
           row.id === entry.id
-            ? { ...row, prompt: action.text, computerTask: undefined, themeTask: undefined }
+            ? {
+                ...row,
+                prompt: action.text,
+                references: undefined,
+                computerTask: undefined,
+                themeTask: undefined,
+              }
             : row,
         ),
       };
@@ -743,6 +758,8 @@ function reduceChatState(state: ChatState, action: ChatAction): ChatState {
       turns,
       queue,
       draft: state.draftRevision === action.revision ? "" : state.draft,
+      resourceReferences:
+        state.draftRevision === action.revision ? undefined : state.resourceReferences,
     };
   }
   if (action.type === "submitPausedDraft") {
@@ -1022,6 +1039,7 @@ function reduceChatState(state: ChatState, action: ChatAction): ChatState {
           requestId,
           threadId: entry.origin.threadId,
           prompt: entry.prompt,
+          ...(entry.references?.length && queuedReferencePrompt(entry.prompt, entry.references)),
           imageCount: entry.imageCount,
           queued: true,
           ...(entry.themeTask && { themeTask: true as const }),
@@ -1084,7 +1102,10 @@ function reduceChatState(state: ChatState, action: ChatAction): ChatState {
       if (state.draftRevision === current.retainedDraftRevision) {
         draft = "";
       }
-      if (current.submittedHandles?.length) {
+      if (
+        state.draftRevision === current.retainedDraftRevision &&
+        current.submittedHandles?.length
+      ) {
         resourceReferences = resourceReferences?.filter(
           (r) => !current.submittedHandles!.includes(r.handle),
         );
@@ -1139,7 +1160,10 @@ function reduceChatState(state: ChatState, action: ChatAction): ChatState {
     ) {
       // Do not erase edits made while the host was validating this submission.
       if (state.draftRevision === current.retainedDraftRevision) draft = "";
-      if (current.submittedHandles?.length) {
+      if (
+        state.draftRevision === current.retainedDraftRevision &&
+        current.submittedHandles?.length
+      ) {
         resourceReferences = resourceReferences?.filter(
           (r) => !current.submittedHandles!.includes(r.handle),
         );
@@ -1237,4 +1261,9 @@ function reduceChatState(state: ChatState, action: ChatAction): ChatState {
     queue,
     turns: [...state.turns.slice(0, -1), next],
   };
+}
+
+function queuedReferencePrompt(text: string, refs: ComposerResourceReference[]) {
+  const prompt = composeResourcePrompt(text, refs);
+  return { prompt: prompt.text, resourceLabels: prompt.labels };
 }

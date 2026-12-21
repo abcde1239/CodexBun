@@ -7,16 +7,7 @@ import { threadSummary as messages } from "../../locale";
 import { locale } from "@codexbun/presentation/locale";
 import { GeneratedArtifactPreview } from "@renderer/features/messages/components/GeneratedArtifactPreview";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
-import {
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useId,
-  useMemo,
-  useState,
-  type ReactNode,
-  type Ref,
-} from "react";
+import { useContext, useEffect, useId, useMemo, useState, type ReactNode, type Ref } from "react";
 import { listAttachedThreads } from "@renderer/services/conversations/sidechat";
 import { getGitWorktreeStatus } from "@renderer/services/projectTools/gitWorktree";
 import { fileIcon, ToolIcon } from "@renderer/features/projectTools/components/ToolIcon";
@@ -74,11 +65,10 @@ export function ThreadSummaryTrigger({
 const lineCount = new Intl.NumberFormat(locale);
 
 type Repository =
-  | { phase: "loading" | "pending" }
+  | { phase: "loading" }
   | { phase: "unavailable" | "error" }
   | {
       phase: "ready";
-      autoOpen: boolean;
       branch: string | null;
       lines?: GitWorktreeStatus["stagedLines"];
     };
@@ -88,45 +78,31 @@ export function useSummaryRepository(path: string, route: string | null): Reposi
   useEffect(() => {
     if (!route) return;
     let current = true;
-    let withinBudget = true;
     const publish = (repository: Repository) => {
       if (current) setResult({ route, repository });
     };
-    // A slow worktree is still available on demand without moving the transcript.
-    const timer = setTimeout(() => {
-      withinBudget = false;
-      publish({ phase: "pending" });
-    }, 250);
     const start = () => {
       if (document.hidden || !current) return;
       document.removeEventListener("visibilitychange", start);
-      void getGitWorktreeStatus(path)
-        .then(
-          (status) =>
-            publish(
-              status.isRepository
-                ? {
-                    phase: "ready",
-                    branch: status.branch,
-                    lines: status.stagedLines,
-                    autoOpen:
-                      withinBudget &&
-                      (status.truncated ||
-                        status.entries.length > 0 ||
-                        Boolean(status.stagedLines?.added || status.stagedLines?.removed)),
-                  }
-                : { phase: "unavailable" },
-            ),
-          () => publish({ phase: "error" }),
-        )
-        .finally(() => clearTimeout(timer));
+      void getGitWorktreeStatus(path).then(
+        (status) =>
+          publish(
+            status.isRepository
+              ? {
+                  phase: "ready",
+                  branch: status.branch,
+                  lines: status.stagedLines,
+                }
+              : { phase: "unavailable" },
+          ),
+        () => publish({ phase: "error" }),
+      );
     };
     if (document.hidden) document.addEventListener("visibilitychange", start);
     else start();
     return () => {
       document.removeEventListener("visibilitychange", start);
       current = false;
-      clearTimeout(timer);
     };
   }, [path, route]);
   if (!route) return { phase: "unavailable" };
@@ -222,7 +198,6 @@ export function ThreadSummary({
   attachmentGroups,
   threadId,
   isChildThread = false,
-  onContentChange,
   onAddSource,
   onOpenChanges,
   onOpenSideChat,
@@ -241,7 +216,6 @@ export function ThreadSummary({
   threadId: string;
   isChildThread?: boolean;
   attachmentGroups?: readonly SummaryAttachmentGroup[];
-  onContentChange: (available: boolean) => void;
   onAddSource?: () => void;
   onOpenChanges: () => void;
   onOpenSideChat?: (thread: AttachedThread, opener: HTMLButtonElement) => void;
@@ -346,15 +320,6 @@ export function ThreadSummary({
     : undefined;
   const external = useExternalRows(workspace.path, threadId, !isChildThread, visible);
   const hasChildren = childIds.length > 0 || external.rows.length > 0;
-  const available =
-    Boolean(check) ||
-    outputs.length > 0 ||
-    Boolean(task) ||
-    hasSources ||
-    hasChildren ||
-    attachedThreads.length > 0 ||
-    (repository.phase === "ready" && repository.autoOpen);
-  useLayoutEffect(() => onContentChange(available), [available, onContentChange]);
   return (
     <aside
       className="thread-summary"
@@ -372,6 +337,7 @@ export function ThreadSummary({
         }
       }}
     >
+      <h3 className="thread-summary-title">{messages.title}</h3>
       {task && (
         <SummarySection title={messages.childPrompt} defaultExpanded={false}>
           <p className="thread-summary-task" dir="auto">
@@ -379,9 +345,7 @@ export function ThreadSummary({
           </p>
         </SummarySection>
       )}
-      {repository.phase === "loading" ||
-      repository.phase === "pending" ||
-      repository.phase === "ready" ? (
+      {repository.phase === "loading" || repository.phase === "ready" ? (
         <SummarySection title={messages.changes}>
           {repository.phase !== "ready" ? (
             <div className="thread-summary-pending" role="status">
@@ -421,7 +385,12 @@ export function ThreadSummary({
           )}
         </SummarySection>
       ) : repository.phase === "unavailable" &&
-        (check || task || outputs.length || hasSources || hasChildren || onOpenSideChat) ? null : (
+        (check ||
+          task ||
+          outputs.length ||
+          hasSources ||
+          hasChildren ||
+          attachedThreads.length) ? null : (
         <p role="status">
           {repository.phase === "error" ? messages.changesFailed : messages.empty}
         </p>

@@ -17,6 +17,7 @@ export type ThreadDraftOwner = {
   drafts: Map<string, SavedChatDraft>;
 };
 type RouteDraftOptions = {
+  submittingRevision?: number;
   threadDraft?: ThreadDraftOwner;
   workspacePath: string;
   projectPickerDraft?: string;
@@ -28,6 +29,7 @@ type RouteDraftOptions = {
   routeHistory?: RouteHistory | null;
 };
 export function useChatRouteState({
+  submittingRevision,
   threadDraft,
   workspacePath,
   projectPickerDraft,
@@ -51,6 +53,14 @@ export function useChatRouteState({
     if (routeHistory) dispatch({ type: "routeHistory", value: routeHistory });
     else if (routeHistory === null) dispatch({ type: "invalidateRouteHistory" });
   }
+  // A submission snapshot is for recovery only. All draft consumers, including
+  // route caches and plugin handoffs, must see the same text as the editor.
+  const last = state.turns.at(-1);
+  const draftStaged =
+    (last?.status === "pending" && last.retainedDraftRevision === state.draftRevision) ||
+    submittingRevision === state.draftRevision;
+  const visibleDraft = draftStaged ? "" : state.draft;
+  const visibleReferences = draftStaged ? undefined : state.resourceReferences;
   const previousDraftKey = useRef(draftKey);
   useLayoutEffect(() => {
     const previous = previousDraftKey.current;
@@ -61,31 +71,31 @@ export function useChatRouteState({
       const saved = draftKey ? drafts?.get(draftKey) : undefined;
       // Text typed before the catalog identifies this thread must not erase its saved draft.
       const text =
-        editedBeforeBinding && saved && state.draft
-          ? [saved.text, state.draft].filter(Boolean).join("\n")
-          : (saved?.text ?? (previous === undefined ? state.draft : ""));
+        editedBeforeBinding && saved && visibleDraft
+          ? [saved.text, visibleDraft].filter(Boolean).join("\n")
+          : (saved?.text ?? (previous === undefined ? visibleDraft : ""));
       const resourceReferences =
         saved?.resourceReferences ??
-        (!saved && previous === undefined ? state.resourceReferences : undefined);
-      if (text !== state.draft || resourceReferences !== state.resourceReferences) {
+        (!saved && previous === undefined ? visibleReferences : undefined);
+      if (text !== visibleDraft || resourceReferences !== visibleReferences) {
         dispatch({ type: "restoreDraft", text, resourceReferences });
         return;
       }
     }
     if (!draftKey || !drafts) return;
     // Preserve text and the exact selected handles as one draft; never rebuild references by name.
-    if (state.draft || state.resourceReferences?.length)
-      drafts.set(draftKey, { text: state.draft, resourceReferences: state.resourceReferences });
+    if (visibleDraft || visibleReferences?.length)
+      drafts.set(draftKey, { text: visibleDraft, resourceReferences: visibleReferences });
     else drafts.delete(draftKey);
-  }, [draftKey, drafts, state.draft, state.resourceReferences, state.draftRevision]);
+  }, [draftKey, drafts, visibleDraft, visibleReferences, state.draftRevision]);
   const consumedHandoff = useRef<ChatDraftHandoff["id"]>(undefined);
   useLayoutEffect(() => {
     if (!draftHandoff || consumedHandoff.current === draftHandoff.id) return;
     consumedHandoff.current = draftHandoff.id;
     if (!draftHandoff.text) return;
-    const text = [state.draft, draftHandoff.text].filter(Boolean).join("\n");
+    const text = [visibleDraft, draftHandoff.text].filter(Boolean).join("\n");
     const reference = draftHandoff.reference;
-    const references = state.resourceReferences ?? [];
+    const references = visibleReferences ?? [];
     const alreadyAttached = references.some(({ handle }) => handle === reference?.handle);
     const canAttach = Boolean(reference && references.length < MAX_RESOURCE_REFERENCES);
     if (reference && !alreadyAttached && canAttach) {
@@ -94,14 +104,14 @@ export function useChatRouteState({
         text,
         resourceReferences: [
           ...references,
-          state.draft ? { ...reference, draftOffset: state.draft.length + 1 } : reference,
+          visibleDraft ? { ...reference, draftOffset: visibleDraft.length + 1 } : reference,
         ],
       });
     } else {
       dispatch({ type: "edit", text });
     }
     draftHandoff.onApplied?.(alreadyAttached || canAttach);
-  }, [draftHandoff, state.draft, state.resourceReferences]);
+  }, [draftHandoff, visibleDraft, visibleReferences]);
   useLayoutEffect(() => {
     if (draftKey || !projectHome || navigationPending || !interruptedBlankDrafts) return;
     const saved = interruptedBlankDrafts.get(workspacePath);
@@ -121,5 +131,5 @@ export function useChatRouteState({
       interruptedBlankDrafts?.set(workspacePath, text);
     dispatch({ type: "edit", text });
   }
-  return { state, dispatch, editDraft };
+  return { state, dispatch, editDraft, draftStaged, visibleDraft, visibleReferences };
 }

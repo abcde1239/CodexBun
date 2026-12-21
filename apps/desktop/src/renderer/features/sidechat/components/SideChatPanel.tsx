@@ -1,7 +1,11 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useSentBubble } from "@renderer/features/threads/hooks/useSentBubble";
 import { turnStatus } from "@renderer/features/threads/locale";
 import { ConnectionStatus } from "@renderer/features/threads/components/ConnectionStatus";
-import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
+import {
+  ComposerSkeleton,
+  LoadingSkeleton,
+} from "@renderer/features/app/components/LoadingSkeleton";
 import { locale, notificationTitle } from "@codexbun/presentation/locale";
 import { ComputerIcon } from "@renderer/features/composer/components/controls/ComputerIcon";
 import { changedRange } from "@renderer/features/composer/components/resources/inlineResourceDraft";
@@ -162,7 +166,7 @@ const opened = new Map<
   }
 >();
 const emptySummary: SideChatSummary = { files: [], servers: [], children: [] };
-const ignoreContentChange = () => {};
+const ignoreChanges = () => {};
 const publishAttachedThreadsChanged = () =>
   window.dispatchEvent(new Event("codexbun:attached-threads-changed"));
 
@@ -270,7 +274,7 @@ function ProjectSideChat({
     if (!computerToken) return;
     const start = caret - computerToken[1].length - 1;
     const value = draft.slice(0, start) + "@Computer " + draft.slice(caret);
-    if (value.length > SIDE_CHAT_PROMPT_LIMIT) return;
+
     revision.current++;
     setComputerDraft(value);
     setDraft(value);
@@ -281,6 +285,7 @@ function ProjectSideChat({
   }
   const attachments = useComposerAttachments();
   const picker = useRef<HTMLInputElement>(null);
+  const tooLong = draft.length > SIDE_CHAT_PROMPT_LIMIT;
   const hasInput = Boolean(draft.trim() || attachments.items.length);
   const revision = useRef(0);
   useLayoutEffect(() => {
@@ -312,7 +317,7 @@ function ProjectSideChat({
     setApprovals,
     setTurns,
   });
-  const transcriptScroll = useTranscriptScroll(turns, 12);
+  const transcriptScroll = useTranscriptScroll(turns);
   const { viewportRef, pauseFollowing } = transcriptScroll;
   const [hasOpened, setHasOpened] = useState(active);
   if (active && !hasOpened) setHasOpened(true);
@@ -426,6 +431,7 @@ function ProjectSideChat({
       !active ||
       actionsBlocked ||
       locked.current ||
+      tooLong ||
       !hasInput ||
       attachments.reading ||
       !canSend ||
@@ -441,6 +447,7 @@ function ProjectSideChat({
     const submitted = attachments.items;
     const images = attachments.images.map(({ url }) => url);
     const files = attachments.files.map(({ file }) => file);
+    transcriptScroll.resumeFollowing();
     sentBubble.submitted.current = id;
     activeRequest.current = { requestId, id, threadId };
     setTurns((previous) => [
@@ -458,6 +465,7 @@ function ProjectSideChat({
         fileAttachments: fileAttachmentLabels(files),
       },
     ]);
+    const settleAttachments = attachments.stage(submitted);
     setComputerDraft(undefined);
     setDraft("");
     setPending("send");
@@ -484,7 +492,7 @@ function ProjectSideChat({
         throw new Error("侧聊回执与当前会话不匹配。");
       if (result.threadId) confirmThread(result.threadId);
       if (result.summary) setSummary(result.summary);
-      attachments.consume(submitted);
+      settleAttachments(true);
       setReceipt(result.modelDisplay);
       const elapsed = Math.max(0, Date.now() - started);
       setTurns((rows) =>
@@ -511,6 +519,7 @@ function ProjectSideChat({
       if (parentThreadId && boundThread.current) publishAttachedThreadsChanged();
     } catch (cause) {
       if (id === operation.current) {
+        settleAttachments(false);
         if (revision.current === submittedRevision) setDraft(draft);
         const elapsed = Math.max(0, Date.now() - started);
         setTurns((rows) =>
@@ -578,6 +587,7 @@ function ProjectSideChat({
       transcriptScroll.resumeFollowing();
     } catch (cause) {
       if (resetOperation === operation.current) {
+        attachments.reveal();
         setError(cause instanceof Error ? cause.message : "侧聊重置失败，请重试。");
         if (readingHistory) setHistoryError("无法读取侧聊记录，请重试。");
       }
@@ -653,8 +663,7 @@ function ProjectSideChat({
                 childIds: summary.children,
                 sources: { imageCount: 0, mcpServers: summary.servers, fileLabels: summary.files },
               }}
-              onContentChange={ignoreContentChange}
-              onOpenChanges={onOpenChanges ?? ignoreContentChange}
+              onOpenChanges={onOpenChanges ?? ignoreChanges}
               onEscape={() => {
                 setSummaryOpen(false);
                 summaryTrigger.current?.focus({ preventScroll: true });
@@ -779,6 +788,7 @@ function ProjectSideChat({
           </div>
         ))}
       </div>
+      {readingHistory && <ComposerSkeleton />}
       {questionTurn?.connection && !waitingForAnswer && !approval ? (
         <ConnectionStatus
           connection={questionTurn.connection}
@@ -916,7 +926,7 @@ function ProjectSideChat({
             aria-label="侧聊消息"
             placeholder="问问 CodexBun"
             rows={1}
-            maxLength={SIDE_CHAT_PROMPT_LIMIT}
+            aria-invalid={tooLong}
             value={draft}
             onChange={(event) => {
               revision.current++;
@@ -937,9 +947,19 @@ function ProjectSideChat({
               setDraft(value);
             }}
           />
-          {(error || attachments.error || computerBlocked) && (
+          {tooLong && (
+            <output>
+              {draft.length} / {SIDE_CHAT_PROMPT_LIMIT}
+            </output>
+          )}
+          {attachments.error && (
+            <Notification type="error" onClose={attachments.dismissError}>
+              {attachments.error}
+            </Notification>
+          )}
+          {(error || computerBlocked) && (
             <p className="chat-error" role="alert">
-              {attachments.error || error || "电脑操控已关闭。启用后重试，或取消已选的电脑操控。"}
+              {error || "电脑操控已关闭。启用后重试，或取消已选的电脑操控。"}
             </p>
           )}
           {attachments.reading && <LoadingSkeleton scene="control" label="正在读取附件" />}
@@ -981,7 +1001,12 @@ function ProjectSideChat({
               aria-label="发送"
               data-hover-tag="发送"
               disabled={
-                actionsBlocked || !hasInput || !canSend || computerBlocked || attachments.reading
+                actionsBlocked ||
+                tooLong ||
+                !hasInput ||
+                !canSend ||
+                computerBlocked ||
+                attachments.reading
               }
             >
               <ComposerSendIcon />

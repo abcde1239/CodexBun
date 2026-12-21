@@ -1,3 +1,4 @@
+import { confirmViewAction } from "@renderer/services/platform/hostApprovals";
 import { terminalMessages as copy } from "../locale";
 import type { IDisposable, ITheme, Terminal } from "@xterm/xterm";
 import type { FitAddon } from "@xterm/addon-fit";
@@ -65,6 +66,11 @@ export function attachProjectTerminal(
   },
 ) {
   let visible = false;
+  let pendingPaste: AbortController | undefined;
+  function cancelPaste() {
+    pendingPaste?.abort();
+    pendingPaste = undefined;
+  }
   let disposed = false;
   let started = false;
   let acceptsInput = false;
@@ -112,6 +118,7 @@ export function attachProjectTerminal(
   }
 
   function retire() {
+    cancelPaste();
     stopPolling();
     clearTimeout(sizeRetry);
     sizeRetry = undefined;
@@ -219,6 +226,7 @@ export function attachProjectTerminal(
   }
 
   function sendInput(data: string) {
+    cancelPaste();
     if (!visible || !acceptsInput || !data) return;
     const bytes = utf8.encode(data).byteLength;
     if (nextInputBytes + bytes > INPUT_LIMIT) {
@@ -402,16 +410,34 @@ export function attachProjectTerminal(
         (event) => {
           intercept(event);
           if (!event.isTrusted || !visible || !acceptsInput) return;
+          cancelPaste();
           const data = event.clipboardData?.getData("text/plain");
           if (!data) return;
-          // Read from the user event only. Never send a line break, escape, or control
-          // code that could submit the pasted command or change terminal modes.
-          if (/[\p{Cc}\u2028\u2029]/u.test(data) || utf8.encode(data).byteLength > INPUT_LIMIT) {
+          const text = data.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
+          if (!text) return;
+          const multiline = text.includes("\n");
+          if (
+            /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text.replaceAll("\n", "")) ||
+            utf8.encode(data).byteLength > (multiline ? 16384 : INPUT_LIMIT)
+          ) {
             inputNotice = copy.invalidPaste;
             if (scope) updateRunning();
             return;
           }
-          sendInput(data);
+          if (!multiline) {
+            sendInput(text);
+            return;
+          }
+          const owner = scope;
+          if (!owner) return;
+          const controller = new AbortController();
+          pendingPaste = controller;
+          void confirmViewAction(copy.confirmPaste, text, controller.signal).then((accepted) => {
+            if (pendingPaste !== controller) return;
+            pendingPaste = undefined;
+            if (accepted && !disposed && visible && acceptsInput && scope === owner)
+              sendInput(text.replaceAll("\n", "\r"));
+          });
         },
         capture,
       );
@@ -469,6 +495,7 @@ export function attachProjectTerminal(
     setVisible(next: boolean) {
       if (visible === next) return;
       visible = next;
+      if (!visible) cancelPaste();
       if (!next) {
         stopPolling();
         return;

@@ -1,3 +1,4 @@
+import { newerActivity } from "@shared/conversation/liveActivity.ts";
 import type { DesktopConversationEvent } from "@shared/conversation/conversation.ts";
 import { publishCliUpdate } from "./cliUpdateNotice";
 import { publishProvider } from "../composer/providerEvents";
@@ -15,6 +16,21 @@ export const isDesktop =
   typeof window.__electrobun?.receiveMessageFromHost === "function" &&
   typeof window.__electrobunHostBridge?.postMessage === "function";
 
+type ActivitySnapshot = DesktopRPC["webview"]["messages"]["activitySnapshot"];
+const activityListeners = new Set<(snapshot: ActivitySnapshot) => void>();
+export function subscribeActivity(listener: (snapshot: ActivitySnapshot) => void) {
+  const receive = newerActivity(listener);
+  activityListeners.add(receive);
+  void getDesktopRpc()
+    .then((rpc) => rpc.request.getActivitySnapshot())
+    .then((snapshot) => {
+      if (activityListeners.has(receive)) receive(snapshot);
+    })
+    .catch(() => {});
+  return () => {
+    activityListeners.delete(receive);
+  };
+}
 const conversationListeners = new Set<(message: DesktopConversationEvent) => void>();
 export type DesktopPetChanged = DesktopRPC["webview"]["messages"]["desktopPetChanged"];
 const desktopPetListeners = new Set<(message: DesktopPetChanged) => void>();
@@ -89,6 +105,9 @@ async function connect() {
           for (const listener of desktopPetListeners) listener(message);
         },
         sideChatProgress: publishSideChatProgress,
+        activitySnapshot(snapshot) {
+          for (const listener of activityListeners) listener(snapshot);
+        },
         conversationEvent(message) {
           for (const listener of conversationListeners) listener(message);
         },
