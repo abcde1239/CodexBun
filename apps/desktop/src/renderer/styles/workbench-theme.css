@@ -73,16 +73,23 @@
     &
       :is(
         .theme-wallpaper-surface[data-picture],
+        &[data-wallpaper-in-pane][data-theme-wallpaper] .home-workspace,
+        &[data-wallpaper-in-pane][data-theme-wallpaper]
+          .project-main-pane:has(.chat[data-empty-conversation]),
+        &[data-wallpaper-in-pane][data-theme-wallpaper="all"]
+          .project-main-pane:has(:is(.chat, .chat-route-wait)[data-established-thread]),
+        & .theme-wallpaper-surface[data-wallpaper-in-pane][data-picture] .wallpaper-preview-main,
         &[data-theme-wallpaper]
           .window-frame[data-navigation-rail="true"]:has(
             > .shell:not([hidden]) :is(.home-workspace, .chat[data-empty-conversation])
           ),
         &[data-theme-wallpaper="all"]
           .window-frame[data-navigation-rail="true"]:has(
-            > .shell:not([hidden]) .chat[data-established-thread]
+            > .shell:not([hidden]) :is(.chat, .chat-route-wait)[data-established-thread]
           ),
         &[data-theme-wallpaper] .shell:has(.home-workspace, .chat[data-empty-conversation]),
-        &[data-theme-wallpaper="all"] .shell:has(.chat[data-established-thread])
+        &[data-theme-wallpaper="all"]
+          .shell:has(:is(.chat, .chat-route-wait)[data-established-thread])
       ) {
       --theme-picture-strength: var(--theme-picture-opacity);
       --theme-overlay: color-mix(
@@ -107,27 +114,20 @@
     }
     &
       :is(
-        .theme-wallpaper-surface[data-picture="chat"],
-        &[data-theme-wallpaper="all"]
+        /* A separately framed picture changes only inside the reading pane. */
+        .theme-wallpaper-surface[data-picture="chat"][data-wallpaper-in-pane] .wallpaper-preview-main,
+        &[data-wallpaper-in-pane][data-theme-wallpaper="all"] .project-main-pane:has(:is(.chat, .chat-route-wait)[data-established-thread]:not([data-empty-conversation])),
+        .theme-wallpaper-surface[data-picture="chat"]:not([data-wallpaper-in-pane]),
+        &[data-theme-wallpaper="all"]:not([data-wallpaper-in-pane])
           .window-frame[data-navigation-rail="true"]:has(
-            > .shell:not([hidden]) .chat[data-established-thread]
+            > .shell:not([hidden]) :is(.chat, .chat-route-wait)[data-established-thread]
           ):not(:has(.chat[data-empty-conversation])),
-        &[data-theme-wallpaper="all"]
-          .shell:has(.chat[data-established-thread]):not(:has(.chat[data-empty-conversation]))
+        &[data-theme-wallpaper="all"]:not([data-wallpaper-in-pane])
+          .shell:has(:is(.chat, .chat-route-wait)[data-established-thread]):not(
+            :has(.chat[data-empty-conversation])
+          )
       ) {
       --theme-picture-strength: var(--theme-chat-picture-opacity);
-    }
-    &[data-wallpaper-in-pane][data-theme-wallpaper] .home-workspace,
-    &[data-wallpaper-in-pane][data-theme-wallpaper]
-      .project-main-pane:has(.chat[data-empty-conversation]),
-    &[data-wallpaper-in-pane][data-theme-wallpaper="all"]
-      .project-main-pane:has(.chat[data-established-thread]),
-    & .theme-wallpaper-surface[data-wallpaper-in-pane][data-picture] .wallpaper-preview-main {
-      background-image: var(--theme-scene-image);
-      background-color: var(--surface-page);
-      background-repeat: no-repeat;
-      background-position: center, center, var(--theme-picture-position);
-      background-size: auto, auto, var(--theme-picture-size);
     }
     &
       :is(
@@ -136,7 +136,7 @@
           .shell:has(.home-workspace, .chat[data-empty-conversation])
           .composer-input-area,
         &[data-theme-wallpaper="all"]
-          .shell:has(.chat[data-established-thread])
+          .shell:has(:is(.chat, .chat-route-wait)[data-established-thread])
           .composer-input-area
       ) {
       background: color-mix(
@@ -151,15 +151,17 @@
     &[data-theme-wallpaper] .shell:has(.chat[data-empty-conversation]) .project-surfaces,
     &:not([data-wallpaper-in-pane])[data-theme-wallpaper]
       .project-main-pane:has(.chat[data-empty-conversation]),
-    &[data-theme-wallpaper="all"] .shell:has(.chat[data-established-thread]) .project-surfaces,
+    &[data-theme-wallpaper="all"]
+      .shell:has(:is(.chat, .chat-route-wait)[data-established-thread])
+      .project-surfaces,
     &:not([data-wallpaper-in-pane])[data-theme-wallpaper="all"]
-      .project-main-pane:has(.chat[data-established-thread]) {
+      .project-main-pane:has(:is(.chat, .chat-route-wait)[data-established-thread]) {
       background: transparent;
     }
     &[data-theme-wallpaper] .shell :is(.home-hero, .project-welcome),
     & .theme-wallpaper-surface[data-picture] .wallpaper-preview-reading,
     &[data-theme-wallpaper="all"]
-      .chat[data-established-thread]:not([data-empty-conversation])::before {
+      :is(.chat, .chat-route-wait)[data-established-thread]:not([data-empty-conversation])::before {
       --theme-reading-fill: color-mix(
         in srgb,
         var(--surface-page) var(--theme-reading-opacity, 100%),
@@ -173,7 +175,8 @@
         -8px 0 var(--theme-reading-fill);
     }
     /* One viewport-sized glass surface, never a texture as tall as the whole thread. */
-    &[data-theme-wallpaper="all"] .chat[data-established-thread]:not([data-empty-conversation]) {
+    &[data-theme-wallpaper="all"]
+      :is(.chat, .chat-route-wait)[data-established-thread]:not([data-empty-conversation]) {
       --reading-gutter: clamp(12px, 2.5cqi, 24px);
       &::before {
         content: "";
@@ -199,7 +202,7 @@
     }
     &[data-theme-wallpaper] .project-main-pane:has(.chat[data-empty-conversation]) > .project-bar,
     &[data-theme-wallpaper="all"]
-      .project-main-pane:has(.chat[data-established-thread])
+      .project-main-pane:has(:is(.chat, .chat-route-wait)[data-established-thread])
       > .project-bar,
     & .theme-wallpaper-surface[data-picture] .wallpaper-preview-topbar {
       background-color: color-mix(

@@ -101,7 +101,9 @@
   min-width: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 14px var(--chat-inset) 18px;
+  /* Keep the message column centered when long history replaces its placeholder. */
+  scrollbar-gutter: stable both-edges;
+  padding: 14px calc(var(--chat-inset) - var(--thin-scrollbar-size, 0px)) 18px;
 }
 .transcript-older {
   align-self: center;
@@ -232,14 +234,12 @@
     --chat-column: clamp(46rem, calc(100cqi - 23.5rem), 55rem);
   }
   :where(.project-surfaces[data-tools-open="false"] .turn-workbench[data-review-open="false"])
-    > .chat
+    > :is(.chat, .chat-route-wait)
     > .chat-transcript {
-    /* Keep classic scrollbar space symmetric without stacking it on the chat insets. */
-    scrollbar-gutter: stable both-edges;
     padding-inline: 0;
   }
   :where(.project-surfaces[data-tools-open="false"] .turn-workbench[data-review-open="false"])
-    > .chat
+    > :is(.chat, .chat-route-wait)
     > .chat-transcript
     > .chat-column {
     /* Near 48rem the Composer's insets can constrain it before the shared cap does. */
@@ -248,14 +248,14 @@
 }
 @container main-conversation (width >= 68.75rem) {
   :where(.project-surfaces[data-tools-open="false"] .turn-workbench[data-review-open="false"])
-    > .chat[data-established-thread]:not([data-project-home])
+    > :is(.chat, .chat-route-wait)[data-established-thread]:not([data-project-home])
     > .chat-transcript
     > .chat-column {
     /* Transcript padding (18px) and Composer padding (10px) already separate the rows. */
     padding-block-end: 0;
   }
   :where(.project-surfaces[data-tools-open="false"] .turn-workbench[data-review-open="false"])
-    > .chat[data-established-thread]:not([data-project-home])
+    > :is(.chat, .chat-route-wait)[data-established-thread]:not([data-project-home])
     > .chat-transcript
     .chat-turn {
     --chat-reading-size: var(--conversation-body-size, 0.875rem);

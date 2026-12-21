@@ -1,3 +1,4 @@
+import { threadSummary as summaryLabels } from "../../threads/locale";
 import { useMotionEnabled } from "@renderer/features/settings/preferences/motionPreference";
 import { useFileDestination } from "@renderer/features/settings/preferences/browserPreferences";
 import { useDefaultFullView } from "@renderer/features/settings/preferences/fullViewPreference";
@@ -33,6 +34,7 @@ import { usePreviewReadingPosition } from "../hooks/usePreviewReadingPosition";
 import { ThreadStatusDialog } from "./ThreadStatusDialog";
 
 export type MainChatReveal = {
+  side?: { path: string; parent: string; id: string };
   finish: (found?: boolean) => void;
   target?: { path: string; threadId: string; turnId: string };
 };
@@ -60,7 +62,6 @@ export function ProjectWorkbench({
   selectionVersion,
   contentLayoutRoute,
   activeThreadId,
-  firstSendBound,
   onActivate,
   onOpenUsage,
   children,
@@ -79,7 +80,6 @@ export function ProjectWorkbench({
   selectionVersion: number;
   contentLayoutRoute?: number;
   activeThreadId: string | null;
-  firstSendBound?: boolean;
   onActivate: WindowWorkspace["onActivate"];
   onOpenUsage?: () => void;
   children: (
@@ -132,12 +132,12 @@ export function ProjectWorkbench({
   const newChatFullView = contentLayoutRoute !== undefined && !activeThreadId && defaultFullView;
   const [layout, setLayout] = useState({
     route: contentLayoutRoute,
-    initialFull: newChatFullView,
-    full: newChatFullView,
+    initialFull: false,
+    full: false,
   });
   const expanded = open && (changesActive ? changesFullView : layout.full);
   if (layout.route !== contentLayoutRoute) {
-    setLayout({ route: contentLayoutRoute, initialFull: newChatFullView, full: newChatFullView });
+    setLayout({ route: contentLayoutRoute, initialFull: false, full: false });
   }
   function toggleFullView() {
     if (changesActive) setChangesFullView((full) => !full);
@@ -165,7 +165,6 @@ export function ProjectWorkbench({
     },
     [activeThreadId, summaryKey],
   );
-  const autoSummary = hasThread && !firstSendBound && !summaryMode && !auxiliary;
   const summaryRoute = JSON.stringify([workspace.path, activeThreadId, selectionVersion]);
   const [statusRoute, setStatusRoute] = useState<string>();
   const statusOpen = statusRoute === summaryRoute;
@@ -173,20 +172,10 @@ export function ProjectWorkbench({
   const summaryCovered = open && summaryCoveredByChanges === summaryRoute;
   const repository = useSummaryRepository(
     workspace.path,
-    !projectless && (autoSummary || summaryMode === "open") ? summaryRoute : null,
+    !projectless && summaryMode === "open" ? summaryRoute : null,
   );
   const hasTurnReview = turnReviewRoute === summaryRoute;
-  const [populatedRoute, setPopulatedRoute] = useState<string | null>(null);
-  const onContentChange = useCallback(
-    (available: boolean) => {
-      setPopulatedRoute(available ? summaryRoute : null);
-    },
-    [summaryRoute],
-  );
-  const summaryVisible =
-    hasThread &&
-    !summaryCovered &&
-    (summaryMode === "open" || (autoSummary && populatedRoute === summaryRoute));
+  const summaryVisible = hasThread && !summaryCovered && summaryMode === "open";
   const motionEnabled = useMotionEnabled();
   // Only retain pixels for the closing transition, never across a route change.
   const [painted, setPainted] = useState<{
@@ -316,7 +305,7 @@ export function ProjectWorkbench({
   }, [open]);
   useLayoutEffect(() => {
     const pane = mainPane.current;
-    if (!mainChatReveal || !pane) return;
+    if (!mainChatReveal || !pane || mainChatReveal.side) return;
     if (expanded) {
       if (changesActive || layout.initialFull) setOpen(false);
       else setLayout((current) => ({ ...current, full: false }));
@@ -348,11 +337,37 @@ export function ProjectWorkbench({
       mainChatReveal?.finish();
       returnTarget.current = opener ?? null;
       captureReadingPosition(returnTarget.current);
+      // Opening the sidebar itself should never replace a blank conversation.
+      if (!open) {
+        const full = Boolean(request && request.tool !== "changes" && newChatFullView);
+        setLayout((current) => ({ ...current, initialFull: full, full }));
+      }
       if (request) setToolRequest(request);
       setOpen(true);
     },
-    [captureReadingPosition, mainChatReveal],
+    [captureReadingPosition, mainChatReveal, newChatFullView, open],
   );
+  useLayoutEffect(() => {
+    const side = mainChatReveal?.side;
+    if (!side || busy || projectSelectionPending) return;
+    if (projectless || side.path !== workspace.path || activeThreadId !== side.parent) {
+      mainChatReveal.finish(false);
+      return;
+    }
+    openTools({
+      tool: "sidechat",
+      parentThreadId: side.parent,
+      thread: { id: side.id, title: summaryLabels.sideChat },
+    });
+  }, [
+    mainChatReveal,
+    busy,
+    projectSelectionPending,
+    projectless,
+    workspace.path,
+    activeThreadId,
+    openTools,
+  ]);
   const openToolsFromChat = useCallback(
     (request: ProjectToolRequest) => {
       const focused = document.activeElement;
@@ -572,7 +587,7 @@ export function ProjectWorkbench({
               )}
               {threadActions}
               <div className="main-summary-anchor">{summaryButton}</div>
-              {!projectless && (
+              {!projectless && !hasThread && (
                 <button
                   type="button"
                   className="project-changes-toggle"
@@ -652,12 +667,11 @@ export function ProjectWorkbench({
                         aria-hidden={!summaryVisible}
                         hidden={!summaryVisible && !keepSummary}
                       >
-                        {(autoSummary || summaryVisible || summaryCovered || keepSummary) && (
+                        {(summaryVisible || summaryCovered || keepSummary) && (
                           <ThreadSummary
                             key={summaryRoute}
                             repository={repository}
                             visible={summaryVisible && !expanded}
-                            onContentChange={onContentChange}
                             turns={turns}
                             onAddSource={onAddSource}
                             threadId={activeThreadId}

@@ -15,7 +15,7 @@ button.workbench-update {
   margin: 4px;
   border: 0;
   border-radius: 50%;
-  padding: 5px;
+  padding: 0;
   background: var(--text-selected);
   color: var(--surface-page);
   cursor: pointer;
@@ -23,9 +23,10 @@ button.workbench-update {
     opacity 120ms,
     transform 120ms;
 }
-.workbench-update svg {
-  width: 16px;
-  height: 16px;
+button.workbench-update > svg {
+  display: block;
+  inline-size: 16px;
+  block-size: 16px;
 }
 .workbench-update:is(:hover, :has(+ :popover-open)) {
   opacity: 0.84;

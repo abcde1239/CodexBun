@@ -29,22 +29,14 @@ function Rows({ scene }: { scene: Scene }) {
   if (scene === "label" || scene === "control") return <i />;
   if (scene === "chat")
     return (
-      <>
-        <span className="skeleton-chat-history">
-          <i className="skeleton-chat-prompt" />
-          <span className="skeleton-chat-reply">
-            <i />
-            <i />
-            <i />
-          </span>
+      <span className="skeleton-chat-history">
+        <i className="skeleton-chat-prompt" />
+        <span className="skeleton-chat-reply">
+          <i />
+          <i />
+          <i />
         </span>
-        <span className="chat-composer skeleton-chat-composer">
-          <span className="composer-input composer-input-area composer-input-row">
-            <span className="skeleton-chat-editor" />
-            <span className="skeleton-chat-actions" />
-          </span>
-        </span>
-      </>
+      </span>
     );
   if (scene === "pet-preview")
     return (
@@ -152,5 +144,31 @@ export function LoadingSkeleton({ scene, label }: { scene: Scene; label: string 
         <Rows scene={scene} />
       </span>
     </span>
+  );
+}
+
+export function ComposerSkeleton() {
+  return (
+    <span aria-hidden="true" className="chat-composer skeleton-chat-composer">
+      <span className="composer-input composer-input-area composer-input-row">
+        <span className="skeleton-chat-editor" />
+        <span className="skeleton-chat-actions" />
+      </span>
+    </span>
+  );
+}
+
+export function ChatRouteSkeleton({ label }: { label: string }) {
+  return (
+    <div className="turn-workbench" data-review-open={false}>
+      <div className="chat-route-wait" data-established-thread>
+        <div className="chat-transcript">
+          <div className="chat-column">
+            <LoadingSkeleton scene="chat" label={label} />
+          </div>
+        </div>
+        <ComposerSkeleton />
+      </div>
+    </div>
   );
 }

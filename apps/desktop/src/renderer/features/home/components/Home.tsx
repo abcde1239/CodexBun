@@ -1,4 +1,4 @@
-import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
+import { ChatRouteSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { switchingThreadLock } from "@renderer/features/workspaces/utils/projectPickerLock";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ComposerSlashAction } from "@renderer/features/composer/hooks/useComposerSuggestions";
@@ -31,7 +31,6 @@ export type ChatRoute = {
 
 type ChatRoutes = {
   path?: string;
-  firstSendBound?: boolean;
   version: number;
   navigation: WindowWorkspace["navigation"];
   staleNavigation: WindowWorkspace["navigation"];
@@ -150,7 +149,6 @@ export function Home({
     let entries = replacing ? routes.entries.filter((route) => route.keepAlive) : routes.entries;
     if (changedPath) entries = entries.filter((route) => route.pendingText === undefined);
     let active = replacing ? undefined : activeRoute;
-    let firstSendBound = !replacing && routes.firstSendBound;
     let nextId = routes.nextId;
     if (path !== undefined) {
       const pending =
@@ -196,9 +194,6 @@ export function Home({
         entries = [...entries, active];
       } else if (!active.threadId && savedThreadId) {
         // First-send binding does not replace the route or its request state.
-        firstSendBound =
-          routes.navigation !== routes.staleNavigation &&
-          routes.navigation?.activeThreadId === null;
         const bound = { ...active, threadId: savedThreadId };
         entries = entries.map((route) => (route === active ? bound : route));
         active = bound;
@@ -215,7 +210,6 @@ export function Home({
 
     setRoutes({
       path,
-      firstSendBound,
       version: selectionVersion,
       navigation,
       staleNavigation: navigation === staleNavigation ? staleNavigation : null,
@@ -332,7 +326,6 @@ export function Home({
         selectionVersion={selectionVersion}
         contentLayoutRoute={currentNavigation ? routes.activeId : undefined}
         activeThreadId={activeThreadId}
-        firstSendBound={routes.firstSendBound}
         onActivate={onActivate}
       >
         {(
@@ -493,9 +486,7 @@ export function Home({
                   </button>
                 </div>
               ) : (
-                <div className="chat-route-wait" role="status">
-                  <LoadingSkeleton key={path} scene="chat" label="正在同步会话列表" />
-                </div>
+                <ChatRouteSkeleton key={path} label="正在同步会话列表" />
               ))}
           </>
         )}

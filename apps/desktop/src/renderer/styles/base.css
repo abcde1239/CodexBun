@@ -236,9 +236,12 @@ main {
 /* A shared gutter on both axes, including settings, popovers and nested output. */
 @media (forced-colors: none) and (prefers-contrast: no-preference) {
   @supports selector(::-webkit-scrollbar) {
+    :root {
+      --thin-scrollbar-size: 4px;
+    }
     ::-webkit-scrollbar {
-      width: 4px;
-      height: 4px;
+      width: var(--thin-scrollbar-size);
+      height: var(--thin-scrollbar-size);
     }
     ::-webkit-scrollbar-thumb {
       border-radius: 4px;

@@ -21,6 +21,7 @@ import { groupProjects } from "@renderer/features/workspaces/state/projectOrgani
 type SidebarProps = {
   hidden?: boolean;
   searchVisible?: boolean;
+  onActivity?: (path: string, thread: string, sideParent?: string) => Promise<boolean>;
   onBodyHit?: (hit: ChatBodyHit) => Promise<boolean>;
   rail?: boolean;
   panelRef?: Ref<HTMLElement>;
@@ -58,6 +59,7 @@ export function Sidebar({
   panelRef,
   hidden = false,
   searchVisible = true,
+  onActivity,
   onBodyHit,
   workspace,
   desktop,
@@ -99,7 +101,7 @@ export function Sidebar({
   const pins = useSidebarPins();
   const { organization } = useProjectOrganization();
   const directoryOpen = !compact || compactOpen;
-  const activity = useSidebarActivity(desktop && !hidden);
+  const activity = useSidebarActivity(desktop && !hidden, workspace, navigation);
   const locked = loading || busy;
   const [openingProject, setOpeningProject] = useState<string>();
   const arriving = Boolean(openingProject && projectSelectionPending);
@@ -292,15 +294,19 @@ export function Sidebar({
           {activity.open && (
             <SidebarActivityList
               {...activity.listProps}
+              pins={pins.pins}
+              projects={groups}
               workspace={workspace}
               navigation={navigation}
               locked={locked}
               projectLocked={projectLocked}
-              select={(path, id) => {
+              select={async (path, id, sideParent) => {
                 queueSelection(null);
-                if (path === "local-chat:") void onOpenLocalThread?.(id);
+                if (onActivity) return onActivity(path, id, sideParent);
+                if (path === "local-chat:") return (await onOpenLocalThread?.(id)) ?? false;
                 else onOpenProject(path, id);
                 onRevealMainChat();
+                return true;
               }}
             />
           )}

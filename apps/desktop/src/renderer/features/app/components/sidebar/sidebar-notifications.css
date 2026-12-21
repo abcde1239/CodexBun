@@ -10,8 +10,8 @@
 }
 @media (hover: hover) {
   .sidebar-notifications-trigger:hover,
-  .sidebar-activity button:enabled:hover {
-    background: var(--rail-hover);
+  .sidebar .sidebar-activity button:enabled:hover:not(:active, [aria-current="true"]) {
+    background: var(--sidebar-hover-fill);
     color: var(--text-primary);
   }
 }
@@ -50,7 +50,7 @@
 }
 .sidebar-activity-heading h2 {
   margin: 0;
-  font: 600 13px/20px var(--font-ui);
+  font: 500 13.4px/20px var(--font-ui);
 }
 .sidebar-activity-heading button {
   display: grid;
@@ -105,5 +105,58 @@
   .sidebar .sidebar-notifications-trigger[aria-expanded="true"],
   .sidebar .sidebar-activity-row[aria-current="true"] {
     border: 1px solid Highlight;
+  }
+}
+.sidebar .sidebar-activity-folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 8px;
+  min-height: 32px;
+  border-radius: 9px;
+  text-align: start;
+  color: var(--nav-text);
+}
+.sidebar-activity .sidebar-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sidebar-activity svg {
+  flex: none;
+}
+.sidebar .sidebar-activity-project .sidebar-activity-row {
+  padding-inline-start: 32px;
+}
+.sidebar-activity-state {
+  font-size: 12px;
+  color: var(--text-muted);
+  max-width: 45%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sidebar-activity-count {
+  position: absolute;
+  inset: -2px -3px auto auto;
+  background: var(--text-primary);
+  color: var(--rail-background);
+  border-radius: 10px;
+  min-width: 15px;
+  padding: 0 3px;
+  font: 600 10px/15px var(--font-ui);
+}
+.sidebar-activity button:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -2px;
+}
+
+@media (forced-colors: none) {
+  .sidebar .sidebar-notifications-trigger:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 1px var(--accent);
   }
 }

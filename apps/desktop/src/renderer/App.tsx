@@ -19,7 +19,7 @@ import { StartupPage } from "./features/app/components/StartupPage";
 import type { WindowCommands } from "./features/app/utils/windowCommands";
 import { useWindowChrome } from "./features/layout/hooks/useWindowChrome";
 import { NavigationRail } from "./features/app/components/NavigationRail";
-import { useCompactSidebar } from "./features/app/hooks/useCompactSidebar";
+import { useCompactSidebar, useSplitSidebar } from "./features/app/hooks/useCompactSidebar";
 import { UpdateButton } from "./features/app/components/UpdateButton";
 import { Sidebar } from "./features/app/components/sidebar/Sidebar";
 import {
@@ -70,7 +70,9 @@ export function App() {
   const history = useWindowNavigation(state);
   const usage = useUsageStatistics(state.desktop && !warming, history.usageOpen);
   const shortcutPreference = useWindowShortcutPreference();
-  const [collapsed, setCollapsed] = useState(false);
+  const widePane = useState(false);
+  const splitPane = useState(true);
+  const [collapsed, setCollapsed] = useSplitSidebar() ? splitPane : widePane;
   const {
     settingsSection,
     requestedPlugin,
@@ -385,6 +387,22 @@ export function App() {
               >
                 <ThreadRunningProvider>
                   <Sidebar
+                    onActivity={async (path, thread, sideParent) => {
+                      if (editingProject || history.replaying) return false;
+                      const selectedPath = await state.openBodySearchThread(
+                        path.startsWith("local-chat:") ? "local-chat:" : path,
+                        sideParent ?? thread,
+                      );
+                      if (!selectedPath) return false;
+                      closeSettings({ restoreFocus: false });
+                      history.closeUsage();
+                      revealChat(
+                        sideParent
+                          ? { path: selectedPath, parent: sideParent, id: thread }
+                          : undefined,
+                      );
+                      return true;
+                    }}
                     updateButton={rail ? null : updateButton}
                     panelRef={panel}
                     rail={rail}

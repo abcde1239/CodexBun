@@ -188,7 +188,7 @@
   background: var(--rail-background);
 }
 .project-surfaces > .project-tools {
-  flex: 0 0 clamp(260px, var(--tools-width, 45%), calc(100% - 310px));
+  flex: 0 0 clamp(260px, var(--tools-width, 38%), calc(100% - 310px));
 }
 .project-main-pane {
   flex: 1;
@@ -247,7 +247,7 @@
     border-color: Highlight;
   }
 }
-@container project-surfaces (max-width: 680px) {
+@container project-surfaces (width < 570px) {
   .tools-divider {
     display: none;
   }

@@ -56,7 +56,10 @@
   z-index: 100;
   inset: calc(100% - 1px) auto auto 0;
   width: max-content;
-  min-width: 170px;
+  min-width: min(170px, 100vw - 8px);
+  max-width: calc(100vw - 8px);
+  max-height: calc(100dvh - var(--caption-height, 34px) - 4px);
+  overflow: auto;
   padding: 4px;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
@@ -151,5 +154,10 @@
   }
   .window-titlebar .window-history-button {
     width: 22px;
+  }
+}
+@media (max-width: 400px) {
+  .window-titlebar .window-caption-controls button {
+    width: 32px;
   }
 }

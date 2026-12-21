@@ -23,8 +23,8 @@ export function useMainChatReveal(
     threadId: string;
     message: string;
   }>();
-  function revealChat() {
-    setMainChatReveal({ finish: () => setMainChatReveal(undefined) });
+  function revealChat(side?: MainChatReveal["side"]) {
+    setMainChatReveal({ side, finish: () => setMainChatReveal(undefined) });
   }
   async function revealBodyHit(hit: ChatBodyHit) {
     if (blocked) return false;

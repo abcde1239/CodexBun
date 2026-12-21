@@ -1,5 +1,5 @@
 import { applicationMenu as text } from "../../locale";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import {
   canCopyMenuSelection,
@@ -100,6 +100,20 @@ export function ApplicationMenu({
     if (target instanceof Element && !bar.current?.contains(target))
       setEdit(readMenuEditContext(target));
   }
+  useLayoutEffect(() => {
+    const popup = bar.current?.querySelector<HTMLElement>(".application-menu-popup");
+    if (!popup) return;
+    function fit() {
+      if (!popup) return;
+      const left = popup.parentElement!.getBoundingClientRect().left;
+      const rightLimit = window.innerWidth - popup.offsetWidth - 4;
+      popup.style.left = `${Math.max(4, Math.min(left, rightLimit)) - left}px`;
+    }
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const dismiss = () => setOpen(null);

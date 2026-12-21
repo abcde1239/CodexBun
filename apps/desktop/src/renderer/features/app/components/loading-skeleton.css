@@ -139,22 +139,15 @@
   min-height: 30px;
   padding-inline: 30px 8px;
 }
-.loading-skeleton[data-scene="chat"] {
-  display: grid;
-  grid-area: 1 / 1 / -1 / -1;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+.chat-route-wait > .chat-transcript {
+  overflow-y: hidden;
 }
-.loading-skeleton[data-scene="chat"] .skeleton-art {
-  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+.chat-route-wait > .skeleton-chat-composer {
+  grid-area: 3 / 1;
 }
 .skeleton-chat-history {
   display: grid;
-  align-content: start;
-  gap: 1.5rem;
-  inline-size: min(100% - 2 * var(--chat-inset), var(--chat-column));
-  margin-inline: auto;
-  padding-block-start: 2rem;
-  overflow: clip;
+  gap: 14px;
 }
 .skeleton-art .skeleton-chat-prompt {
   justify-self: end;

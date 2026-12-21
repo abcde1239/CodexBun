@@ -51,6 +51,27 @@ export function UpdateButton({ onOpen }: { onOpen: (page: "about" | "configurati
   const app = appLabel(state);
   const cli = useSyncExternalStore(subscribeCliUpdate, readCliUpdate);
   const panel = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [showing, setShowing] = useState(false);
+  const visible = Boolean(app || cli);
+  useEffect(() => {
+    if (!visible) setShowing(false);
+    if (!visible || !showing) return;
+    position();
+    window.addEventListener("resize", position);
+    return () => window.removeEventListener("resize", position);
+  }, [visible, showing]);
+  function position() {
+    if (!trigger.current || !panel.current) return;
+    const rect = trigger.current.getBoundingClientRect();
+    const style = panel.current.style;
+    const above = rect.top - 16;
+    const below = window.innerHeight - rect.bottom - 16;
+    style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 260))}px`;
+    style.maxHeight = `${Math.max(0, above, below)}px`;
+    style.bottom = above > below ? `${window.innerHeight - rect.top + 8}px` : "auto";
+    style.top = above > below ? "auto" : `${rect.bottom + 8}px`;
+  }
   const id = useId();
   if (!app && !cli) return null;
   const engine = cli && `正在更新至 ${cli.version}`;
@@ -71,24 +92,14 @@ export function UpdateButton({ onOpen }: { onOpen: (page: "about" | "configurati
         aria-label={label}
         title={label}
         popoverTarget={id}
-        onClick={(event) => {
-          const rect = event.currentTarget.getBoundingClientRect();
-          const style = panel.current!.style;
-          style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 260))}px`;
-          if (rect.top > 160) {
-            style.bottom = `${window.innerHeight - rect.top + 8}px`;
-            style.top = "auto";
-          } else {
-            style.top = `${rect.bottom + 8}px`;
-            style.bottom = "auto";
-          }
-        }}
+        ref={trigger}
+        onClick={position}
       >
         <svg
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
-          strokeWidth="1.9"
+          strokeWidth="2"
           strokeLinecap="round"
           strokeLinejoin="round"
           aria-hidden="true"
@@ -98,7 +109,7 @@ export function UpdateButton({ onOpen }: { onOpen: (page: "about" | "configurati
           ) : state?.phase === "ready" ? (
             <path d="M4 10a8.4 8.4 0 1 1 1 7M4 4v6h6" />
           ) : (
-            <path d="M12 3v12m-5-5 5 5 5-5M3 14v3.5A3.5 3.5 0 0 0 6.5 21h11a3.5 3.5 0 0 0 3.5-3.5V14" />
+            <path d="M12 3v12m-6-6 6 6 6-6M5 20h14" />
           )}
         </svg>
       </button>
@@ -106,6 +117,7 @@ export function UpdateButton({ onOpen }: { onOpen: (page: "about" | "configurati
         ref={panel}
         id={id}
         popover="auto"
+        onToggle={(event) => setShowing(event.newState === "open")}
         className="workbench-updates"
         role="group"
         aria-label="软件更新"
