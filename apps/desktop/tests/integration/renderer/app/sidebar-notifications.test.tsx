@@ -206,7 +206,8 @@ test("pins active projects and individual chats once and routes a side chat to i
   const onActivity = vi.fn(async () => true);
   await render({ onActivity });
   await click(bell());
-  expect(bell().textContent).toBe("1");
+  expect(bell().textContent).toBe("");
+  expect(bell().querySelectorAll(".sidebar-notifications-dot")).toHaveLength(1);
   const pinned = list().querySelector('[aria-label="置顶"]')!;
   expect(pinned.querySelectorAll(".sidebar-activity-row")).toHaveLength(3);
   expect(list().querySelectorAll(".sidebar-activity-row")).toHaveLength(4);
@@ -233,7 +234,7 @@ test("clips long project groups and removes archived notices and pending prompts
   await render({
     navigation: { ...navigation, archivedThreads: [{ id: "archived", title: "Archived" }] },
   });
-  expect(bell().querySelector(".sidebar-activity-count,.sidebar-notifications-dot")).toBeNull();
+  expect(bell().querySelector(".sidebar-notifications-dot")).toBeNull();
   await click(bell());
   const count = () => list().querySelectorAll(".sidebar-activity-running").length;
   expect(count()).toBe(8);

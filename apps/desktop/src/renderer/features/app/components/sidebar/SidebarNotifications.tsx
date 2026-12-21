@@ -65,9 +65,7 @@ export function useSidebarActivity(
       notices: snapshot.filter((n) => !archived.has(routeKey(n.workspacePath, n.threadId))),
     };
   }, [snapshot, live, workspace, navigation]);
-  const pending = liveRows.filter(
-    (row) => row.status === "approval" || row.status === "question",
-  ).length;
+  const pending = liveRows.some((row) => row.status === "approval" || row.status === "question");
 
   useEffect(() => {
     if (visible) loadDesktopNotices();
@@ -149,11 +147,8 @@ export function useSidebarActivity(
         >
           <path d="M18 9a6 6 0 0 0-12 0c0 7-3 8-3 9h18c0-1-3-2-3-9ZM9.5 20a2.8 2.8 0 0 0 5 0" />
         </svg>
-        {pending ? (
-          <span className="sidebar-activity-count">{pending > 99 ? "99+" : pending}</span>
-        ) : (
-          badges &&
-          unread.size > 0 && <span className="sidebar-notifications-dot" aria-hidden="true" />
+        {badges && (pending || unread.size > 0) && (
+          <span className="sidebar-notifications-dot" aria-hidden="true" />
         )}
       </button>
     ),
