@@ -106,7 +106,7 @@ export const diagnosticsMessages = selectMessages({
     diagnosticsError: "暂时无法操作本地诊断，请重试。",
     diagnosticsTitle: "本地 Agent 运行诊断",
     diagnosticsDescription:
-      "仅在本次运行中将脱敏的执行信息保存在本机内存，不自动上传。停止会清空内存，不删除已导出的文件。",
+      "重启和升级后保留开关选择。仅在本次运行中将脱敏的执行信息保存在本机内存，不自动上传。停止会清空内存，不删除已导出的文件。",
     collecting: "正在采集",
     notEnabled: "未开启",
     readingDiagnostics: "正在读取诊断状态",
@@ -132,7 +132,7 @@ export const diagnosticsMessages = selectMessages({
     diagnosticsError: "Could not perform the local diagnostics action. Try again.",
     diagnosticsTitle: "Local agent runtime diagnostics",
     diagnosticsDescription:
-      "Redacted execution data is kept in this device’s memory for this run only and is not uploaded automatically. Stopping clears the data from memory without deleting exported files.",
+      "Your preference survives restarts and updates. Redacted execution data is kept in this device’s memory for this run only and is not uploaded automatically. Stopping clears the data from memory without deleting exported files.",
     collecting: "Collecting",
     notEnabled: "Off",
     readingDiagnostics: "Reading diagnostics status",
@@ -159,7 +159,7 @@ export const diagnosticsMessages = selectMessages({
     diagnosticsError: "ローカル診断を操作できませんでした。もう一度お試しください。",
     diagnosticsTitle: "ローカルエージェントの実行診断",
     diagnosticsDescription:
-      "機密情報を除いた実行データは、今回の実行中だけこのデバイスのメモリに保存され、自動でアップロードされることはありません。停止するとメモリから消去されますが、エクスポート済みのファイルは削除されません。",
+      "設定は再起動や更新後も維持されます。機密情報を除いた実行データは、今回の実行中だけこのデバイスのメモリに保存され、自動でアップロードされることはありません。停止するとメモリから消去されますが、エクスポート済みのファイルは削除されません。",
     collecting: "収集中",
     notEnabled: "オフ",
     readingDiagnostics: "診断の状態を読み込み中",

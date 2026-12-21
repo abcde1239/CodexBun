@@ -974,8 +974,32 @@ export function Chat({
       ? undefined
       : interruptedTurnTarget(state);
 
+  // No visible output does not prove the engine never started. Recover only
+  // editable text, leaving the decision to send a new request to the user.
+  const restoreInterruptedDraft = Boolean(
+    continuationTarget &&
+    last &&
+    !visibleDraft &&
+    !visibleReferences?.length &&
+    isEditablePrompt(last, continuationTarget.threadId) &&
+    !last.items.length &&
+    !last.computerTask &&
+    !last.themeTask &&
+    !last.liveReview &&
+    !last.mobileInput &&
+    !last.queued &&
+    !last.childThreadIds?.length &&
+    !last.answeredQuestions?.length &&
+    !last.computerApprovalReceipts?.length,
+  );
+
   async function continueTurn(options?: TurnOptions) {
     if (!continuationTarget || sending.current || inputInFlight.current) return;
+    if (restoreInterruptedDraft && last) {
+      onEditPendingDraft?.(last.prompt);
+      editDraft(last.prompt);
+      return;
+    }
 
     const requestId = createRequestId();
     sending.current = true;
@@ -1855,6 +1879,7 @@ export function Chat({
             onStop={target ? stop : undefined}
             stopping={stopping}
             interrupted={last?.status === "interrupted"}
+            restoreInterruptedDraft={restoreInterruptedDraft}
             onContinue={
               continuationTarget && !planSelected
                 ? (options) => void continueTurn(options)

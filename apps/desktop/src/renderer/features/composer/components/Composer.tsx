@@ -107,6 +107,7 @@ type ComposerProps = {
   onStop?: () => void;
   stopping: boolean;
   interrupted?: boolean;
+  restoreInterruptedDraft?: boolean;
   onContinue?: (options?: TurnOptions) => void;
   onPeek?: () => void;
   onPrepareReview?: (target: ReviewTarget, text: string) => void;
@@ -154,6 +155,7 @@ export function Composer({
   onStop,
   stopping,
   interrupted,
+  restoreInterruptedDraft,
   onContinue,
   onPeek,
   onPrepareReview,
@@ -628,7 +630,9 @@ export function Composer({
               ? uiText.waiting
               : showContinue
                 ? onContinue
-                  ? uiText.resume
+                  ? restoreInterruptedDraft
+                    ? uiText.restoreDraft
+                    : uiText.resume
                   : uiText.empty
                 : submitLabel;
   const hintAction =

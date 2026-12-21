@@ -113,6 +113,7 @@ export async function openWorkspaceWindow(
   const mobile = createDesktopMobileRuntime();
   const sdk = await import("electrobun/main");
   const { BrowserView, BrowserWindow, Screen, Tray, Utils } = sdk;
+  diagnostics.initialize(Utils.paths.userData);
   const appUpdates = createAppUpdates({
     userData: Utils.paths.userData,
     version: desktopPackage.version,

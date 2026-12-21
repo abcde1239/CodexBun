@@ -776,3 +776,29 @@ test("a settled trace yields its saturated budget without letting retired attemp
     denominator: 5,
   });
 });
+
+test("persists only explicit diagnostic consent across versions and revokes it on stop", async () => {
+  const dir = await directory();
+  const start = (appVersion: string) => {
+    const service = createDiagnostics({ appVersion });
+    service.initialize(dir);
+    return service;
+  };
+  const first = start("0.0.9");
+  expect(first.status().enabled).toBe(false);
+  first.setEnabled(true);
+  expect(await readdir(dir)).toEqual(["agent-diagnostics.enabled"]);
+  const file = join(dir, "agent-diagnostics.enabled");
+  expect(await readFile(file, "utf8")).toBe("true");
+  const updated = start("0.0.10");
+  expect(updated.readExecutionObserver()).toBeTypeOf("function");
+  updated.setEnabled(false);
+  expect(updated.readExecutionObserver()).toBeUndefined();
+  expect(start("0.0.10").status().enabled).toBe(false);
+  await writeFile(file, "true-not-valid");
+  expect(start("0.0.10").status().enabled).toBe(false);
+  const broken = createDiagnostics();
+  broken.initialize(file);
+  expect(() => broken.setEnabled(true)).toThrow();
+  expect(broken.status().enabled).toBe(false);
+});

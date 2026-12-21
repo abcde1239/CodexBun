@@ -1,3 +1,6 @@
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { randomUUID } from "node:crypto";
 import { diagnosticVersion } from "./diagnosticVersion.ts";
 import desktopPackage from "../../../../package.json" with { type: "json" };
 import type {
@@ -57,7 +60,19 @@ export function createDiagnostics({
       }
     }
   }
-  return {
+  let preference: string | undefined;
+  const controller = {
+    initialize(directory: string) {
+      if (preference) return;
+      const file = join(directory, "agent-diagnostics.enabled");
+      // Restore once per process, never persist captures or export options.
+      try {
+        if (readFileSync(file, "utf8") === "true") controller.setEnabled(true);
+      } catch {
+        // Missing or unreadable consent is not an opt-in.
+      }
+      preference = file;
+    },
     status,
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -66,13 +81,19 @@ export function createDiagnostics({
       };
     },
     setEnabled(enabled: boolean) {
-      if (enabled === (generation !== undefined)) return status();
+      if (enabled && generation) return status();
       if (!enabled) {
         const revoked = generation;
         generation = undefined;
         job?.cancellation.abort();
         revoked?.capture?.clear();
         if (revoked) revoked.capture = undefined;
+        try {
+          if (preference) rmSync(preference, { force: true });
+        } finally {
+          notify();
+        }
+        return status();
       } else {
         const next: NonNullable<typeof generation> = {
           capture: createCapture(now, captureSize, traceCapacity),
@@ -84,6 +105,16 @@ export function createDiagnostics({
             }
           },
         };
+        if (preference) {
+          mkdirSync(dirname(preference), { recursive: true });
+          const temporary = `${preference}.${randomUUID()}.tmp`;
+          try {
+            writeFileSync(temporary, "true", { flag: "wx", mode: 0o600 });
+            renameSync(temporary, preference);
+          } finally {
+            rmSync(temporary, { force: true });
+          }
+        }
         generation = next;
       }
       notify();
@@ -139,7 +170,7 @@ export function createDiagnostics({
       }
     },
   };
+  return controller;
 }
 
-/** Process-local and disabled on startup. There is no persistence or automatic export. */
 export const diagnostics = createDiagnostics();

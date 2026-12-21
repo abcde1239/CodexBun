@@ -375,3 +375,38 @@ test("a cold history-only child renders its durable history but no composer", as
   expect(container.querySelector("textarea")).toBeNull();
   expect(submit).not.toHaveBeenCalled();
 });
+
+test("restores interrupted plain text before first output without submitting a continuation", async () => {
+  const workspacePath = "D:/project";
+  vi.mocked(getMainChatPermissionModes).mockResolvedValue(["request-approval"]);
+  vi.mocked(getConversationHistory).mockResolvedValue([]);
+  const submit = vi
+    .mocked(submitMessage)
+    .mockClear()
+    .mockImplementation(async ({ requestId }) => ({ requestId }));
+  await act(async () => root.render(<Chat workspacePath={workspacePath} />));
+  const editor = container.querySelector("textarea")!;
+  const click = async (label: string) =>
+    act(async () =>
+      [...container.querySelectorAll("button")].find((b) => b.textContent === label)!.click(),
+    );
+  await act(async () => {
+    editTextarea(editor, "test");
+  });
+  await click("普通发送");
+  const requestId = submit.mock.lastCall![0].requestId;
+  const receive = vi.mocked(subscribeConversation).mock.lastCall![0];
+  await act(async () => {
+    for (const type of ["turn", "interrupted"] as const)
+      receive({ workspacePath, requestId, event: { type, threadId: "thread", turnId: "turn" } });
+  });
+  expect(editor.value).toBe("");
+  await click("继续");
+  expect(editor.value).toBe("test");
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  await click("普通发送");
+  expect(submit).toHaveBeenCalledTimes(2);
+  expect(submit.mock.lastCall![0].text).toBe("test");
+  expect(submit.mock.lastCall![0].continueFromTurnId).toBeUndefined();
+});

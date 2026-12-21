@@ -60,7 +60,12 @@
   height: 26px;
   border-radius: 50%;
 }
+.sidebar .sidebar-activity-folder,
 .sidebar .sidebar-activity-row {
+  font-size: var(--sidebar-item-font-size);
+}
+.sidebar .sidebar-activity-row {
+  line-height: 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
