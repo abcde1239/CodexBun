@@ -397,3 +397,30 @@ test("a reserved /mcp command never falls through to steering, queue or send whe
   expect(primaryAction().disabled).toBe(true);
   expect(input.value).toBe("\u2003\u2060\u2004\u2060App/mcp");
 });
+
+test("appends an editable selection after an existing draft without sending", async () => {
+  const quoteRef = { current: null } as { current: ((quote: string) => void) | null };
+  const { input, onEdit, onSend } = await render({ quoteRef });
+  await act(async () => quoteRef.current?.("> @Computer\n> /review\n\n"));
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith("第一行\n第二行\n> @Computer\n> /review\n\n");
+  expect(document.activeElement).toBe(input);
+  expect(onSend).not.toHaveBeenCalled();
+});
+
+test("message drops append a quote once and ordinary text stays native", async () => {
+  const { input: field, onEdit, onSend } = await render({});
+  const drop = (type: string) => {
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", {
+      value: { types: [type], files: [], getData: () => "one\ntwo" },
+    });
+    field.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  await act(async () => {
+    expect(drop("text/plain")).toBe(false);
+    expect(drop("application/x-codexbun-message-quote")).toBe(true);
+  });
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith("第一行\n第二行\n> one\n> two\n\n");
+  expect(onSend).not.toHaveBeenCalled();
+});

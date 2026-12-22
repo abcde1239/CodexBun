@@ -1,3 +1,5 @@
+import { ResourceButton } from "@renderer/interactions/contextMenu/ResourceButton";
+import { menuLabels as resourceLabels } from "@renderer/interactions/contextMenu/locale";
 import { uiText } from "@renderer/features/composer/locale";
 import { useComposerControlShortcuts } from "@renderer/features/settings/preferences/composerMarkdownPreference";
 import {
@@ -27,6 +29,7 @@ type ComposerInputProps = {
   suggestionsEnabled?: boolean;
   suggestions?: { id?: string; activeId?: string; content: ReactNode };
   draft: string;
+  onRemoveReference?: (handle: string) => void;
   inlineDraft?: ReturnType<typeof projectDraft>;
   toolMention?: ToolMention;
   projectPaths: readonly ProjectPathMarker[];
@@ -50,6 +53,7 @@ export function ComposerInput({
   suggestionsEnabled,
   suggestions,
   draft,
+  onRemoveReference,
   inlineDraft,
   toolMention,
   projectPaths,
@@ -162,13 +166,28 @@ export function ComposerInput({
                   <ComposerResourceText
                     workspacePath={workspacePath}
                     draft={inlineDraft}
+                    onRemove={onRemoveReference}
                     renderText={renderText}
                   />
                 )}
                 {toolMention && (
                   <>
                     {renderText(0, toolStart)}
-                    <button
+                    <ResourceButton
+                      openLabel={resourceLabels.details}
+                      copyText={toolMention}
+                      removeItem={
+                        actionsBlocked
+                          ? undefined
+                          : () => {
+                              onEdit(
+                                draft.slice(0, toolStart) +
+                                  draft.slice(toolStart + toolMention.length),
+                                toolStart,
+                              );
+                              mirror.current?.parentElement?.querySelector("textarea")?.focus();
+                            }
+                      }
                       type="button"
                       className="composer-inline-mention"
                       data-kind={theme ? "theme-create" : "computer"}
@@ -180,7 +199,7 @@ export function ComposerInput({
                         {theme ? <ThemeIcon /> : <ComputerIcon />}
                       </span>
                       {toolMention.slice(1)}
-                    </button>
+                    </ResourceButton>
                     {renderText(toolStart + toolMention.length, draft.length)}
                   </>
                 )}

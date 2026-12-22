@@ -1,4 +1,4 @@
-import type { DragEvent, Ref } from "react";
+import type { Ref } from "react";
 
 export function AttachmentFileInput({
   inputRef,
@@ -23,19 +23,4 @@ export function AttachmentFileInput({
       }}
     />
   );
-}
-
-export function acceptFileDrop(event: DragEvent, disabled: boolean) {
-  if (!event.dataTransfer.types.includes("Files")) return;
-  event.preventDefault();
-  event.dataTransfer.dropEffect = disabled ? "none" : "copy";
-}
-
-export function transferredFiles(transfer: DataTransfer): File[] {
-  const files = Array.from(transfer.files);
-  if (files.length) return files;
-  return Array.from(transfer.items ?? []).flatMap((item) => {
-    const file = item.kind === "file" ? item.getAsFile() : null;
-    return file ? [file] : [];
-  });
 }

@@ -86,6 +86,11 @@ test("file, help and history share the caller's guarded actions; absent commands
   const drag = host.querySelector(".electrobun-webkit-app-region-drag")!;
   expect(drag.childElementCount).toBe(0);
   await act(async () => {
+    drag.dispatchEvent(new MouseEvent("dblclick", { button: 2, bubbles: true }));
+    host
+      .querySelector('[aria-label="后退"]')!
+      .dispatchEvent(new MouseEvent("dblclick", { button: 0, bubbles: true }));
+    expect(toggleMaximizeWindow).not.toHaveBeenCalled();
     drag.dispatchEvent(new MouseEvent("dblclick", { button: 0, bubbles: true }));
   });
   expect(toggleMaximizeWindow).toHaveBeenCalledOnce();

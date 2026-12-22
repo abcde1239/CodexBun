@@ -778,3 +778,24 @@ test.each([
   expect(dialog?.textContent).toContain(name);
   expect(dialog?.querySelector("pre")).toBeNull();
 });
+
+test("resource menu removes only the selected attachment and cannot remove while locked", async () => {
+  await act(async () => draft().add([file("same"), file("same", "image/jpeg", jpeg)]));
+  const [first] = draft().images;
+  const open = () =>
+    act(async () => {
+      container
+        .querySelectorAll(".composer-attachment-thumb")[1]!
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, button: 2 }));
+    });
+  const remove = () =>
+    document.querySelector<HTMLButtonElement>('[role=menuitem][aria-label="移除"]');
+  await render(true);
+  await open();
+  expect(remove()).toBeNull();
+  expect(document.querySelector('[aria-label="另存为图片"]')).not.toBeNull();
+  await render();
+  await open();
+  await act(async () => remove()!.click());
+  expect(draft().images).toEqual([first]);
+});

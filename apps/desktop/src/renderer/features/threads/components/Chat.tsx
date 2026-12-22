@@ -1,3 +1,4 @@
+import { AskInSideChat } from "@renderer/interactions/selection/TextSelection";
 import { Notification } from "@renderer/features/app/components/Notification";
 import { useSentBubble } from "@renderer/features/threads/hooks/useSentBubble";
 import { parkedHistoryBytes } from "../state/parkedHistory";
@@ -24,7 +25,7 @@ import { CompletedTurnFooter } from "./messages/CompletedTurnFooter";
 import { ExternalWebLinkDialog } from "@renderer/features/messages/components/ExternalWebLinkDialog";
 import { isDesktop } from "@renderer/services/platform/electrobun";
 import { useChatReview } from "../hooks/useChatReview";
-import type { ExternalWebLink } from "@shared/computer/externalWebLink";
+import type { WebLinkRequest } from "@renderer/features/messages/components/ExternalWebLinkDialog";
 import { ChatTranscript, type TranscriptReveal } from "./ChatTranscript";
 import { RevealCommand, type CommandTarget } from "../state/commandReveal";
 import { loadedCheckChanges, ThreadCheckChanges } from "../state/threadChecks";
@@ -38,6 +39,7 @@ import {
   useLayoutEffect,
   useMemo,
   useReducer,
+  useContext,
   useRef,
   useState,
   type ReactNode,
@@ -212,8 +214,10 @@ export function Chat({
     path?: string;
     revision: number;
   } | null>(null);
+  const askSide = useContext(AskInSideChat);
+  const quoteRef = useRef<((quote: string) => void) | null>(null);
   const reviewButton = useRef<HTMLButtonElement | null>(null);
-  const [webLink, setWebLink] = useState<ExternalWebLink | null>(null);
+  const [webLink, setWebLink] = useState<WebLinkRequest | null>(null);
   useLayoutEffect(() => {
     if (!foreground || navigationPending) setWebLink(null);
   }, [foreground, navigationPending]);
@@ -1431,6 +1435,18 @@ export function Chat({
         </RevealCommand.Provider>
 
         <ChatTranscript
+          selectionActions={
+            navigationPending
+              ? undefined
+              : {
+                  add:
+                    composerDisabled || approval || hostApproval || question
+                      ? undefined
+                      : (quote) => quoteRef.current?.(quote),
+                  side: childRoute || childHistoryOnly ? undefined : askSide,
+                  confirmLink: isDesktop ? setWebLink : undefined,
+                }
+          }
           workspacePath={workspacePath}
           dispatch={dispatch}
           foreground={foreground}
@@ -1717,6 +1733,7 @@ export function Chat({
         </div>
         {!childHistoryOnly && (
           <Composer
+            quoteRef={quoteRef}
             attachmentPicker={attachmentPicker}
             verifyingPluginReference={verifyingPluginReference}
             replacement={

@@ -1,3 +1,5 @@
+import { menuLabels } from "@renderer/interactions/contextMenu/locale";
+import type { ContextActionMenuAnchor } from "@renderer/features/app/components/menus/ContextActionMenu";
 import { Notification } from "@renderer/features/app/components/Notification";
 import { messages } from "../locale";
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
@@ -32,7 +34,6 @@ import {
   tools,
   isBlankTab,
   isBrowserTab,
-  type BrowserTab,
   isFileTab,
   isSideChatTab,
   type SideChatTab,
@@ -48,7 +49,7 @@ import "./project-tools.css";
 export type ProjectToolRequest =
   | { tool: "browser"; url: string; remember: boolean }
   | { tool: "changes" | "terminal" }
-  | { tool: "sidechat"; parentThreadId?: string; thread?: never }
+  | { tool: "sidechat"; parentThreadId?: string; thread?: never; quote?: string }
   | { tool: "sidechat"; parentThreadId: string; thread: { id: string; title: string } }
   | { tool: "files"; path: string; line?: number; endLine?: number }
   | { tool: "skill-file"; file: SkillFile }
@@ -56,6 +57,7 @@ export type ProjectToolRequest =
   | { tool: "a2a-task"; task: ExternalTaskRoute };
 
 type SideChatRoute = {
+  quote?: string;
   parentThreadId?: string;
   // Hydration input is fixed at creation; a live tab reports its bound identity separately.
   attachedThreadId?: string;
@@ -211,12 +213,13 @@ function WorkspaceTools({
       parent: string | undefined,
       replaceBlank?: BlankTab,
       thread?: { id: string; title: string },
+      quote?: string,
     ) => {
       if (projectless || projectSelectionPending) return;
       const sideTabs = opened.filter(isConversationTab);
       let existing: SideChatTab | undefined;
       if (thread) existing = sideTabs.find((tab) => sideChats.get(tab)?.threadId === thread.id);
-      else if (!replaceBlank) {
+      else if (!replaceBlank && !quote) {
         const owner = lastSideChat && sideChats.get(lastSideChat);
         existing =
           owner && !owner.externalTask && owner.parentThreadId === parent
@@ -241,6 +244,7 @@ function WorkspaceTools({
       setSideChats((routes) =>
         new Map(routes).set(tab, {
           parentThreadId: parent,
+          quote,
           attachedThreadId: thread?.id,
           threadId: thread?.id,
           label,
@@ -300,7 +304,7 @@ function WorkspaceTools({
 
   const handledRequest = useRef<ProjectToolRequest | undefined>(undefined);
   const newBlank = useCallback(
-    (after?: BrowserTab) => {
+    (after?: ToolTab) => {
       const tab = `blank-${++blankSequence.current}` as const;
       openTab(tab, undefined, after);
       setFocusSearch(tab);
@@ -309,17 +313,19 @@ function WorkspaceTools({
   );
   const {
     browsers,
-    browserMenu,
-    setBrowserMenu,
     renameBrowser,
     setRenameBrowser,
     browserFeedback,
-    dismissBrowserMenu,
     openBrowser,
     updateBrowser,
     browserMenuItems,
     forgetBrowser,
   } = useProjectBrowserTabs({ visible, openTab, newBlank });
+  const [tabMenu, setTabMenu] = useState<{ tab: ToolTab; anchor: ContextActionMenuAnchor }>();
+  const dismissTabMenu = useCallback(() => setTabMenu(undefined), []);
+  useLayoutEffect(() => {
+    if (!visible) dismissTabMenu();
+  }, [visible, dismissTabMenu]);
   const wasOpen = useRef(false);
   useLayoutEffect(() => {
     if (!visible) wasOpen.current = false;
@@ -342,7 +348,12 @@ function WorkspaceTools({
         openTab(tab);
       } else if (request.tool === "browser") openBrowser(request.url, request.remember);
       else if (request.tool === "sidechat")
-        openSideChat(request.parentThreadId, undefined, request.thread);
+        openSideChat(
+          request.parentThreadId,
+          undefined,
+          request.thread,
+          request.thread ? undefined : request.quote,
+        );
       else if (request.tool === "a2a-task") openExternalTask(request.task);
       else open(request.tool);
       return;
@@ -378,6 +389,10 @@ function WorkspaceTools({
 
   function canCloseTab(tool: ToolTab) {
     return !isSideChatTab(tool) || !busySideChats.has(tool);
+  }
+  function quickClose(tool: ToolTab) {
+    if (isSideChatTab(tool) && sideChatLocks.current.has(tool)) return;
+    closeTab(tool);
   }
   function closeTab(tool: ToolTab) {
     if (!canCloseTab(tool)) return;
@@ -473,7 +488,8 @@ function WorkspaceTools({
               const browser = browsers[tab];
               return browser?.name || parseBrowserAddress(browser?.url)?.host;
             }}
-            onBrowserMenu={(tab, anchor) => setBrowserMenu({ tab, anchor })}
+            onTabMenu={(tab, anchor) => setTabMenu({ tab, anchor })}
+            onQuickClose={quickClose}
             fileLabel={(tab) => {
               const file = isSkillTab(tab) ? skillFiles[tab] : undefined;
               return file ? `${file.name} · SKILL.md` : undefined;
@@ -517,13 +533,27 @@ function WorkspaceTools({
       {browserFeedback && "error" in browserFeedback && (
         <Notification type="error">{browserFeedback.error}</Notification>
       )}
-      {visible && browserMenu && browsers[browserMenu.tab] && (
+      {visible && tabMenu && tabs.includes(tabMenu.tab) && (
         <ContextActionMenu
-          label={messages.browserTabActions}
-          key={browserMenu.tab}
-          anchor={browserMenu.anchor}
-          items={browserMenuItems(browserMenu.tab, browserMenu.anchor)}
-          onDismiss={dismissBrowserMenu}
+          label={isBrowserTab(tabMenu.tab) ? messages.browserTabActions : menuLabels.tabs}
+          key={tabMenu.tab}
+          anchor={tabMenu.anchor}
+          items={[
+            ...(isBrowserTab(tabMenu.tab)
+              ? browserMenuItems(tabMenu.tab, tabMenu.anchor)
+              : [{ action: "add", label: messages.newTabRight, run: () => newBlank(tabMenu.tab) }]),
+            {
+              action: "remove",
+              separator: true,
+              label: menuLabels.close,
+              blocked:
+                isSideChatTab(tabMenu.tab) && sideChatLocks.current.has(tabMenu.tab)
+                  ? menuLabels.locked
+                  : undefined,
+              run: () => quickClose(tabMenu.tab),
+            },
+          ]}
+          onDismiss={dismissTabMenu}
         />
       )}
       {visible && renameBrowser && browsers[renameBrowser.tab] && (
@@ -639,6 +669,7 @@ function WorkspaceTools({
                 workspacePath={workspace.path}
                 drafts={sideDrafts}
                 parentThreadId={route?.parentThreadId}
+                initialQuote={route?.quote}
                 attachedThreadId={route?.attachedThreadId}
                 bindThread={bindSideChat}
                 projectSelectionPending={projectSelectionPending}
@@ -732,6 +763,7 @@ function SideChatTool({
   drafts,
   projectSelectionPending,
   parentThreadId,
+  initialQuote,
   attachedThreadId,
   bindThread,
   reportLock,
@@ -744,6 +776,7 @@ function SideChatTool({
   drafts?: Map<string, string>;
   projectSelectionPending?: boolean;
   parentThreadId?: string;
+  initialQuote?: string;
   attachedThreadId?: string;
   bindThread: (tab: SideChatTab, threadId?: string) => void;
   reportLock: (tab: SideChatTab, reason: string, busy: boolean) => void;
@@ -762,6 +795,7 @@ function SideChatTool({
     <SideChatPanel
       conversationId={tab.slice("sidechat:".length)}
       parentThreadId={parentThreadId}
+      initialQuote={initialQuote}
       attachedThreadId={attachedThreadId}
       {...binding}
       active={active}

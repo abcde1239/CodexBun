@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { expect, test, vi } from "vite-plus/test";
 import { createRendererRoot, removeRendererRoot } from "../../../support/rendererRoot";
 import { Notification } from "@renderer/features/app/components/Notification";
@@ -64,9 +64,104 @@ test("keeps modal notifications inside the dialog and separate from the page sta
     );
     const dialog = container.querySelector("dialog")!;
     expect(dialog.querySelector('.app-notification [role="alert"]')?.textContent).toBe("modal");
-    await act(async () => dialog.querySelector("button")!.click());
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    await act(async () => {
+      dialog.querySelector("button")!.dispatchEvent(escape);
+    });
+    expect(escape.defaultPrevented).toBe(true);
     expect(dialog.querySelector(".app-notifications")).toBeNull();
     expect(document.querySelector(".app-notification")?.textContent).toBe("page");
+  } finally {
+    await removeRendererRoot(root, container);
+  }
+});
+
+test("queues overflow in order and only times visible messages", async () => {
+  vi.useFakeTimers();
+  const { root, container } = createRendererRoot();
+  const close = vi.fn();
+  const visible = () =>
+    Array.from(document.querySelectorAll(".app-notification"), (item) => item.textContent);
+  try {
+    await act(async () =>
+      root.render(
+        <StrictMode>
+          {["A", "B", "C", "D", "E"].map((text) => (
+            <Notification key={text} duration={text === "D" ? 1000 : 0} onClose={close}>
+              {text}
+            </Notification>
+          ))}
+        </StrictMode>,
+      ),
+    );
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(visible()).toEqual(["A", "B", "C"]);
+    expect(close).not.toHaveBeenCalled();
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>(".app-notification button")!.click(),
+    );
+    expect(visible()).toEqual(["B", "C", "D"]);
+    await act(async () => {
+      vi.advanceTimersByTime(999);
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(visible()).toEqual(["B", "C", "E"]);
+    expect(close).toHaveBeenCalledTimes(2);
+  } finally {
+    await removeRendererRoot(root, container);
+    vi.useRealTimers();
+  }
+});
+
+test("merges identical errors per owner and hands off when the first source unmounts", async () => {
+  const { root, container } = createRendererRoot();
+  const gone = vi.fn(),
+    second = vi.fn(),
+    third = vi.fn(),
+    modal = vi.fn();
+  const render = (first: boolean) =>
+    root.render(
+      <>
+        {first && (
+          <Notification type="error" onClose={gone}>
+            offline
+          </Notification>
+        )}
+        <Notification type="error" onClose={second}>
+          offline
+        </Notification>
+        <Notification type="error" onClose={third}>
+          offline
+        </Notification>
+        <Notification type="warning">offline</Notification>
+        <dialog open>
+          <Notification type="error" onClose={modal}>
+            offline
+          </Notification>
+        </dialog>
+      </>,
+    );
+  try {
+    await act(async () => render(true));
+    expect(document.querySelectorAll(".app-notification")).toHaveLength(3);
+    await act(async () => render(false));
+    const button = document.querySelector<HTMLButtonElement>(
+      'body > .app-notifications [data-type="error"] button',
+    )!;
+    await act(async () => {
+      button.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      button.click();
+    });
+    expect(second).toHaveBeenCalledOnce();
+    expect(third).toHaveBeenCalledOnce();
+    expect(gone).not.toHaveBeenCalled();
+    expect(modal).not.toHaveBeenCalled();
+    expect(document.querySelectorAll(".app-notification")).toHaveLength(2);
   } finally {
     await removeRendererRoot(root, container);
   }

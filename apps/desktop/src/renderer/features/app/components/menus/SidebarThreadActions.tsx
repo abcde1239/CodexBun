@@ -5,7 +5,7 @@ import { getDesktopRpc } from "@renderer/services/platform/electrobun";
 import { isCodexThreadId } from "@shared/conversation/codexThreadId";
 import {
   createContext,
-  useContext,
+  use,
   useId,
   useImperativeHandle,
   useLayoutEffect,
@@ -17,7 +17,12 @@ import {
 import type { ThreadAction, WorkspaceThreads } from "@shared/workspace/workspace.ts";
 import { editWorkspaceThread } from "@renderer/services/workspaces/workspace";
 import { SidebarPinButton } from "../sidebar/SidebarPinButton";
-import { SidebarThreadMenu, threadPinMenuItem, type ThreadMenuItem } from "./SidebarThreadMenu";
+import {
+  ThreadActionsLocked,
+  SidebarThreadMenu,
+  threadPinMenuItem,
+  type ThreadMenuItem,
+} from "./SidebarThreadMenu";
 import { ThreadRunningIndicator } from "../ThreadRunningIndicator";
 import type { SidebarPin, SidebarPins } from "../../hooks/useSidebarPins";
 
@@ -38,6 +43,8 @@ export type ThreadMenuCommandHandle = {
   ) => boolean;
 };
 
+type ChangeHandler = (result: WorkspaceThreads, moved: boolean) => void;
+
 type Props = {
   header?: boolean;
   onBeforeUnpin?: () => void;
@@ -52,7 +59,7 @@ type Props = {
     handle: Ref<ThreadMenuCommandHandle>;
     blocked: boolean;
   };
-  onChanged: (result: WorkspaceThreads, moved: boolean) => void;
+  onChanged: ChangeHandler | { capture: () => ChangeHandler };
 } & (
   | { archived: true }
   | { archived?: false; canEdit: boolean; pin: SidebarPin; pins: SidebarPins; children: ReactNode }
@@ -67,8 +74,10 @@ function threadActionErrorMessage(cause: unknown, kind: Mode): string {
 }
 
 export function SidebarThreadActions(props: Props) {
-  const { workspacePath, threadId, title, updatedAt, locked, commandBridge, onChanged } = props;
-  const route = useContext(ThreadRemovalContext);
+  const { workspacePath, threadId, title, updatedAt, commandBridge } = props;
+  function captureChange() {
+    return typeof props.onChanged === "function" ? props.onChanged : props.onChanged.capture();
+  }
   const running = useIsThreadRunning(workspacePath, threadId);
   const archiveBlocked = running ? "请等待回合结束。" : props.archiveBlocked;
   const label = useId();
@@ -83,7 +92,14 @@ export function SidebarThreadActions(props: Props) {
   const [pending, setPending] = useState(false);
   const [draft, setDraft] = useState(title);
   const [error, setError] = useState("");
+  // Idle rows only need the lock on their quick archive button.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const locked =
+    props.locked || ((menuOpen || mode !== null || !!commandBridge) && use(ThreadActionsLocked));
   const lockedReason = locked || pending ? messages.locked : undefined;
+  // Only command targets and destructive confirmations need live route changes.
+  const route =
+    commandBridge || mode === "archive" || mode === "delete" ? use(ThreadRemovalContext) : null;
   const commandUnavailable =
     running ||
     commandBridge?.blocked ||
@@ -171,6 +187,7 @@ export function SidebarThreadActions(props: Props) {
     submitting.current = true;
     setPending(true);
     setError("");
+    const onChanged = captureChange();
     let result: WorkspaceThreads;
     const leaving =
       (action.kind === "archive" || action.kind === "delete") &&
@@ -295,6 +312,7 @@ export function SidebarThreadActions(props: Props) {
         async run(focus) {
           focus();
           if (submitting.current) return;
+          const onChanged = captureChange();
           submitting.current = true;
           setPending(true);
           setError("");
@@ -328,6 +346,7 @@ export function SidebarThreadActions(props: Props) {
       {...(updatedAt === undefined ? {} : { updatedAt })}
       header={props.header}
       actionMode={mode}
+      onOpenChange={setMenuOpen}
       items={items}
       handoff={{ path: workspacePath, threadId, blocked: lockedReason }}
     >
@@ -397,7 +416,7 @@ export function SidebarThreadActions(props: Props) {
             pins={props.pins}
             onBeforeToggle={props.onBeforeUnpin}
           />
-          <ThreadRunningIndicator workspacePath={workspacePath} threadId={threadId} />
+          {running && <ThreadRunningIndicator />}
         </>
       )}
       {confirmation}

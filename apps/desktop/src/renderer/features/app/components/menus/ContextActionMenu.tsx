@@ -13,11 +13,13 @@ export function ContextActionMenu({
   items,
   onDismiss,
   label,
+  textOnly,
 }: {
-  anchor: ContextActionMenuAnchor;
+  anchor: { button: HTMLElement; point?: ContextActionMenuAnchor["point"] };
   items: MenuAction[];
   onDismiss: () => void;
   label: string;
+  textOnly?: boolean;
 }) {
   const id = useId();
   const menu = useRef<HTMLDivElement>(null);
@@ -37,6 +39,9 @@ export function ContextActionMenu({
     function outside(event: Event) {
       if (event.target instanceof Node && !popup.contains(event.target)) onDismiss();
     }
+    function scroll(event: Event) {
+      if (event.target instanceof Node && event.target.contains(button)) onDismiss();
+    }
     function resize() {
       onDismiss();
       button.focus({ preventScroll: true });
@@ -44,10 +49,14 @@ export function ContextActionMenu({
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("focusin", outside);
     window.addEventListener("resize", resize);
+    window.addEventListener("blur", onDismiss);
+    document.addEventListener("scroll", scroll, true);
     return () => {
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("focusin", outside);
       window.removeEventListener("resize", resize);
+      window.removeEventListener("blur", onDismiss);
+      document.removeEventListener("scroll", scroll, true);
     };
   }, [anchor, onDismiss]);
 
@@ -61,6 +70,7 @@ export function ContextActionMenu({
       className="sidebar-thread-menu"
       role="menu"
       aria-label={label}
+      data-text-only={textOnly || undefined}
       data-keyboard-focus={keyboard || undefined}
       onContextMenu={(event) => event.preventDefault()}
       onPointerDown={() => setKeyboard(false)}
@@ -88,6 +98,6 @@ export function ContextActionMenu({
         }}
       />
     </div>,
-    document.body,
+    anchor.button.closest("dialog") ?? document.body,
   );
 }

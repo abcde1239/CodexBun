@@ -669,6 +669,15 @@ test("a small downward bounce does not take the reader back to the live tail", a
   });
 });
 
+test("a horizontal gesture with slight vertical noise does not detach the stream", async () => {
+  await withScrollHook(async (viewport, scroll, revise) => {
+    viewport.dispatchEvent(new WheelEvent("wheel", { deltaX: 65, deltaY: -1, bubbles: true }));
+    scroll.grow(40);
+    await revise();
+    expect(viewport.scrollTop).toBe(scroll.bottom());
+  });
+});
+
 test("selecting transcript text pauses streaming without hijacking other selections", async () => {
   await withScrollHook(async (viewport, scroll, revise) => {
     const selection = document.getSelection()!;
@@ -831,8 +840,8 @@ test("long histories mount the tail, prepend with an anchor and navigate by glob
   };
   try {
     await render("first");
-    expect(rows()).toHaveLength(12);
-    expect(rows()[0].textContent).toBe("first-48");
+    expect(rows()).toHaveLength(2);
+    expect(rows()[0].textContent).toBe("first-58");
     const pane = host.querySelector<HTMLDivElement>(".chat-transcript")!;
     const geometry = scrollGeometry(pane);
     const anchor = rows()[0];
@@ -840,13 +849,16 @@ test("long histories mount the tail, prepend with an anchor and navigate by glob
       () => new DOMRect(0, rows().length * 20 - pane.scrollTop, 100, 20),
     );
     geometry.userScrollTo(20);
-    expect(rows()).toHaveLength(24);
+    expect(rows()).toHaveLength(14);
     expect(rows()[12]).toBe(anchor);
     expect(pane.scrollTop).toBe(260);
     expect(host.querySelectorAll(".turn-nav [aria-label^='第 ']")).toHaveLength(60);
     act(() => host.querySelector<HTMLButtonElement>(".turn-nav [aria-label^='第 7 轮']")!.click());
     expect(host.querySelector('[data-turn-index="6"]')?.textContent).toBe("first-6");
     await render("second");
+    expect(rows()).toHaveLength(2);
+    geometry.resizeViewportBy(500);
+    await render("short");
     expect(rows()).toHaveLength(12);
     await render("second", 1);
     expect(finish).toHaveBeenCalledWith(true);

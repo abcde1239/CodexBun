@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { selectMessages } from "@codexbun/presentation/locale";
+import { registerNotice, type NoticeTarget } from "../utils/notificationStack";
 import "./notification.css";
 
 const labels = selectMessages({
@@ -24,13 +25,20 @@ type Props = {
 
 // A shared portal keeps notices from separate chat panes in one stack, outside their forms.
 export function Notification(props: Props) {
-  return (
-    <Card key={typeof props.children === "string" ? props.children : props.title} {...props} />
-  );
+  const text = typeof props.children === "string" ? props.children : undefined;
+  const key = JSON.stringify([props.type ?? "info", props.title, text, props.duration ?? 4500]);
+  return <Card key={key} groupKey={text === undefined ? undefined : key} {...props} />;
 }
-function Card({ title, children, type = "info", duration = 4500, onClose }: Props) {
+function Card({
+  groupKey,
+  title,
+  children,
+  type = "info",
+  duration = 4500,
+  onClose,
+}: Props & { groupKey?: string }) {
   const anchor = useRef<HTMLTemplateElement>(null);
-  const [target, setTarget] = useState<HTMLElement>();
+  const [target, setTarget] = useState<NoticeTarget>();
   const [closed, setClosed] = useState(false);
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
@@ -43,28 +51,20 @@ function Card({ title, children, type = "info", duration = 4500, onClose }: Prop
     if (closed) return;
     // A native modal makes body-level portals inert. Keep its notices in the same top layer.
     const owner = anchor.current?.closest("dialog") ?? document.body;
-    let stack = owner.querySelector<HTMLElement>(":scope > .app-notifications");
-    if (!stack) {
-      stack = document.createElement("div");
-      stack.className = "app-notifications";
-      owner.append(stack);
-    }
-    const slot = document.createElement("div");
-    stack.append(slot);
-    setTarget(slot);
-    return () => {
-      slot.remove();
-      if (!stack.childElementCount) stack.remove();
-    };
-  }, [closed]);
-  function close() {
-    setClosed(true);
-    callback.current?.();
-  }
+    // Strict Mode can replay registration after a temporary promotion during cleanup.
+    setTarget(undefined);
+    return registerNotice(owner, groupKey, {
+      show: setTarget,
+      dismiss() {
+        setClosed(true);
+        callback.current?.();
+      },
+    });
+  }, [closed, groupKey]);
   useEffect(() => {
     if (!target || closed || hover || focus || duration <= 0) return;
     const start = performance.now();
-    const timer = window.setTimeout(close, remaining.current);
+    const timer = window.setTimeout(target.close, remaining.current);
     return () => {
       window.clearTimeout(timer);
       remaining.current = Math.max(0, remaining.current - (performance.now() - start));
@@ -88,8 +88,9 @@ function Card({ title, children, type = "info", duration = 4500, onClose }: Prop
             }}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
+                event.preventDefault();
                 event.stopPropagation();
-                close();
+                target.close();
               }
             }}
           >
@@ -111,7 +112,7 @@ function Card({ title, children, type = "info", duration = 4500, onClose }: Prop
               {title && <strong>{title}</strong>}
               {children}
             </div>
-            <button type="button" aria-label={labels.close} onClick={close}>
+            <button type="button" aria-label={labels.close} onClick={target.close}>
               <svg
                 width="14"
                 height="14"
@@ -126,7 +127,7 @@ function Card({ title, children, type = "info", duration = 4500, onClose }: Prop
               </svg>
             </button>
           </div>,
-          target,
+          target.slot,
         )}
     </>
   );

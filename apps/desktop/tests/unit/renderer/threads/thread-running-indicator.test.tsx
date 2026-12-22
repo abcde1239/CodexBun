@@ -107,7 +107,7 @@ function render(workspace = workspacePath) {
                 canEdit
                 pin={pin}
                 pins={pins}
-                onChanged={vi.fn()}
+                onChanged={() => {}}
               >
                 <button
                   type="button"

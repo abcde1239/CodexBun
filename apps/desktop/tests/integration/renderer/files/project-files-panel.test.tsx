@@ -240,7 +240,9 @@ test("paginates the last successful file search after a new search fails", async
   await submit(form);
   await act(async () => setField(field, "新查询"));
   await submit(form);
-  expect(element.querySelector('[role="alert"]')?.textContent).toBe("搜索失败示例");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toBe(
+    "搜索失败示例",
+  );
   const more = [...element.querySelectorAll("button")].find(
     (button) => button.textContent === "更多搜索结果",
   );

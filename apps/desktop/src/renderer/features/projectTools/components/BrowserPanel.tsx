@@ -96,6 +96,21 @@ export function BrowserPanel({
     <>
       <form
         className="browser-toolbar"
+        onMouseUp={(event) => {
+          if (event.defaultPrevented || (event.button !== 3 && event.button !== 4)) return;
+          event.preventDefault();
+          if (
+            !visible ||
+            !session ||
+            event.shiftKey ||
+            event.ctrlKey ||
+            event.altKey ||
+            event.metaKey
+          )
+            return;
+          const direction = event.button === 3 ? "back" : "forward";
+          if (state[direction]) void action({ key: session, action: direction });
+        }}
         aria-label={messages.browserNavigation}
         onSubmit={(event) => {
           event.preventDefault();

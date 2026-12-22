@@ -1,0 +1,39 @@
+.selection-actions {
+  position: fixed;
+  z-index: 999;
+  display: flex;
+  align-items: stretch;
+  max-width: calc(100vw - 12px);
+  background: color-mix(in srgb, var(--surface-page) 91%, var(--text-primary));
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 3px 12px rgb(0 0 0 / 10%);
+  overflow: hidden;
+}
+.selection-actions button {
+  font: 500 13px/18px var(--font-ui);
+  padding: 5px 9px;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+  border: 0;
+}
+.selection-actions button + button {
+  border-inline-start: 1px solid var(--border-strong);
+}
+.selection-actions button:hover {
+  background: var(--surface-hover);
+}
+.selection-actions button:active {
+  background: var(--rail-selected);
+}
+.selection-actions button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -3px;
+}
+@media (forced-colors: active) {
+  .selection-actions button:focus-visible {
+    outline-color: Highlight;
+  }
+}

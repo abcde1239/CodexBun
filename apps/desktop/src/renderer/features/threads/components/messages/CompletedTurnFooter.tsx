@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { completedReplies, turnActivityRows, turnDuration } from "../../utils/turnActivity";
 import { formatTurnDuration } from "../../utils/formatTurnDuration";
 import type { ChatState } from "../../state/chatState";
@@ -10,7 +10,11 @@ function elapsed(ms: number) {
   return `${hours ? `${hours}:${String(minutes).padStart(2, "0")}` : minutes}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-export function CompletedTurnFooter({ turn }: { turn: ChatState["turns"][number] }) {
+export const CompletedTurnFooter = memo(function CompletedTurnFooter({
+  turn,
+}: {
+  turn: ChatState["turns"][number];
+}) {
   const [result, setResult] = useState<"已复制" | "无法复制回复" | null>(null);
   useEffect(() => {
     if (!result) return;
@@ -18,18 +22,16 @@ export function CompletedTurnFooter({ turn }: { turn: ChatState["turns"][number]
     return () => window.clearTimeout(timer);
   }, [result]);
   if (turn.status !== "completed") return null;
-  const text = completedReplies(turn)
-    .map((item) => item.text)
-    .join("\n\n");
+  const replies = completedReplies(turn);
   const duration = turnActivityRows(turn).some(({ fold }) => fold) ? undefined : turnDuration(turn);
-  if (!text)
+  if (!replies.length)
     return duration === undefined ? null : (
       <p className="chat-turn-duration">用时 {formatTurnDuration(duration)}</p>
     );
   const timeLabel = duration === undefined ? undefined : `用时 ${formatTurnDuration(duration)}`;
   async function copy() {
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(replies.map((item) => item.text).join("\n\n"));
       setResult("已复制");
     } catch {
       setResult("无法复制回复");
@@ -67,4 +69,4 @@ export function CompletedTurnFooter({ turn }: { turn: ChatState["turns"][number]
       </span>
     </div>
   );
-}
+});

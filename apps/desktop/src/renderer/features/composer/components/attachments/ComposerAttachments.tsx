@@ -1,3 +1,5 @@
+import { ResourceButton } from "@renderer/interactions/contextMenu/ResourceButton";
+import { menuLabels as resourceLabels } from "@renderer/interactions/contextMenu/locale";
 import { useState } from "react";
 import { AttachmentFileIcon } from "@renderer/features/messages/components/AttachmentFileIcon";
 import { ImagePreviewDialog } from "@renderer/features/messages/components/ImagePreviewDialog";
@@ -30,7 +32,11 @@ export function ComposerAttachments({
             key={id}
           >
             {"url" in item ? (
-              <button
+              <ResourceButton
+                openLabel={resourceLabels.preview}
+                copyText={name}
+                removeItem={disabled ? undefined : () => onRemove(id)}
+                imageName={name}
                 type="button"
                 className="composer-attachment-thumb"
                 aria-label={`查看 ${name}`}
@@ -42,9 +48,12 @@ export function ComposerAttachments({
                 }}
               >
                 <img src={item.url} alt="" draggable={false} />
-              </button>
+              </ResourceButton>
             ) : (
-              <button
+              <ResourceButton
+                openLabel={resourceLabels.preview}
+                copyText={name}
+                removeItem={disabled ? undefined : () => onRemove(id)}
                 type="button"
                 className="composer-file-preview"
                 aria-label={`查看 ${name}`}
@@ -63,7 +72,7 @@ export function ComposerAttachments({
                     {name}
                   </bdi>
                 </span>
-              </button>
+              </ResourceButton>
             )}
             <button
               type="button"

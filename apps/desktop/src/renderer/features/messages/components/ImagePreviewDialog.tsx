@@ -1,4 +1,9 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useImageViewport, zoomLevels } from "./useImageViewport";
+import { imageActions } from "@renderer/interactions/contextMenu/imageActions";
+import { menuLabels } from "@renderer/interactions/contextMenu/locale";
+import { ContextActionMenu } from "@renderer/features/app/components/menus/ContextActionMenu";
+import { Notification } from "@renderer/features/app/components/Notification";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import "./image-preview.css";
 
@@ -76,24 +81,14 @@ export function ImagePreviewDialog({
   name: string;
   onClose: () => void;
 }) {
-  const [zoom, setZoom] = useState("fit");
-  const viewport = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    viewport.current?.focus({ preventScroll: true });
-  }, []);
-  useLayoutEffect(() => {
-    const pane = viewport.current;
-    if (!pane) return;
-
-    const center = () => {
-      pane.scrollLeft = (pane.scrollWidth - pane.clientWidth) / 2;
-      pane.scrollTop = (pane.scrollHeight - pane.clientHeight) / 2;
-    };
-    center();
-    const image = pane.querySelector("img");
-    image?.addEventListener("load", center);
-    return () => image?.removeEventListener("load", center);
-  }, [zoom, src]);
+  const { viewport, zoom, setZoom, gestures } = useImageViewport(src);
+  const [anchor, setAnchor] = useState<{
+    button: HTMLElement;
+    point: { x: number; y: number };
+    items: ReturnType<typeof imageActions>;
+  }>();
+  const [error, setError] = useState<string>();
+  const dismiss = useCallback(() => setAnchor(undefined), []);
   return (
     <AttachmentPreviewDialog
       label="附件图片预览"
@@ -107,7 +102,7 @@ export function ImagePreviewDialog({
           onChange={(event) => setZoom(event.currentTarget.value)}
         >
           <option value="fit">适应窗口</option>
-          {[25, 50, 75, 100, 125, 150, 200, 300, 400].map((value) => (
+          {zoomLevels.map((value) => (
             <option key={value} value={value}>
               {value}%
             </option>
@@ -125,12 +120,39 @@ export function ImagePreviewDialog({
         }}
       >
         <img
+          {...gestures}
+          onContextMenu={(event) => {
+            const items = imageActions(event.currentTarget, name, setError);
+            if (!viewport.current || !items.length) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setError(undefined);
+            setAnchor({
+              items,
+              button: viewport.current,
+              point: { x: event.clientX, y: event.clientY },
+            });
+          }}
           src={src}
           alt={name}
           draggable={false}
           style={zoom === "fit" ? undefined : { zoom: Number(zoom) / 100 }}
         />
       </div>
+      {anchor && (
+        <ContextActionMenu
+          textOnly
+          anchor={anchor}
+          onDismiss={dismiss}
+          items={anchor.items}
+          label={menuLabels.actions}
+        />
+      )}
+      {error && (
+        <Notification type="error" onClose={() => setError(undefined)}>
+          {error}
+        </Notification>
+      )}
     </AttachmentPreviewDialog>
   );
 }

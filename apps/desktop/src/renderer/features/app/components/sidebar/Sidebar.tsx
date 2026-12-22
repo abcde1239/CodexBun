@@ -122,6 +122,8 @@ export function Sidebar({
     path: string;
     id: string | null;
   } | null>(null);
+  const [openingThread, setOpeningThread] = useState<{ path: string; id: string }>();
+  const opening = selection ?? openingThread;
   function selectDestination(path: string, id: string | null) {
     if (
       !waiting &&
@@ -130,6 +132,10 @@ export function Sidebar({
       (path === workspace?.path || (path === "local-chat:" && workspace?.kind === "projectless"))
     )
       return;
+    if (!waiting && !hidden && !threadLocked && path === workspace?.path && id !== null) {
+      commitSelection(path, id);
+      return;
+    }
     queueSelection({
       source: workspace?.path,
       arrivingAt: openingProject,
@@ -137,7 +143,7 @@ export function Sidebar({
       id,
     });
   }
-  const commitSelection = useEffectEvent((path: string, id: string | null) => {
+  function commitSelection(path: string, id: string | null) {
     if (id === null) {
       if (!projects.some((project) => project.path === path) && path !== workspace?.path) return;
       if (path !== workspace?.path) setOpeningProject(path);
@@ -151,7 +157,11 @@ export function Sidebar({
         navigation.threads.some((thread) => thread.id === id)
       ) {
         if (workspace.kind === "projectless") setOpeningProject(path);
-        void onActivate(id);
+        const target = { path, id };
+        setOpeningThread(target);
+        void onActivate(id).finally(() =>
+          setOpeningThread((current) => (current === target ? undefined : current)),
+        );
       }
     } else if (path === "local-chat:" && !projectLocked && localRows.some((row) => row.id === id)) {
       setOpeningProject(path);
@@ -160,7 +170,8 @@ export function Sidebar({
       setOpeningProject(path);
       onOpenProject(path, id);
     }
-  });
+  }
+  const commitQueued = useEffectEvent(commitSelection);
   useLayoutEffect(() => {
     if (!selection) return;
     if (
@@ -175,7 +186,7 @@ export function Sidebar({
     }
     if (waiting) return;
     queueSelection(null);
-    commitSelection(selection.path, selection.id);
+    commitQueued(selection.path, selection.id);
   }, [selection, hidden, threadLocked, waiting, workspace?.path, projectLocked]);
   function openFromSidebar(path: string, id?: string | null) {
     selectDestination(path, id ?? null);
@@ -395,6 +406,9 @@ export function Sidebar({
                       project={project}
                       pins={pins}
                       active={project.path === workspace?.path}
+                      openingId={
+                        opening?.path === project.path ? (opening.id ?? undefined) : undefined
+                      }
                       preload={project.path === nextProject?.path}
                       visible={directoryOpen && !activity.open && projectsOpen && !loading}
                       paneHidden={hidden}

@@ -1072,3 +1072,23 @@ test("a closed attached turn cannot refresh, bind, or complete into its replacem
     window.removeEventListener("codexbun:attached-threads-changed", changed);
   }
 });
+
+test("message drops append a quote once and ordinary text stays native", async () => {
+  await render("drop-quote");
+  await edit("existing");
+  const field = input();
+  const drop = (type: string) => {
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", {
+      value: { types: [type], files: [], getData: () => "one\ntwo" },
+    });
+    field.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  await act(async () => {
+    expect(drop("text/plain")).toBe(false);
+    expect(drop("application/x-codexbun-message-quote")).toBe(true);
+  });
+  expect(field.value).toBe("existing\n> one\n> two\n\n");
+  expect(sendSideChat).not.toHaveBeenCalled();
+});

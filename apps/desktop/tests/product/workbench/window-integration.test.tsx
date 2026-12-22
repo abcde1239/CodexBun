@@ -506,6 +506,27 @@ test("window Back and Forward keep Plugins detail separate from the selected con
   expect(cards()).toBeTruthy();
   await click(cards());
   expect(detail()).toContain("Sample extension");
+  const sideButton = async (button: number, target: HTMLElement = caption) => {
+    for (const type of ["mousedown", "mouseup", "auxclick"])
+      await act(async () => {
+        target.dispatchEvent(new MouseEvent(type, { button, bubbles: true, cancelable: true }));
+      });
+  };
+  const modal = document.body.appendChild(document.createElement("dialog"));
+  modal.open = true;
+  await sideButton(3, modal);
+  modal.remove();
+  expect(detail()).toContain("Sample extension");
+  await sideButton(3);
+  expect(shell.hidden).toBe(true);
+  expect(cards()).toBeTruthy();
+  await sideButton(4);
+  expect(detail()).toContain("Sample extension");
+  const miss = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), {
+    dataTransfer: { types: ["Files"] },
+  });
+  caption.dispatchEvent(miss);
+  expect(miss.defaultPrevented).toBe(true);
   await click(back);
   expect(cards()).toBeTruthy();
   expect(forward.disabled).toBe(false);

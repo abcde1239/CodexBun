@@ -92,6 +92,10 @@
   overflow-wrap: normal;
   font: 13px/1.55 var(--font-mono);
 }
+/* Contain sideways gestures without trapping vertical reading. */
+.message-markdown :is(pre, .markdown-table-wrap, .reply-sheet) {
+  overscroll-behavior-x: contain;
+}
 .message-markdown :is(pre, .markdown-table-wrap):focus-visible {
   outline-offset: -3px;
 }

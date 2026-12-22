@@ -1,6 +1,7 @@
 import { ThreadRemovalContext } from "./features/app/components/menus/SidebarThreadActions";
 import { useDesktopStartup } from "./features/app/hooks/useDesktopStartup";
 import { useWindowSettingsNavigation } from "./features/app/hooks/useWindowSettingsNavigation";
+import { useWindowPointer } from "./features/app/hooks/useWindowPointer";
 import { useWindowShortcuts } from "./features/app/hooks/useWindowShortcuts";
 import { openSkillFile } from "@renderer/features/projectTools/skillFileNavigation";
 import { ResourceNavigationProvider } from "./features/composer/resourceNavigation";
@@ -245,6 +246,7 @@ export function App() {
     },
     openHelp: { run: () => enterSettings("shortcuts"), enabled: !showSettings },
   };
+  useWindowPointer(state.desktop, warming, commands);
   useWindowShortcuts(chrome.custom, showSettings, warming, commands, shortcutPreference.bindings);
   function renderSettings(
     open: boolean,

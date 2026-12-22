@@ -1,5 +1,5 @@
 import type { DesktopNotice } from "@shared/app/notifications";
-import type { ChatDirectoryEntry, Workspace, WorkspaceThreads } from "@shared/workspace/workspace";
+import type { Workspace, WorkspaceThreads } from "@shared/workspace/workspace";
 import type { SidebarPin } from "../../hooks/useSidebarPins";
 import type { ActivityView } from "../../utils/liveActivity";
 import { labels } from "./activityLabels";
@@ -19,7 +19,7 @@ export type Row = {
 export function activityGroups({
   workspace,
   navigation,
-  directory,
+  directoryTitles,
   notices,
   read,
   running,
@@ -30,7 +30,7 @@ export function activityGroups({
 }: {
   workspace: Workspace | null | undefined;
   navigation: WorkspaceThreads | null;
-  directory: ChatDirectoryEntry[];
+  directoryTitles: ReadonlyMap<string, string>;
   notices: DesktopNotice[];
   read: Set<string>;
   running: readonly { workspacePath: string; threadId: string }[];
@@ -40,9 +40,7 @@ export function activityGroups({
   liveRows: ActivityView[];
 }) {
   const names = new Map(projects.map((p) => [p.path, p.name]));
-  const titles = new Map(
-    directory.map((chat) => [routeKey(chat.workspacePath, chat.id), chat.title]),
-  );
+  const titles = new Map<string, string>();
   if (workspace)
     for (const chat of navigation?.threads ?? [])
       titles.set(routeKey(workspace.path, chat.id), chat.title);
@@ -54,7 +52,7 @@ export function activityGroups({
       path: scope(path),
       id,
       at,
-      title: titles.get(key)?.trim() || "",
+      title: (titles.get(key) ?? directoryTitles.get(key))?.trim() || "",
       running: false,
       unread: false,
     };

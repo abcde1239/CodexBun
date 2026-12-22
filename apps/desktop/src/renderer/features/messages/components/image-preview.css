@@ -232,3 +232,13 @@
   border-inline-end: 1px solid var(--border-subtle);
   border-bottom: 1px solid var(--border-subtle);
 }
+.image-lightbox-viewport[data-fit="true"] img {
+  cursor: zoom-in;
+}
+.image-lightbox-viewport[data-fit="false"] img {
+  cursor: grab;
+  user-select: none;
+}
+.image-lightbox-viewport[data-fit="false"] img:active {
+  cursor: grabbing;
+}

@@ -9,16 +9,18 @@ import {
 import type { ExternalWebLink } from "@shared/computer/externalWebLink";
 import { openExternalHttpsLink } from "@renderer/services/platform/externalWebLink";
 
+export type WebLinkRequest = ExternalWebLink & { destination?: "system" | "builtin" };
 export function ExternalWebLinkDialog({
   target,
   onClose,
   note,
 }: {
-  target: ExternalWebLink;
+  target: WebLinkRequest;
   onClose: () => void;
   note?: string;
 }) {
-  const destination = useWebDestination().value;
+  const preference = useWebDestination().value;
+  const destination = target.destination ?? preference;
   const remember = useRememberSites().value === "on";
   const full = useFullUrl().value === "on";
   const dialog = useRef<HTMLDialogElement>(null);

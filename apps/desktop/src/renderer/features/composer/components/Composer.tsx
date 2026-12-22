@@ -1,3 +1,4 @@
+import { appendQuote } from "@renderer/interactions/selection/selectionSnapshot";
 import { Notification } from "@renderer/features/app/components/Notification";
 import { uiText } from "@renderer/features/composer/locale";
 import { useAgents } from "../../externalAgents/useAgents";
@@ -14,6 +15,7 @@ import { useComposerMarkdownKeys } from "../hooks/useComposerMarkdownKeys";
 import { useComposerSuggestions, type ComposerSlashAction } from "../hooks/useComposerSuggestions";
 import type { ComposerResourceReference } from "@renderer/services/composer/composerResources";
 import {
+  useImperativeHandle,
   useId,
   useLayoutEffect,
   useMemo,
@@ -33,10 +35,10 @@ import {
 import { useComposerAttachments } from "../hooks/useComposerAttachments";
 import type { ComposerFileAttachment } from "@shared/composer/attachmentInput";
 import {
-  AttachmentFileInput,
-  acceptFileDrop,
+  composerDropHandlers,
   transferredFiles,
-} from "./attachments/AttachmentFileInput";
+} from "@renderer/interactions/pointer/composerDrop";
+import { AttachmentFileInput } from "./attachments/AttachmentFileInput";
 import { useComposerModels } from "../hooks/useComposerModels";
 import { ComposerAddMenu } from "./controls/ComposerAddMenu";
 import { ComposerAttachments } from "./attachments/ComposerAttachments";
@@ -87,6 +89,7 @@ const modelCommands = [
 const reservedLocalCommands = new Set(["/rename", "/pin", "/archive", "/status"]);
 
 type ComposerProps = {
+  quoteRef?: RefObject<((quote: string) => void) | null>;
   attachmentPicker?: RefObject<HTMLInputElement | null>;
   replacement?: ReactNode;
   catalogEnabled?: boolean;
@@ -135,6 +138,7 @@ type ComposerProps = {
 };
 
 export function Composer({
+  quoteRef,
   attachmentPicker,
   replacement,
   catalogEnabled = false,
@@ -308,6 +312,19 @@ export function Composer({
     if (shown !== value) caretAfterEdit.current = next.caret;
     projectPaths.editPaths(next.text, [edit], addedPath, inputEvent);
     onEdit(next.text);
+  }
+  function addQuote(quote: string) {
+    if (disabled || replacement || !editor.current) return;
+    const next = appendQuote(projection.value, quote);
+    caretAfterEdit.current = next.length;
+    editDisplay(next, next.length);
+    focusEditor();
+  }
+  useImperativeHandle(quoteRef, () => addQuote);
+  function removeReference(handle: string) {
+    if (referencesLocked || referenceFlight.current?.path === workspacePath) return;
+    onResourceReferencesChange?.(references.filter((reference) => reference.handle !== handle));
+    focusEditor();
   }
   const markdownKeys = useComposerMarkdownKeys(
     editor,
@@ -771,13 +788,7 @@ export function Composer({
       <form
         className="chat-composer composer"
         aria-label="消息输入区"
-        onDragOver={(event) => acceptFileDrop(event, cannotAdd)}
-        onDrop={(event) => {
-          const files = transferredFiles(event.dataTransfer);
-          if (!files.length) return;
-          event.preventDefault();
-          if (!cannotAdd) void attachments.add(files);
-        }}
+        {...composerDropHandlers(cannotAdd, attachments.add, disabled ? undefined : addQuote)}
         onPaste={(event) => {
           const files = transferredFiles(event.clipboardData);
           const field = editor.current;
@@ -877,13 +888,7 @@ export function Composer({
               <ReferenceRemoval
                 draft={projection}
                 disabled={referencesLocked || !onResourceReferencesChange}
-                remove={(handle) => {
-                  if (referencesLocked || referenceFlight.current?.path === workspacePath) return;
-                  onResourceReferencesChange?.(
-                    references.filter((reference) => reference.handle !== handle),
-                  );
-                  focusEditor();
-                }}
+                remove={removeReference}
               />
             </>
           }
@@ -965,6 +970,9 @@ export function Composer({
           }
           placeholder={placeholder}
           draft={projection.value}
+          onRemoveReference={
+            referencesLocked || !onResourceReferencesChange ? undefined : removeReference
+          }
           inlineDraft={hasReferences ? projection : undefined}
           toolMention={hasComputerMention || hasThemeMention ? marker : undefined}
           projectPaths={projectPathMarkerRanges(projection, projectPaths.markers)}

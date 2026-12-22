@@ -24,8 +24,15 @@
   animation: notice-enter 180ms ease-out;
 }
 .app-notification > div {
-  max-height: min(24vh, 12rem);
+  /* Reserve the stack insets, two gaps and three card borders/paddings. */
+  max-height: clamp(20px, (100dvh - 180px) / 3, 12rem);
   overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.app-notification > div:focus-visible {
+  outline: 1px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 .app-notification strong {
   display: block;
@@ -84,6 +91,7 @@
   .app-notification {
     border-color: CanvasText;
   }
+  .app-notification > div:focus-visible,
   .app-notification button:focus-visible {
     outline-color: Highlight;
   }

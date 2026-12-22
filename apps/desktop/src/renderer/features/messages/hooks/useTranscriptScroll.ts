@@ -82,7 +82,9 @@ export function useTranscriptScroll(revision: unknown, onAwayChange?: (away: boo
       if (
         event.defaultPrevented ||
         event.ctrlKey ||
+        event.metaKey ||
         event.shiftKey ||
+        Math.abs(event.deltaX) > Math.abs(event.deltaY) ||
         event.deltaY >= 0 ||
         !viewport.clientHeight ||
         viewport.scrollTop <= 0

@@ -30,10 +30,6 @@ export function useProjectBrowserTabs({ visible, openTab, newBlank }: Options) {
       >
     >
   >({});
-  const [browserMenu, setBrowserMenu] = useState<{
-    tab: BrowserTab;
-    anchor: ContextActionMenuAnchor;
-  }>();
   const [renameBrowser, setRenameBrowser] = useState<{
     tab: BrowserTab;
     anchor: ContextActionMenuAnchor;
@@ -45,7 +41,6 @@ export function useProjectBrowserTabs({ visible, openTab, newBlank }: Options) {
     return () => window.clearTimeout(timeout);
   }, [browserFeedback]);
   const rememberSites = useRememberSites().value === "on";
-  const dismissBrowserMenu = useCallback(() => setBrowserMenu(undefined), []);
   const openBrowser = useCallback(
     (url: string, remember: boolean, blank?: BlankTab, after?: BrowserTab) => {
       const link = parseBrowserAddress(url);
@@ -58,9 +53,8 @@ export function useProjectBrowserTabs({ visible, openTab, newBlank }: Options) {
   );
   useLayoutEffect(() => {
     if (visible) return;
-    dismissBrowserMenu();
     setRenameBrowser(undefined);
-  }, [visible, dismissBrowserMenu]);
+  }, [visible]);
 
   function updateBrowser(
     tab: BrowserTab,
@@ -142,12 +136,9 @@ export function useProjectBrowserTabs({ visible, openTab, newBlank }: Options) {
   }
   return {
     browsers,
-    browserMenu,
-    setBrowserMenu,
     renameBrowser,
     setRenameBrowser,
     browserFeedback,
-    dismissBrowserMenu,
     openBrowser,
     updateBrowser,
     browserMenuItems,

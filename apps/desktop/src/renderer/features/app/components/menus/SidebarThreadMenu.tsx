@@ -1,5 +1,14 @@
 import { threadPinMenu as messages } from "../../locale";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { isCodexThreadId } from "@shared/conversation/codexThreadId.ts";
 import { openInOfficialCodex } from "@renderer/services/workspaces/workspace";
@@ -11,6 +20,9 @@ import { SidebarThreadHoverCard } from "../sidebar/SidebarThreadHoverCard";
 import { ActionMenuItems, glyphs, menuKey, type MenuAction } from "./ActionMenuItems";
 import { markThreadRead, markThreadUnread, useThreadUnread } from "../../hooks/threadUnread";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
+
+export const DeferQuickArchive = createContext(false);
+export const ThreadActionsLocked = createContext(false);
 
 export type ThreadMenuItem = MenuAction & { run: (restoreFocus: () => void) => void };
 type MenuPoint = { x: number; y: number };
@@ -41,6 +53,7 @@ export function SidebarThreadMenu({
   header = false,
   actionMode = null,
   items: baseItems,
+  onOpenChange,
   handoff,
   updatedAt,
   children,
@@ -49,19 +62,27 @@ export function SidebarThreadMenu({
   header?: boolean | undefined;
   actionMode?: "rename" | "archive" | "restore" | "delete" | null;
   items: ThreadMenuItem[];
+  onOpenChange?: (open: boolean) => void;
   handoff?: { path: string; threadId: string; blocked?: string };
   /** Unix timestamp in seconds. Omit when the thread has no update timestamp. */
   updatedAt?: number;
   children: ReactNode;
 }) {
+  // The quick action is pointer-only; keyboard users always have the full menu.
+  const deferArchive = useContext(DeferQuickArchive);
+  const [hovered, setHovered] = useState(false);
   const id = useId();
   const row = useRef<HTMLLIElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const [opened, setOpened] = useState<{
+  const [opened, setMenu] = useState<{
     point: MenuPoint | undefined;
     restoreFocus: () => void;
   } | null>(null);
+  function setOpened(next: typeof opened) {
+    setMenu(next);
+    onOpenChange?.(next !== null);
+  }
   const [showKeyboardFocus, setShowKeyboardFocus] = useState(false);
   const submittingHandoff = useRef(false);
   const [openingCodex, setOpeningCodex] = useState(false);
@@ -111,11 +132,11 @@ export function SidebarThreadMenu({
     row.current
       ?.querySelectorAll(":scope > :is(.sidebar-item-link, .sidebar-pin)[title]")
       .forEach((button) => button.removeAttribute("title"));
-  });
+  }, [title, grantPath, grantThread]);
 
-  const items: MenuAction[] = baseItems.filter(
-    (item) => !["archive", "delete", "fork"].includes(item.action),
-  );
+  const items: MenuAction[] = opened
+    ? baseItems.filter((item) => !["archive", "delete", "fork"].includes(item.action))
+    : [];
   async function copy(text: string, success: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -124,7 +145,7 @@ export function SidebarThreadMenu({
       setFeedback({ message: "无法写入剪贴板，请手动复制：", id: text });
     }
   }
-  if (handoff) {
+  if (opened && handoff) {
     const { path, threadId, blocked } = handoff;
     items.push({
       action: "unread",
@@ -268,8 +289,8 @@ export function SidebarThreadMenu({
       ],
     });
   }
-  if (archive) items.push({ ...archive, separator: items.length > 0 });
-  const remove = baseItems.find((item) => item.action === "delete");
+  if (opened && archive) items.push({ ...archive, separator: items.length > 0 });
+  const remove = opened && baseItems.find((item) => item.action === "delete");
   if (remove) items.push(remove);
 
   function open(
@@ -348,7 +369,7 @@ export function SidebarThreadMenu({
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", onResize);
     };
-  }, [opened]);
+  }, [opened, onOpenChange]);
 
   return (
     <>
@@ -364,6 +385,14 @@ export function SidebarThreadMenu({
         data-menu-open={opened ? "" : undefined}
         data-thread-preview={preview.visible ? "" : undefined}
         {...previewRowEvents}
+        onPointerEnter={(event) => {
+          if (deferArchive && event.pointerType !== "touch") setHovered(true);
+          previewRowEvents.onPointerEnter(event);
+        }}
+        onPointerLeave={(event) => {
+          if (deferArchive) setHovered(false);
+          previewRowEvents.onPointerLeave(event);
+        }}
         onClickCapture={(event) => {
           dismissPreviewOnClick();
           if (
@@ -396,39 +425,43 @@ export function SidebarThreadMenu({
         }}
       >
         {children}
-        {archive && !header && (
-          <button
-            type="button"
-            className="sidebar-thread-archive"
-            tabIndex={-1}
-            aria-label={archive.label}
-            aria-haspopup="dialog"
-            disabled={Boolean(archive.blocked)}
-            onClick={() => {
-              if (archive.blocked) return;
-              // Reuse the guarded confirmation action from the full menu, never the mutation.
-              archive.run(() => {
-                const target =
-                  row.current?.querySelector<HTMLButtonElement>(".sidebar-item-link:enabled") ??
-                  trigger.current;
-                target?.focus({ preventScroll: true });
-              });
-            }}
-          >
-            <svg
-              aria-hidden="true"
-              width="16"
-              height="16"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.25"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d={glyphs.archive} />
-            </svg>
-          </button>
+        {archive && !header && (!deferArchive || hovered || preview.visible) && (
+          <ThreadActionsLocked.Consumer>
+            {(locked) => (
+              <button
+                type="button"
+                className="sidebar-thread-archive"
+                tabIndex={-1}
+                aria-label={archive.label}
+                aria-haspopup="dialog"
+                disabled={locked || Boolean(archive.blocked)}
+                onClick={() => {
+                  if (locked || archive.blocked) return;
+                  // Reuse the guarded confirmation action from the full menu, never the mutation.
+                  archive.run(() => {
+                    const target =
+                      row.current?.querySelector<HTMLButtonElement>(".sidebar-item-link:enabled") ??
+                      trigger.current;
+                    target?.focus({ preventScroll: true });
+                  });
+                }}
+              >
+                <svg
+                  aria-hidden="true"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.25"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d={glyphs.archive} />
+                </svg>
+              </button>
+            )}
+          </ThreadActionsLocked.Consumer>
         )}
         <button
           ref={trigger}

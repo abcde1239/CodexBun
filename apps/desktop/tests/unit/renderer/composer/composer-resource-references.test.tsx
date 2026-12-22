@@ -972,3 +972,21 @@ test("pasting a plain label over a selected plugin removes its handle", async ()
   expect(onChange).toHaveBeenLastCalledWith([]);
   expect(host.querySelector(".composer-inline-mention")).toBeNull();
 });
+
+test("Shift+F10 removes the chosen resource without touching draft text or another reference", async () => {
+  await render({ initialDraft: "unchanged", initialRefs: [skill, plugin] });
+  const button = host.querySelector<HTMLButtonElement>(
+    'button.composer-inline-mention[data-kind="skills"]',
+  )!;
+  await act(async () => {
+    button.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }),
+    );
+  });
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[role=menuitem][aria-label="移除"]')!.click(),
+  );
+  expect(onChange).toHaveBeenLastCalledWith([plugin]);
+  expect(editor().value).toContain("unchanged");
+  expect(onSend).not.toHaveBeenCalled();
+});

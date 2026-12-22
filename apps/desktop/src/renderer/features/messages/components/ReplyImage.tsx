@@ -1,3 +1,5 @@
+import { ResourceButton } from "@renderer/interactions/contextMenu/ResourceButton";
+import { menuLabels as resourceLabels } from "@renderer/interactions/contextMenu/locale";
 import { useEffect, useRef, useState } from "react";
 import { useReplyPreview } from "./useReplyPreview";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
@@ -62,7 +64,9 @@ export function ReplyImage({
   return (
     <span ref={container} className="reply-image">
       {(src || (reserved && result === undefined)) && !failed ? (
-        <button
+        <ResourceButton
+          openLabel={resourceLabels.preview}
+          imageName={name}
           type="button"
           ref={button}
           style={reserved}
@@ -82,7 +86,7 @@ export function ReplyImage({
               onError={() => setFailed(true)}
             />
           )}
-        </button>
+        </ResourceButton>
       ) : project && !failed && result === undefined ? (
         <LoadingSkeleton scene="control" label={`正在读取 ${name}`} />
       ) : project ? (

@@ -6,7 +6,23 @@ import type { ChatState } from "../state/chatState";
 type Turn = ChatState["turns"][number];
 type Reply = Extract<ChatItem, { kind: "reply" }>;
 
-export function completedReplies(turn: Turn): Reply[] {
+// Both the transcript and its footer read the same immutable completed turn.
+// Weak keys let route eviction release the projection without a second history cache.
+const settled = new WeakMap<Turn, { replies: Reply[]; rows: ReturnType<typeof groupRows> }>();
+function projectTurn(turn: Turn) {
+  const cached = settled.get(turn);
+  if (cached) return cached;
+  const replies = selectReplies(turn);
+  const result = { replies, rows: groupRows(turn, replies) };
+  if (turn.status === "completed") settled.set(turn, result);
+  return result;
+}
+
+export function completedReplies(turn: Turn) {
+  return turn.status === "completed" ? projectTurn(turn).replies : [];
+}
+
+function selectReplies(turn: Turn): Reply[] {
   if (turn.status !== "completed") return [];
   const replies = turn.items.filter(
     (item): item is Reply =>
@@ -87,7 +103,10 @@ function* activityWithFollowUps(turn: Turn, approvals: Set<string>) {
 }
 
 export function turnActivityRows(turn: Turn) {
-  const replies = completedReplies(turn);
+  return projectTurn(turn).rows;
+}
+
+function groupRows(turn: Turn, replies: Reply[]) {
   const trailing = turn.items.at(-1);
   const explicit = replies.find((item) => item.phase === "final_answer");
   // A phase-less ending only justifies folding known tool work. Earlier prose stays in place.

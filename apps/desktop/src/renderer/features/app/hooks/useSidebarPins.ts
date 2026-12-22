@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 // Renderer navigation bookmarks; never mutate the host's project or thread catalog.
 export type SidebarPin = { path: string; threadId: string | null; title: string };
@@ -79,36 +79,39 @@ export function useSidebarPins() {
       if (--pinConsumers === 0) unsavedPins = undefined;
     };
   }, []);
-  function toggle(pin: SidebarPin) {
-    const key = pinKey(pin);
-    // Apply the displayed intent to the newest preference, including changes from another window.
-    let base = unsavedPins ?? pins;
-    if (unsavedPins === undefined) {
-      try {
-        base = readPins();
-      } catch {
-        /* Keep the in-window list if storage is unavailable. */
+  const toggle = useCallback(
+    (pin: SidebarPin) => {
+      const key = pinKey(pin);
+      // Apply the displayed intent to the newest preference, including changes from another window.
+      let base = unsavedPins ?? pins;
+      if (unsavedPins === undefined) {
+        try {
+          base = readPins();
+        } catch {
+          /* Keep the in-window list if storage is unavailable. */
+        }
       }
-    }
-    const present = base.some((item) => pinKey(item) === key);
-    const next = keys.has(key)
-      ? base.filter((item) => pinKey(item) !== key)
-      : present
-        ? base
-        : [...base, pin];
-    let failed = false;
-    try {
-      localStorage.setItem(sidebarPinsKey, JSON.stringify(next));
-    } catch {
-      failed = true;
-    }
-    unsavedPins = failed ? next : undefined;
-    setPins(next);
-    setSaveError(failed);
-    windowChanges.dispatchEvent(
-      new CustomEvent("change", { detail: { pins: next, saveError: failed } }),
-    );
-  }
-  return { pins, keys, toggle, saveError };
+      const present = base.some((item) => pinKey(item) === key);
+      const next = keys.has(key)
+        ? base.filter((item) => pinKey(item) !== key)
+        : present
+          ? base
+          : [...base, pin];
+      let failed = false;
+      try {
+        localStorage.setItem(sidebarPinsKey, JSON.stringify(next));
+      } catch {
+        failed = true;
+      }
+      unsavedPins = failed ? next : undefined;
+      setPins(next);
+      setSaveError(failed);
+      windowChanges.dispatchEvent(
+        new CustomEvent("change", { detail: { pins: next, saveError: failed } }),
+      );
+    },
+    [keys, pins],
+  );
+  return useMemo(() => ({ pins, keys, toggle, saveError }), [pins, keys, toggle, saveError]);
 }
 export type SidebarPins = ReturnType<typeof useSidebarPins>;

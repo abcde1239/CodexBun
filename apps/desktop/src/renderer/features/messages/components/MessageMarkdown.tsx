@@ -1,3 +1,6 @@
+import { ResourceButton } from "@renderer/interactions/contextMenu/ResourceButton";
+import { menuLabels as resourceLabels } from "@renderer/interactions/contextMenu/locale";
+import type { WebLinkRequest } from "./ExternalWebLinkDialog";
 import {
   createContext,
   memo,
@@ -6,6 +9,7 @@ import {
   lazy,
   Suspense,
   useMemo,
+  type ReactNode,
   type ReactElement,
   type ComponentProps,
 } from "react";
@@ -32,7 +36,7 @@ export type MessageLinkActions = {
   previewOnly?: boolean;
   workspacePath?: string;
   onOpenProjectFile?: (path: string, line?: number, endLine?: number) => void;
-  onConfirmWebLink?: (target: ExternalWebLink) => void;
+  onConfirmWebLink?: (target: WebLinkRequest) => void;
   previewProjectImages?: boolean;
 };
 const MessageLinkContext = createContext<MessageLinkActions & { source?: string; scope?: string }>(
@@ -40,6 +44,40 @@ const MessageLinkContext = createContext<MessageLinkActions & { source?: string;
 );
 const LinkedImage = createContext(false);
 
+function WebReference({
+  target,
+  confirm,
+  children,
+}: {
+  target: ExternalWebLink;
+  confirm: (link: WebLinkRequest) => void;
+  children: ReactNode;
+}) {
+  return (
+    <ResourceButton
+      className="markdown-web-link"
+      aria-haspopup="dialog"
+      title="在浏览器中打开（需确认）"
+      onClick={() => confirm(target)}
+      copyText={target.url}
+      copyLabel={resourceLabels.url}
+      actions={[
+        {
+          action: "system",
+          label: resourceLabels.system,
+          run: () => confirm({ ...target, destination: "system" }),
+        },
+        {
+          action: "builtin",
+          label: resourceLabels.builtin,
+          run: () => confirm({ ...target, destination: "builtin" }),
+        },
+      ]}
+    >
+      {children}
+    </ResourceButton>
+  );
+}
 const MessageImage: NonNullable<Components["img"]> = ({ src, alt }) => {
   const { workspacePath, onOpenProjectFile, onConfirmWebLink, previewOnly, previewProjectImages } =
     useContext(MessageLinkContext);
@@ -57,14 +95,9 @@ const MessageImage: NonNullable<Components["img"]> = ({ src, alt }) => {
   const web = parseExternalWebLink(src);
   if (web && onConfirmWebLink) {
     return (
-      <button
-        type="button"
-        className="markdown-web-link"
-        aria-haspopup="dialog"
-        onClick={() => onConfirmWebLink(web)}
-      >
+      <WebReference key={web.url} target={web} confirm={onConfirmWebLink}>
         {name}（在浏览器中查看）
-      </button>
+      </WebReference>
     );
   }
   const target = projectMarkdownTarget(src, workspacePath);
@@ -142,15 +175,9 @@ const MessageLink: NonNullable<Components["a"]> = ({ href, children, node, id })
   const web = onConfirmWebLink && (marker === "[" || marker === "<") && parseExternalWebLink(href);
   if (web && onConfirmWebLink)
     return (
-      <button
-        type="button"
-        className="markdown-web-link"
-        aria-haspopup="dialog"
-        title="在浏览器中打开（需确认）"
-        onClick={() => onConfirmWebLink(web)}
-      >
+      <WebReference key={web.url} target={web} confirm={onConfirmWebLink}>
         <LinkedImage.Provider value>{children}</LinkedImage.Provider>
-      </button>
+      </WebReference>
     );
   const target = href ? projectMarkdownTarget(href, workspacePath) : {};
   const outside = localLocation(target.outsidePath);
@@ -273,7 +300,7 @@ const components: Components = {
                   </code>
                 }
               >
-                <SyntaxCode language={language} text={code.children[0].value} />
+                <SyntaxCode language={language} text={code.children[0].value} sourceNode={code} />
               </Suspense>
             ) : (
               children

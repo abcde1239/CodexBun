@@ -1,3 +1,5 @@
+import { ResourceButton } from "@renderer/interactions/contextMenu/ResourceButton";
+import { menuLabels as resourceLabels } from "@renderer/interactions/contextMenu/locale";
 import { resourceDisplayName } from "@codexbun/presentation/resources";
 import { useResourceNavigation } from "../../resourceNavigation";
 import { Fragment, type ReactNode } from "react";
@@ -9,10 +11,12 @@ import "./composer-resource-draft.css";
 export function ComposerResourceText({
   draft,
   workspacePath,
+  onRemove,
   renderText = (start, end) => <span aria-hidden="true">{draft.value.slice(start, end)}</span>,
 }: {
   draft: ReturnType<typeof projectDraft>;
   workspacePath?: string;
+  onRemove?: (handle: string) => void;
   renderText?: (start: number, end: number) => ReactNode;
 }) {
   const navigate = useResourceNavigation();
@@ -37,7 +41,10 @@ export function ComposerResourceText({
           <Fragment key={handle}>
             {before}
             {workspacePath && kind !== "apps" ? (
-              <button
+              <ResourceButton
+                openLabel={resourceLabels.details}
+                copyText={label}
+                removeItem={onRemove ? () => onRemove(handle) : undefined}
                 type="button"
                 className="composer-inline-mention"
                 data-kind={kind}
@@ -45,7 +52,7 @@ export function ComposerResourceText({
                 onClick={() => navigate({ workspacePath, handle })}
               >
                 {content}
-              </button>
+              </ResourceButton>
             ) : (
               <span className="composer-inline-mention" data-kind={kind} aria-hidden="true">
                 {content}

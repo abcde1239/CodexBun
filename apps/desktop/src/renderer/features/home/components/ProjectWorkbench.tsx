@@ -1,3 +1,4 @@
+import { AskInSideChat } from "@renderer/interactions/selection/TextSelection";
 import { Notification } from "@renderer/features/app/components/Notification";
 import { threadSummary as summaryLabels } from "../../threads/locale";
 import { useMotionEnabled } from "@renderer/features/settings/preferences/motionPreference";
@@ -439,6 +440,13 @@ export function ProjectWorkbench({
     setTurnReviewRoute(summaryRoute);
     openTools({ tool: "turn-review", route: summaryRoute }, opener);
   }
+  const askInSideChat = useCallback(
+    (quote: string) => {
+      if (activeThreadId)
+        openToolsFromChat({ tool: "sidechat", parentThreadId: activeThreadId, quote });
+    },
+    [activeThreadId, openToolsFromChat],
+  );
   const slashActions: ComposerSlashAction[] = [];
   if (!projectless && !projectSelectionPending) {
     slashActions.push({
@@ -641,93 +649,104 @@ export function ProjectWorkbench({
               onClose={closeStatus}
             />
           )}
-          {children(
-            activeThreadId
-              ? (turns, onAddSource) => {
-                  return (
-                    <>
-                      {statusOpen && (
-                        <ThreadStatusDialog
-                          workspacePath={workspace.path}
-                          threadId={activeThreadId}
-                          contextUsage={
-                            turns.findLast((turn) => turn.threadId === activeThreadId)?.contextUsage
-                          }
-                          model={
-                            turns.findLast(
-                              (turn) => turn.threadId === activeThreadId && turn.modelDisplay,
-                            )?.modelDisplay
-                          }
-                          onClose={closeStatus}
-                        />
-                      )}
-                      <div
-                        ref={surface}
-                        id={summaryId}
-                        className="thread-summary-surface"
-                        data-open={summaryVisible}
-                        inert={!summaryVisible}
-                        aria-hidden={!summaryVisible}
-                        hidden={!summaryVisible && !keepSummary}
-                      >
-                        {(summaryVisible || summaryCovered || keepSummary) && (
-                          <ThreadSummary
-                            key={summaryRoute}
-                            repository={repository}
-                            visible={summaryVisible && !expanded}
-                            turns={turns}
-                            onAddSource={onAddSource}
+          <AskInSideChat.Provider
+            value={
+              !projectless && !projectSelectionPending && activeThreadId ? askInSideChat : undefined
+            }
+          >
+            {children(
+              activeThreadId
+                ? (turns, onAddSource) => {
+                    return (
+                      <>
+                        {statusOpen && (
+                          <ThreadStatusDialog
+                            workspacePath={workspace.path}
                             threadId={activeThreadId}
-                            isChildThread={Boolean(childParent)}
-                            workspace={workspace}
-                            onOpenSideChat={
-                              !projectless && !projectSelectionPending
-                                ? (thread, opener) =>
-                                    openTools(
-                                      { tool: "sidechat", parentThreadId: activeThreadId, thread },
-                                      opener,
-                                    )
-                                : undefined
+                            contextUsage={
+                              turns.findLast((turn) => turn.threadId === activeThreadId)
+                                ?.contextUsage
                             }
-                            onOpenExternalTask={
-                              !projectless && !projectSelectionPending && !childParent
-                                ? (task, opener) => openTools({ tool: "a2a-task", task }, opener)
-                                : undefined
+                            model={
+                              turns.findLast(
+                                (turn) => turn.threadId === activeThreadId && turn.modelDisplay,
+                              )?.modelDisplay
                             }
-                            onOpenChild={projectless ? undefined : openChild}
-                            childNavigationBlocked={busy || projectSelectionPending}
-                            restoreChildFocus={
-                              summaryVisible && returningChild?.version === selectionVersion
-                                ? returningChild.id
-                                : undefined
-                            }
-                            onRestoreChildFocus={restoreParentReadingPosition}
-                            onOpenChanges={() => {
-                              setSummaryMode("open");
-                              setSummaryCoveredByChanges(summaryRoute);
-                              openTools({ tool: "changes" }, summaryTrigger.current);
-                            }}
-                            onEscape={closeSummary}
+                            onClose={closeStatus}
                           />
                         )}
-                      </div>
-                    </>
-                  );
-                }
-              : undefined,
-            projectless ? undefined : openProjectFile,
-            slashActions,
-            setReviewVisible,
-            undefined,
-            {
-              panelOpen: open,
-              visible: hasTurnReview && reviewTabVisible,
-              mount: hasTurnReview ? turnReviewMount : null,
-              open: openTurnReview,
-              close,
-            },
-            onReadChildRoute,
-          )}
+                        <div
+                          ref={surface}
+                          id={summaryId}
+                          className="thread-summary-surface"
+                          data-open={summaryVisible}
+                          inert={!summaryVisible}
+                          aria-hidden={!summaryVisible}
+                          hidden={!summaryVisible && !keepSummary}
+                        >
+                          {(summaryVisible || summaryCovered || keepSummary) && (
+                            <ThreadSummary
+                              key={summaryRoute}
+                              repository={repository}
+                              visible={summaryVisible && !expanded}
+                              turns={turns}
+                              onAddSource={onAddSource}
+                              threadId={activeThreadId}
+                              isChildThread={Boolean(childParent)}
+                              workspace={workspace}
+                              onOpenSideChat={
+                                !projectless && !projectSelectionPending
+                                  ? (thread, opener) =>
+                                      openTools(
+                                        {
+                                          tool: "sidechat",
+                                          parentThreadId: activeThreadId,
+                                          thread,
+                                        },
+                                        opener,
+                                      )
+                                  : undefined
+                              }
+                              onOpenExternalTask={
+                                !projectless && !projectSelectionPending && !childParent
+                                  ? (task, opener) => openTools({ tool: "a2a-task", task }, opener)
+                                  : undefined
+                              }
+                              onOpenChild={projectless ? undefined : openChild}
+                              childNavigationBlocked={busy || projectSelectionPending}
+                              restoreChildFocus={
+                                summaryVisible && returningChild?.version === selectionVersion
+                                  ? returningChild.id
+                                  : undefined
+                              }
+                              onRestoreChildFocus={restoreParentReadingPosition}
+                              onOpenChanges={() => {
+                                setSummaryMode("open");
+                                setSummaryCoveredByChanges(summaryRoute);
+                                openTools({ tool: "changes" }, summaryTrigger.current);
+                              }}
+                              onEscape={closeSummary}
+                            />
+                          )}
+                        </div>
+                      </>
+                    );
+                  }
+                : undefined,
+              projectless ? undefined : openProjectFile,
+              slashActions,
+              setReviewVisible,
+              undefined,
+              {
+                panelOpen: open,
+                visible: hasTurnReview && reviewTabVisible,
+                mount: hasTurnReview ? turnReviewMount : null,
+                open: openTurnReview,
+                close,
+              },
+              onReadChildRoute,
+            )}
+          </AskInSideChat.Provider>
         </div>
         {(!projectless || hasTurnReview || open) && (
           <ProjectTools

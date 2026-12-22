@@ -37,9 +37,10 @@ export function TabStrip({
   focusRequest,
   fileLabel,
   browserLabel,
-  onBrowserMenu,
+  onTabMenu,
   sideChatLabel,
   terminalPath,
+  onQuickClose,
   onSelect,
   canClose,
   onClose,
@@ -51,9 +52,10 @@ export function TabStrip({
   focusRequest?: object;
   fileLabel?: (tab: FileTab) => string | undefined;
   browserLabel?: (tab: BrowserTab) => string | undefined;
-  onBrowserMenu?: (tab: BrowserTab, anchor: ContextActionMenuAnchor) => void;
+  onTabMenu?: (tab: ToolTab, anchor: ContextActionMenuAnchor) => void;
   sideChatLabel: (tab: SideChatTab) => string;
   terminalPath: string;
+  onQuickClose?: (tool: ToolTab) => void;
   onSelect: (tool: ToolTab) => void;
   canClose: (tool: ToolTab) => boolean;
   onClose: (tool: ToolTab) => void;
@@ -110,33 +112,43 @@ export function TabStrip({
               aria-selected={active === tool}
               aria-controls={`${id}-panel-${tool}`}
               aria-keyshortcuts={
-                kind === "browser" ? "Delete Shift+F10" : closable ? "Delete" : undefined
+                onTabMenu
+                  ? closable
+                    ? "Delete Shift+F10"
+                    : "Shift+F10"
+                  : closable
+                    ? "Delete"
+                    : undefined
               }
-              aria-haspopup={kind === "browser" && onBrowserMenu ? "menu" : undefined}
+              aria-haspopup={onTabMenu ? "menu" : undefined}
               tabIndex={active === tool ? 0 : -1}
               ref={(el) => {
                 if (el) refs.current[tool] = el;
                 else delete refs.current[tool];
               }}
               onClick={() => onSelect(tool)}
+              onMouseDown={(e) => {
+                if (e.button === 1) e.preventDefault();
+              }}
+              onAuxClick={(e) => {
+                if (e.button !== 1) return;
+                e.preventDefault();
+                if (closable) onQuickClose?.(tool);
+              }}
               onContextMenu={(event) => {
-                if (!isBrowserTab(tool) || !onBrowserMenu) return;
+                if (!onTabMenu) return;
                 event.preventDefault();
                 const pointer = event.button === 2 || event.clientX !== 0 || event.clientY !== 0;
-                onBrowserMenu(tool, {
+                onTabMenu(tool, {
                   button: event.currentTarget,
                   point: pointer ? { x: event.clientX, y: event.clientY } : undefined,
                 });
               }}
               onKeyDown={(e) => {
                 if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
-                if (
-                  isBrowserTab(tool) &&
-                  onBrowserMenu &&
-                  (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))
-                ) {
+                if (onTabMenu && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) {
                   e.preventDefault();
-                  onBrowserMenu(tool, { button: e.currentTarget });
+                  onTabMenu(tool, { button: e.currentTarget });
                   return;
                 }
                 const next =

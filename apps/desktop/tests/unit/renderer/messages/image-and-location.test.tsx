@@ -68,6 +68,15 @@ test("starts fitted and switches between natural zoom and viewport fit", async (
     const pane = document.querySelector(".image-lightbox-viewport") as HTMLElement;
     expect(select.value).toBe("fit");
     expect(document.activeElement).toBe(pane);
+    const image = pane.querySelector("img")!;
+    await act(async () => {
+      image.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    expect(select.value).toBe("100");
+    await act(async () => {
+      image.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    expect(select.value).toBe("fit");
     for (const zoom of ["200", "100", "fit"]) {
       await act(async () => {
         select.value = zoom;

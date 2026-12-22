@@ -22,6 +22,15 @@ export function ToolsDivider({ onExpand }: { onExpand?: () => void }) {
       old.min === min && old.max === max && old.value === value ? old : { min, max, value },
     );
   }
+  function cancelDrag() {
+    const d = drag.current;
+    const divider = ref.current;
+    if (!d || !divider) return;
+    drag.current = null;
+    divider.parentElement!.style.setProperty("--tools-width", d.preference);
+    if (divider.hasPointerCapture?.(d.id)) divider.releasePointerCapture(d.id);
+    measure();
+  }
   useLayoutEffect(() => {
     const el = ref.current!,
       host = el.parentElement!;
@@ -36,7 +45,21 @@ export function ToolsDivider({ onExpand }: { onExpand?: () => void }) {
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
     ro?.observe(host);
     ro?.observe(el.nextElementSibling!);
-    return () => ro?.disconnect();
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || !drag.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancelDrag();
+    }
+    window.addEventListener("blur", cancelDrag);
+    window.addEventListener("keydown", escape, true);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("blur", cancelDrag);
+      window.removeEventListener("keydown", escape, true);
+      if (drag.current) host.style.setProperty("--tools-width", drag.current.preference);
+      drag.current = null;
+    };
   }, []);
   function apply(value: number) {
     const host = ref.current!.parentElement!;
@@ -76,7 +99,7 @@ export function ToolsDivider({ onExpand }: { onExpand?: () => void }) {
         save();
       }}
       onPointerDown={(e) => {
-        if (!e.isPrimary || e.button !== 0) return;
+        if (drag.current || !e.isPrimary || e.button !== 0) return;
         drag.current = {
           id: e.pointerId,
           start: e.clientX,
@@ -97,9 +120,16 @@ export function ToolsDivider({ onExpand }: { onExpand?: () => void }) {
         }
         apply(width);
       }}
-      onLostPointerCapture={() => {
-        if (drag.current) save();
+      onPointerUp={(event) => {
+        if (drag.current?.id !== event.pointerId) return;
         drag.current = null;
+        save();
+      }}
+      onPointerCancel={(event) => {
+        if (drag.current?.id === event.pointerId) cancelDrag();
+      }}
+      onLostPointerCapture={(event) => {
+        if (drag.current?.id === event.pointerId) cancelDrag();
       }}
       onKeyDown={(e) => {
         const { min, max } = limits();

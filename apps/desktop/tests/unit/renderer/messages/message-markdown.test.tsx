@@ -676,3 +676,47 @@ test("reclaims large project images only after sustained absence and restores th
     read.mockReset();
   }
 });
+
+test("resource menus copy the addressed link or relative path and route browser choices through confirmation", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined),
+    confirm = vi.fn();
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  await act(async () =>
+    root.render(
+      <MessageMarkdown
+        workspacePath="D:/sample"
+        onOpenProjectFile={vi.fn()}
+        onConfirmWebLink={confirm}
+        text="[example](https://example.org/a?q=1) [note](docs/note.md#L5)"
+      />,
+    ),
+  );
+  async function choose(selector: string, label: string) {
+    await act(async () => {
+      container
+        .querySelector(selector)!
+        .dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, button: 2, cancelable: true }),
+        );
+    });
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>(`[role=menuitem][aria-label="${label}"]`)!.click(),
+    );
+  }
+  await choose(".markdown-project-file", "复制相对路径");
+  expect(writeText).toHaveBeenLastCalledWith("docs/note.md");
+  await choose(".markdown-web-link", "复制链接地址");
+  expect(writeText).toHaveBeenLastCalledWith("https://example.org/a?q=1");
+  expect(confirm).not.toHaveBeenCalled();
+  await choose(".markdown-web-link", "在侧边栏中打开");
+  expect(confirm).toHaveBeenLastCalledWith({
+    url: "https://example.org/a?q=1",
+    host: "example.org",
+    destination: "builtin",
+  });
+  await act(async () => container.querySelector<HTMLButtonElement>(".markdown-web-link")!.click());
+  expect(confirm).toHaveBeenLastCalledWith({
+    url: "https://example.org/a?q=1",
+    host: "example.org",
+  });
+});

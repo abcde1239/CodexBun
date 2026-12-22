@@ -12,6 +12,7 @@ type ProjectProps = {
   pins: SidebarPins;
   project: Workspace;
   active: boolean;
+  openingId?: string;
   preload?: boolean;
   visible: boolean;
   paneHidden?: boolean;
@@ -32,6 +33,7 @@ export function SidebarProject({
   project,
   pins,
   active,
+  openingId,
   preload,
   visible,
   paneHidden,
@@ -154,6 +156,7 @@ export function SidebarProject({
               path={project.path}
               catalog={navigation}
               preview={threadPreview ?? inactive.catalog?.threads}
+              openingId={openingId}
               currentId={navigation?.activeThreadId ?? null}
               active
               locked={threadLocked}

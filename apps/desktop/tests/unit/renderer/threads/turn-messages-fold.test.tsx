@@ -60,6 +60,16 @@ const render = (patch: Partial<Turn> = {}) =>
 const toggle = () => host.querySelector<HTMLButtonElement>(".chat-turn-fold-toggle")!;
 const rows = () => [...host.querySelectorAll<HTMLDivElement>(".chat-turn-fold-row")];
 
+test("completed rows are shared by snapshot, never by request id", () => {
+  const snapshot: Turn = { ...turn, status: "completed", items: [final] };
+  const rows = activity.turnActivityRows(snapshot);
+  expect(activity.turnActivityRows(snapshot)).toBe(rows);
+  expect(activity.completedReplies(snapshot)[0]).toBe(rows[0].item);
+  const updated = { ...snapshot, items: [{ ...final, text: "revised" }] };
+  expect(activity.turnActivityRows(updated)[0].item).toBe(updated.items[0]);
+  expect(activity.completedReplies(updated)[0].text).toBe("revised");
+});
+
 test("stream updates skip settled activity grouping but still replace the previous link action", async () => {
   const group = vi.spyOn(activity, "turnActivityRows");
   const oldOpen = vi.fn(),

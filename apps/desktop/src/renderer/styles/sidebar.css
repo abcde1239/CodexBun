@@ -201,7 +201,10 @@
   min-inline-size: 0;
   border-radius: 8px;
 }
-.sidebar-item-row:has(.sidebar-item-link[aria-current]) {
+.sidebar-thread-list:not(:has([data-opening]))
+  .sidebar-item-row:has(.sidebar-item-link[aria-current]),
+.sidebar-item-row:has(.sidebar-item-link[data-opening]),
+.sidebar-item-row:not(.sidebar-thread-list *):has(.sidebar-item-link[aria-current]) {
   background: var(--sidebar-selected-fill);
 }
 .sidebar-project-row:has(.sidebar-project-button[aria-current="page"]) {

@@ -543,3 +543,130 @@ describe("sidebar thread menu", () => {
     expect(editWorkspaceThread).not.toHaveBeenCalled();
   });
 });
+
+it("keeps open menus, quick archive and confirmations in sync with navigation locks", () => {
+  render();
+  const quick = thread("活动会话")
+    .closest("li")!
+    .querySelector<HTMLButtonElement>(".sidebar-thread-archive")!;
+  click(more("活动会话"));
+  render({ actionsLocked: true });
+  expect(quick.disabled).toBe(true);
+  expect(item("归档会话").getAttribute("aria-disabled")).toBe("true");
+  click(item("归档会话"));
+  expect(document.querySelector("dialog[open]")).toBeNull();
+  render();
+  expect(quick.disabled).toBe(false);
+  click(item("归档会话"));
+  const confirm = document.querySelector<HTMLButtonElement>(
+    "dialog[open] footer button:last-child",
+  )!;
+  render({ actionsLocked: true });
+  expect(confirm.disabled).toBe(true);
+  click(confirm);
+  expect(editWorkspaceThread).not.toHaveBeenCalled();
+  render();
+  expect(confirm.disabled).toBe(false);
+});
+
+it("shares and releases the unread storage listener and refreshes cleared keys", () => {
+  const add = vi.spyOn(window, "addEventListener");
+  const remove = vi.spyOn(window, "removeEventListener");
+  render();
+  const subscriptions = add.mock.calls.filter(([type]) => type === "storage");
+  expect(subscriptions).toHaveLength(1);
+  const k = "codexBun.unread." + JSON.stringify([path, "active"]);
+  const row = thread("活动会话").closest("li")!;
+  localStorage.setItem(k, "1");
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: k }));
+  });
+  expect(row.dataset.unread).toBe("true");
+  expect(thread("当前会话").closest("li")!.dataset.unread).toBeUndefined();
+  localStorage.removeItem(k);
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: null }));
+  });
+  expect(row.dataset.unread).toBeUndefined();
+  act(() => root.render(null));
+  expect(remove).toHaveBeenCalledWith("storage", subscriptions[0]![1]);
+});
+
+it("does not overwrite a newer catalog or steal focus on a late archive response", async () => {
+  const retry = vi.fn();
+  const pins = { pins: [], keys: new Set<string>(), toggle: vi.fn(), saveError: false };
+  const show = (source: WorkspaceThreads) =>
+    act(() => {
+      root.render(
+        <SidebarThreads
+          path={path}
+          pins={pins}
+          catalog={source}
+          active
+          locked={false}
+          error=""
+          onSelect={vi.fn()}
+          onRetry={retry}
+        />,
+      );
+    });
+  let finish!: (result: WorkspaceThreads) => void;
+  vi.mocked(editWorkspaceThread).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  show(catalog);
+  click(more("活动会话"));
+  click(item("归档会话"));
+  click(document.querySelector<HTMLButtonElement>("dialog[open] footer button:last-child")!);
+  expect(editWorkspaceThread).toHaveBeenCalledOnce();
+  show({ ...catalog, threads: [...catalog.threads, { id: "next", title: "新目录会话" }] });
+  const target = thread("新目录会话");
+  target.focus();
+  await act(async () => {
+    finish({ ...catalog, threads: [] });
+  });
+  expect(target.isConnected).toBe(true);
+  expect(document.activeElement).toBe(target);
+  expect(retry).toHaveBeenCalledOnce();
+});
+
+it("defers large-list quick actions without dropping keyboard targets or lock checks", () => {
+  const many = {
+    ...catalog,
+    threads: Array.from({ length: 100 }, (_, i) => ({ id: `t${i}`, title: `Row ${i}` })),
+  };
+  const show = (locked: boolean) =>
+    act(() => {
+      root.render(
+        <SidebarThreads
+          path={path}
+          pins={{ pins: [], keys: new Set(), toggle: vi.fn(), saveError: false }}
+          catalog={many}
+          active
+          locked={false}
+          actionsLocked={locked}
+          error=""
+          onSelect={vi.fn()}
+          onRetry={vi.fn()}
+        />,
+      );
+    });
+  show(true);
+  const row = thread("Row 99");
+  expect(host.querySelectorAll(".sidebar-thread")).toHaveLength(100);
+  expect(host.querySelectorAll(".sidebar-thread-archive")).toHaveLength(0);
+  pointer(row, "pointerover");
+  const archive = button(".sidebar-thread-archive", "归档会话");
+  expect(archive.disabled).toBe(true);
+  show(false);
+  expect(archive.disabled).toBe(false);
+  click(archive);
+  expect(host.querySelector("dialog[open]")?.textContent).toContain("Row 99");
+  click(button("dialog button", "取消"));
+  pointer(row, "pointerout");
+  expect(archive.isConnected).toBe(false);
+  key(row, "F10", true);
+  expect(item("归档会话").hasAttribute("aria-disabled")).toBe(false);
+});

@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
 const prefix = "codexBun.unread.";
 const localChanges = new EventTarget();
@@ -28,23 +28,33 @@ export function markThreadRead(path: string, id: string) {
   } catch {
     return;
   }
-  localChanges.dispatchEvent(new Event(k));
+  readers.get(k)?.forEach((notify) => notify());
   localChanges.dispatchEvent(new Event("change"));
+}
+// One storage listener per window, even when a thread is also pinned.
+const readers = new Map<string, Set<() => void>>();
+function storageChanged(event: StorageEvent) {
+  if (event.key === null) {
+    for (const group of readers.values()) for (const notify of group) notify();
+  } else {
+    readers.get(event.key)?.forEach((notify) => notify());
+  }
+}
+function subscribe(k: string, notify: () => void) {
+  if (!readers.size) window.addEventListener("storage", storageChanged);
+  const group = readers.get(k) ?? new Set<() => void>();
+  readers.set(k, group);
+  group.add(notify);
+  return () => {
+    group.delete(notify);
+    if (!group.size) readers.delete(k);
+    if (!readers.size) window.removeEventListener("storage", storageChanged);
+  };
 }
 export function useThreadUnread(path?: string, id?: string) {
   const k = key(path ?? "", id ?? "");
   return useSyncExternalStore(
-    (listener) => {
-      const storage = (event: StorageEvent) => {
-        if (event.key === null || event.key === k) listener();
-      };
-      window.addEventListener("storage", storage);
-      localChanges.addEventListener(k, listener);
-      return () => {
-        window.removeEventListener("storage", storage);
-        localChanges.removeEventListener(k, listener);
-      };
-    },
+    useCallback((listener) => subscribe(k, listener), [k]),
     () => {
       try {
         return localStorage.getItem(k) === "1";
@@ -58,6 +68,6 @@ export function useThreadUnread(path?: string, id?: string) {
 export function markThreadUnread(path: string, id: string) {
   const k = key(path, id);
   localStorage.setItem(k, "1");
-  localChanges.dispatchEvent(new Event(k));
+  readers.get(k)?.forEach((notify) => notify());
   localChanges.dispatchEvent(new Event("change"));
 }

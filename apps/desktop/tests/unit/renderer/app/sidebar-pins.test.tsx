@@ -345,6 +345,9 @@ test("starts immediately, then keeps the latest sidebar destination while the ho
   expect(target.disabled).toBe(false);
   await click(button("First chat"));
   await click(target);
+  expect(target.hasAttribute("data-opening")).toBe(true);
+  expect(target.hasAttribute("aria-current")).toBe(false);
+  expect(button("First chat").hasAttribute("data-opening")).toBe(false);
   expect(document.activeElement).toBe(target);
   expect(actions.onActivate).toHaveBeenCalledTimes(1);
   await render({ navigation: { ...catalog, activeThreadId: "c" } });

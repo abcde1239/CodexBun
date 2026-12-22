@@ -1,3 +1,5 @@
+import { ResourceButton } from "@renderer/interactions/contextMenu/ResourceButton";
+import { menuLabels as resourceLabels } from "@renderer/interactions/contextMenu/locale";
 import { Notification } from "@renderer/features/app/components/Notification";
 import { ToolIcon } from "@renderer/features/projectTools/components/ToolIcon";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
@@ -121,7 +123,9 @@ function OwnedUserAttachments({
               );
             }
             return (
-              <button
+              <ResourceButton
+                openLabel={resourceLabels.preview}
+                imageName={image.name}
                 type="button"
                 key={image.index}
                 className="user-attachment-image"
@@ -184,7 +188,7 @@ function OwnedUserAttachments({
                 ) : (
                   <span>{image.name}</span>
                 )}
-              </button>
+              </ResourceButton>
             );
           })}
         </div>

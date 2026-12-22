@@ -1,3 +1,7 @@
+import {
+  TextSelection,
+  type SelectionActions,
+} from "@renderer/interactions/selection/TextSelection";
 import { usePageVisible } from "@renderer/services/platform/usePageVisible";
 import { getEarlierHistory } from "@renderer/services/conversations/conversation";
 import type { ChatAction } from "../state/chatState";
@@ -15,6 +19,8 @@ import type { ChatState } from "../state/chatState";
 import { TurnNavigation } from "./navigation/TurnNavigation";
 import type { CommandTarget } from "../state/commandReveal";
 
+const initialSize = 2;
+const historyBatch = 4;
 const pageSize = 12;
 
 export type TranscriptReveal = {
@@ -32,10 +38,12 @@ export function ChatTranscript({
   historyStatus,
   workspacePath,
   dispatch,
+  selectionActions,
   foreground = true,
 }: {
   workspacePath?: string;
   dispatch?: Dispatch<ChatAction>;
+  selectionActions?: SelectionActions;
   foreground?: boolean;
   busy?: boolean;
   turns: ChatState["turns"];
@@ -48,20 +56,40 @@ export function ChatTranscript({
   const scroll = useTranscriptScroll(turns.at(-1), setAway);
   const { viewportRef, contentRef, pauseFollowing } = scroll;
   const owner = turns[0]?.requestId;
-  const [windowStart, setWindowStart] = useState<{ owner?: string; index: number }>();
-  const initial = Math.max(0, turns.length - pageSize);
+  const initial = Math.max(0, turns.length - initialSize);
+  const [windowStart, setWindowStart] = useState(() => ({ owner, index: initial }));
   const start =
     typeof children !== "function"
       ? 0
-      : windowStart?.owner === owner && windowStart
+      : windowStart.owner === owner
         ? Math.min(windowStart.index, initial)
         : initial;
   const anchor = useRef<{ row: HTMLElement; top: number } | null>(null);
   const [jumpIndex, setJumpIndex] = useState<number>();
+  const jumpEarlier = useCallback(
+    (index: number) => {
+      setWindowStart({ owner, index: Math.max(0, index - 2) });
+      setJumpIndex(index);
+    },
+    [owner],
+  );
   // Freeze the oldest mounted turn when new messages arrive, not the number of visible rows.
   useLayoutEffect(() => {
-    if (owner && windowStart?.owner !== owner) setWindowStart({ owner, index: start });
-  }, [owner, start, windowStart]);
+    // Fill a short viewport from local history before requesting older host pages.
+    const pane = viewportRef.current;
+    const fill =
+      start > 0 &&
+      turns.length - start < pageSize &&
+      !away &&
+      !reveal &&
+      pane &&
+      pane.clientHeight > 0 &&
+      pane.scrollHeight <= pane.clientHeight + 32;
+    if (fill) {
+      const limit = turns.length - start < historyBatch ? historyBatch : pageSize;
+      setWindowStart({ owner, index: Math.max(0, turns.length - limit) });
+    } else if (windowStart.owner !== owner) setWindowStart({ owner, index: start });
+  }, [owner, start, windowStart.owner, turns.length, away, reveal, viewportRef]);
   const before = turns[0]?.historyBefore,
     threadId = turns[0]?.threadId;
   const pending = useRef<symbol | undefined>(undefined);
@@ -89,7 +117,7 @@ export function ChatTranscript({
           workspacePath,
           threadId,
           before,
-          turns.length === 1 ? 3 : 4,
+          turns.length === 1 ? 3 : historyBatch,
         );
         if (pending.current !== token) return;
         const row = contentRef.current?.querySelector<HTMLElement>(":scope > [data-turn-index]");
@@ -129,11 +157,22 @@ export function ChatTranscript({
       pane &&
       pane.clientHeight > 0 &&
       pane.scrollHeight <= pane.clientHeight + 32 &&
-      turns.length < 12;
-    if (!seeking && !needsMore && turns.length >= 4) return;
+      turns.length < pageSize;
+    if (!seeking && (start > 0 || (!needsMore && turns.length >= historyBatch))) return;
     const timer = setTimeout(() => void fetchEarlier(), seeking ? 0 : 100);
     return () => clearTimeout(timer);
-  }, [pageVisible, before, failed, enabled, fetching, reveal, turns, fetchEarlier, viewportRef]);
+  }, [
+    pageVisible,
+    before,
+    failed,
+    enabled,
+    fetching,
+    reveal,
+    turns,
+    fetchEarlier,
+    viewportRef,
+    start,
+  ]);
   function loadOlder() {
     if (busy || anchor.current) return;
     if (!start) {
@@ -263,6 +302,9 @@ export function ChatTranscript({
             loadOlder();
         }}
       >
+        {foreground && selectionActions && (
+          <TextSelection viewport={viewportRef} actions={selectionActions} />
+        )}
         <div className="chat-column" ref={scroll.contentRef}>
           {(start > 0 || before) && (
             <button
@@ -280,10 +322,7 @@ export function ChatTranscript({
       {turns.length > 0 && (
         <TurnNavigation
           start={start}
-          onEarlier={(index) => {
-            setWindowStart({ owner, index: Math.max(0, index - 2) });
-            setJumpIndex(index);
-          }}
+          onEarlier={jumpEarlier}
           turns={turns}
           viewport={scroll.viewportRef}
           content={scroll.contentRef}

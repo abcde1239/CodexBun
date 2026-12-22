@@ -1,3 +1,4 @@
+import { menuLabels } from "@renderer/interactions/contextMenu/locale";
 import { Notification } from "@renderer/features/app/components/Notification";
 import { useCallback, useState, type ReactNode } from "react";
 import {
@@ -50,6 +51,16 @@ export function MarkdownFileReference({
     else onOpen(path);
   }
 
+  function copyPath(value: string) {
+    return async () => {
+      try {
+        await navigator.clipboard.writeText(value);
+        setNotice({ text: "已复制文件路径。", error: false });
+      } catch {
+        setNotice({ text: "无法写入剪贴板。", error: true });
+      }
+    };
+  }
   const items: MenuAction[] = [
     {
       action: "open",
@@ -81,15 +92,11 @@ export function MarkdownFileReference({
       action: "copy",
       label: "复制路径",
       separator: true,
-      async run() {
-        try {
-          await navigator.clipboard.writeText(displayPath);
-          setNotice({ text: "已复制文件路径。", error: false });
-        } catch {
-          setNotice({ text: "无法写入剪贴板。", error: true });
-        }
-      },
+      run: copyPath(displayPath),
     },
+    ...(!external && workspacePath && !workspacePath.startsWith("local-chat:")
+      ? [{ action: "relative", glyph: "copy", label: menuLabels.relative, run: copyPath(path) }]
+      : []),
   ];
 
   if (external && !isDesktop)

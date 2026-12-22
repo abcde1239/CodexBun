@@ -127,7 +127,9 @@ export const TurnNavigation = memo(function TurnNavigation({
     function schedule() {
       frame ||= requestAnimationFrame(measure);
     }
-    measure();
+    // Let the transcript restore its scroll position before reading the active marker.
+    if (typeof requestAnimationFrame === "function") schedule();
+    else measure();
     pane.addEventListener("scroll", schedule, { passive: true });
     const observer =
       typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedule);

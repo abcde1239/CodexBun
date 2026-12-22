@@ -6,7 +6,10 @@ import { beforeEach, afterEach, expect, test, vi } from "vite-plus/test";
 import { ProjectWorkbench } from "@renderer/features/home/components/ProjectWorkbench";
 import { attachProjectTerminal } from "@renderer/features/terminal/components/projectTerminalSession";
 import { ToolsDivider } from "@renderer/features/projectTools/components/ToolsDivider";
-import { ProjectTools } from "@renderer/features/projectTools/components/ProjectTools";
+import {
+  ProjectTools,
+  type ProjectToolRequest,
+} from "@renderer/features/projectTools/components/ProjectTools";
 import { ProjectEnvironmentSettings } from "@renderer/features/settings/components/projects/ProjectEnvironmentSettings";
 import { saveProjectWorkProfile } from "@renderer/features/settings/preferences/projectWorkProfile";
 import { GitSettings } from "@renderer/features/settings/components/git/GitSettings";
@@ -75,12 +78,19 @@ afterEach(async () => {
   localStorage.clear();
   vi.unstubAllGlobals();
 });
-const render = (visible = true, path = "A", expanded = false, settings = false) =>
+const render = (
+  visible = true,
+  path = "A",
+  expanded = false,
+  settings = false,
+  request?: ProjectToolRequest,
+) =>
   act(async () =>
     root.render(
       <>
         <ProjectTools
           workspace={{ name: path, path }}
+          request={request}
           visible={visible}
           expanded={expanded}
           onClose={onClose}
@@ -217,6 +227,16 @@ test("a URL replaces its blank tab, retains its native session when hidden and r
     );
   });
   expect(find(tab("browser")).textContent).toContain("example.org");
+  const sideKey = async (button: number) =>
+    act(async () => {
+      find(".browser-toolbar").dispatchEvent(
+        new MouseEvent("mouseup", { button, bubbles: true, cancelable: true }),
+      );
+    });
+  await sideKey(4);
+  expect(browserTab.mock.calls.map(([cmd]) => cmd.action)).not.toContain("forward");
+  await sideKey(3);
+  expect(browserTab).toHaveBeenLastCalledWith({ key, action: "back" });
   await named("后退");
   expect(browserTab).toHaveBeenCalledWith({ key, action: "back" });
   await named("新建空白标签页");
@@ -443,6 +463,12 @@ test("side-chat tabs isolate drafts, preserve mounted replies while hidden, and 
   );
   await click(`${panel("sidechat")}:not([hidden]) button[type="submit"]`);
   await act(async () => secondTab.click());
+  await act(async () => {
+    firstTab.dispatchEvent(
+      new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true }),
+    );
+  });
+  expect(firstTab.isConnected).toBe(true);
   await render(false);
   await act(async () => reply.resolve({ text: "background answer" }));
   await render();
@@ -526,6 +552,7 @@ async function workEnvironment(visible = false, path = "A", preview = false) {
         <ProjectEnvironmentSettings items={workspaces} />
         <ProjectTools
           workspace={{ name: path, path }}
+
           visible={visible}
           onClose={onClose}
           request={preview ? { tool: "files", path: "src/note" } : undefined}
@@ -690,6 +717,18 @@ test.each(["侧边聊天", "文件"])(
     await pointer("pointermove", 311);
     expect(el.style.getPropertyValue("--tools-width")).toBe("889px");
     expect(onToggleExpanded).not.toHaveBeenCalled();
+    await pointer("pointercancel", 311);
+    expect(el.style.getPropertyValue("--tools-width")).toBe("400px");
+    await pointer("pointerdown", 800);
+    await pointer("pointermove", 600);
+    await act(async () => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    await pointer("pointermove", 310);
+    expect(onToggleExpanded).not.toHaveBeenCalled();
+    expect(el.style.getPropertyValue("--tools-width")).toBe("400px");
+    expect(localStorage.getItem("codexBun.tools.widthPx")).toBe("400");
+    await pointer("pointerdown", 800);
     await pointer("pointermove", 310);
     expect(onToggleExpanded).toHaveBeenCalledOnce();
     await render(true, "A", true);
@@ -954,4 +993,65 @@ test("worktree preparation and Ctrl+Backquote reveal the same terminal from the 
   expect(find(tab("terminal")).getAttribute("aria-selected")).toBe("true");
   expect(terminalOwner.setVisible).toHaveBeenLastCalledWith(true);
   expect(attachProjectTerminal).toHaveBeenCalledTimes(1);
+});
+
+test("a selection opens a focused fresh side draft without overwriting the current tab or sending", async () => {
+  await render(true, "A", false, false, { tool: "sidechat", parentThreadId: "parent" });
+  const first = find<HTMLTextAreaElement>(`${panel("sidechat")} textarea`);
+  await edit("existing");
+  const request = { tool: "sidechat", parentThreadId: "parent", quote: "> selection\n\n" } as const;
+  const show = () => render(true, "A", false, false, request);
+  await show();
+  const next = find<HTMLTextAreaElement>(`${panel("sidechat")}:not([hidden]) textarea`);
+  expect(next.value).toBe(request.quote);
+  expect(document.activeElement).toBe(next);
+  expect(first.isConnected).toBe(true);
+  expect(first.value).toBe("existing");
+  await act(async () => editTextarea(next, "changed"));
+  await show();
+  expect(next.value).toBe("changed");
+  expect(el.querySelectorAll(tab("sidechat"))).toHaveLength(2);
+  expect(sendSideChat).not.toHaveBeenCalled();
+});
+
+test("context and middle clicks target the pointed tab, preserving side drafts and active selection", async () => {
+  await render();
+  await picker("侧边聊天");
+  await edit("retain this");
+  const side = find(tab("sidechat"));
+  const middle = (el: Element) =>
+    act(async () => {
+      el.dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true }));
+    });
+  const right = (el: Element) =>
+    act(async () => {
+      el.dispatchEvent(
+        new MouseEvent("contextmenu", { button: 2, bubbles: true, cancelable: true }),
+      );
+    });
+  await middle(side);
+  expect(side.isConnected).toBe(true);
+  await right(side);
+  expect(
+    document
+      .querySelector('[role=menuitem][aria-label="关闭标签页"]')
+      ?.getAttribute("aria-disabled"),
+  ).toBe("true");
+  await act(async () =>
+    document
+      .querySelector<HTMLButtonElement>('[role=menuitem][aria-label="在右侧新建标签页"]')!
+      .click(),
+  );
+  const blank = find(tab("blank"));
+  await act(async () => side.click());
+  await middle(blank);
+  expect(blank.isConnected).toBe(false);
+  expect(side.getAttribute("aria-selected")).toBe("true");
+  expect(find<HTMLTextAreaElement>("textarea").value).toBe("retain this");
+  await edit("");
+  await right(side);
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[role=menuitem][aria-label="关闭标签页"]')!.click(),
+  );
+  expect(side.isConnected).toBe(false);
 });

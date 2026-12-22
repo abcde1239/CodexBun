@@ -6,7 +6,7 @@ import { labels } from "./activityLabels";
 import { ProjectFolder } from "./ProjectFolder";
 import { scope, routeKey, activityGroups, type Row } from "./activityGroups";
 import {
-  Children,
+  type ReactNode,
   useContext,
   useEffect,
   useId,
@@ -135,8 +135,8 @@ export function useSidebarActivity(
         }}
       >
         <svg
-          width="18"
-          height="18"
+          width="16"
+          height="16"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -184,13 +184,18 @@ export function SidebarActivityList({
     false,
   );
   const [unreadOnly, setUnreadOnly] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [opening, setOpening] = useState<string>();
+  const currentPath = scope(workspace?.path ?? "");
+  const directoryTitles = useMemo(
+    () => new Map(directory.map((chat) => [routeKey(chat.workspacePath, chat.id), chat.title])),
+    [directory],
+  );
   const [failed, setFailed] = useState(false);
   const groups = useMemo(() => {
     return activityGroups({
       workspace,
       navigation,
-      directory,
+      directoryTitles,
       notices,
       read,
       running,
@@ -202,7 +207,7 @@ export function SidebarActivityList({
   }, [
     workspace,
     navigation,
-    directory,
+    directoryTitles,
     notices,
     read,
     running,
@@ -212,7 +217,7 @@ export function SidebarActivityList({
     liveRows,
   ]);
   async function visit(row: Row) {
-    setBusy(true);
+    setOpening(routeKey(row.path, row.id));
     setFailed(false);
     try {
       if (await select(row.live?.path ?? row.path, row.id, row.live?.sideParent))
@@ -221,7 +226,7 @@ export function SidebarActivityList({
     } catch {
       setFailed(true);
     } finally {
-      setBusy(false);
+      setOpening(undefined);
     }
   }
   return (
@@ -267,8 +272,9 @@ export function SidebarActivityList({
         <section key={group.label} aria-label={group.label}>
           {index > 0 && <h2 className="sidebar-title">{group.label}</h2>}
           {group.items.map(({ path, name, rows }) => (
-            <ActivityProject key={path} path={path} name={name}>
-              {rows.map((row) => {
+            <ActivityProject key={path} path={path} name={name} rows={rows}>
+              {(row) => {
+                const key = routeKey(row.path, row.id);
                 const status = row.live?.status;
                 const kind = row.live?.sideParent
                   ? labels.side
@@ -281,15 +287,15 @@ export function SidebarActivityList({
                   .join(" · ");
                 return (
                   <button
-                    key={routeKey(row.path, row.id)}
+                    key={key}
+                    data-opening={opening === key || undefined}
                     type="button"
                     className="sidebar-activity-row"
                     disabled={
-                      busy || locked || (projectLocked && row.path !== scope(workspace?.path ?? ""))
+                      opening !== undefined || locked || (projectLocked && row.path !== currentPath)
                     }
                     aria-current={
-                      (row.path === scope(workspace?.path ?? "") &&
-                        navigation?.activeThreadId === row.id) ||
+                      (row.path === currentPath && navigation?.activeThreadId === row.id) ||
                       undefined
                     }
                     title={[title, detail].filter(Boolean).join(" · ")}
@@ -329,7 +335,7 @@ export function SidebarActivityList({
                     )}
                   </button>
                 );
-              })}
+              }}
             </ActivityProject>
           ))}
         </section>
@@ -340,16 +346,17 @@ export function SidebarActivityList({
 function ActivityProject({
   path,
   name,
+  rows,
   children,
 }: {
   path: string;
   name: string;
-  children: React.ReactNode;
+  rows: Row[];
+  children: (row: Row) => ReactNode;
 }) {
   const [expanded, setExpanded] = useState(true);
   const [all, setAll] = useState(false);
-  const items = Children.toArray(children);
-  if (!path) return <>{children}</>;
+  if (!path) return <>{rows.map(children)}</>;
   return (
     <div className="sidebar-activity-project">
       <button
@@ -364,8 +371,8 @@ function ActivityProject({
           {name}
         </span>
       </button>
-      {expanded && (all ? items : items.slice(0, 8))}
-      {expanded && items.length > 8 && (
+      {expanded && (all ? rows : rows.slice(0, 8)).map(children)}
+      {expanded && rows.length > 8 && (
         <button
           type="button"
           className="sidebar-activity-row"

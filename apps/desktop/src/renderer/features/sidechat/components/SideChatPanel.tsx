@@ -1,3 +1,6 @@
+import { ResourceButton } from "@renderer/interactions/contextMenu/ResourceButton";
+import { TextSelection } from "@renderer/interactions/selection/TextSelection";
+import { appendQuote } from "@renderer/interactions/selection/selectionSnapshot";
 import { Notification } from "@renderer/features/app/components/Notification";
 import { useSentBubble } from "@renderer/features/threads/hooks/useSentBubble";
 import { turnStatus } from "@renderer/features/threads/locale";
@@ -21,16 +24,16 @@ import {
   inlineImageLabels,
 } from "@renderer/features/messages/attachmentDisplay";
 import {
-  AttachmentFileInput,
-  acceptFileDrop,
+  composerDropHandlers,
   transferredFiles,
-} from "@renderer/features/composer/components/attachments/AttachmentFileInput";
+} from "@renderer/interactions/pointer/composerDrop";
+import { AttachmentFileInput } from "@renderer/features/composer/components/attachments/AttachmentFileInput";
 import { ComposerAttachments } from "@renderer/features/composer/components/attachments/ComposerAttachments";
 import { useComposerAttachments } from "@renderer/features/composer/hooks/useComposerAttachments";
 import { UserAttachments } from "@renderer/features/threads/components/messages/UserAttachments";
 import { isDesktop } from "@renderer/services/platform/electrobun";
 import { useScopedComputerEnabled } from "@renderer/features/composer/hooks/useScopedComputerEnabled";
-import type { ExternalWebLink } from "@shared/computer/externalWebLink";
+import type { WebLinkRequest } from "@renderer/features/messages/components/ExternalWebLinkDialog";
 import { useTranscriptScroll } from "@renderer/features/messages/hooks/useTranscriptScroll";
 import { ComposerSendIcon } from "@renderer/features/composer/components/controls/ComposerSendIcon";
 import { ComposerModelControls } from "@renderer/features/composer/components/controls/ComposerModelControls";
@@ -93,6 +96,7 @@ type Props = {
   onOpenChanges?: () => void;
   conversationId?: string;
   parentThreadId?: string;
+  initialQuote?: string;
   attachedThreadId?: string;
   onThreadBound?: (id: string) => void;
   onThreadReset?: () => void;
@@ -175,6 +179,7 @@ function ProjectSideChat({
   workspaceName,
   onOpenChanges,
   conversationId: tabId,
+  initialQuote,
   parentThreadId,
   initialThreadId,
   freshSession,
@@ -253,7 +258,9 @@ function ProjectSideChat({
       !!threadId && route?.workspacePath === workspacePath && route.threadId === threadId,
   );
   const draftKey = conversationId ? scope : workspacePath;
-  const [draft, setDraft] = useState(() => draftCache?.get(draftKey) ?? "");
+  const [draft, setDraft] = useState(
+    () => draftCache?.get(draftKey) ?? (freshSession ? "" : (initialQuote ?? "")),
+  );
   const [computerDraft, setComputerDraft] = useState<string>();
   const [caret, setCaret] = useState(0);
   const computerSelected = !!draft && draft === computerDraft;
@@ -304,7 +311,7 @@ function ProjectSideChat({
     while (opened.size > 48) opened.delete(opened.keys().next().value!);
   }, [conversationId, parentThreadId, scope, threadId, turns, receipt, summary, summaryOpen]);
   const [error, setError] = useState("");
-  const [webLink, setWebLink] = useState<ExternalWebLink>();
+  const [webLink, setWebLink] = useState<WebLinkRequest>();
   const [pending, setPending] = useState<"send" | "reset" | null>(null);
   const sentBubble = useSentBubble<HTMLDivElement>(turns.at(-1)?.id);
   const locked = useRef(false);
@@ -411,6 +418,23 @@ function ProjectSideChat({
   const showingQuestion = waitingForAnswer && !(approval && approvalRequestId) && !hostApproval;
   const replacingInput = Boolean((approval && approvalRequestId) || hostApproval || question);
   const input = useRef<HTMLTextAreaElement>(null);
+  const focusQuote = useRef(Boolean(initialQuote && !freshSession));
+  useLayoutEffect(() => {
+    const field = input.current;
+    if (!focusQuote.current || !active || !field || replacingInput) return;
+    focusQuote.current = false;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(field.value.length, field.value.length);
+  });
+  function addQuote(quote: string) {
+    const next = appendQuote(draft, quote);
+    revision.current++;
+    if (computerSelected && !/@computer/iu.test(quote)) setComputerDraft(next);
+    else setComputerDraft(undefined);
+    setCaret(next.length);
+    focusQuote.current = true;
+    setDraft(next);
+  }
   const wasReplacingInput = useRef(false);
   useLayoutEffect(() => {
     if (
@@ -680,6 +704,15 @@ function ProjectSideChat({
         onScroll={transcriptScroll.onScroll}
         aria-busy={readingHistory || readingEarlier || (pending === "send" && !waitingForAnswer)}
       >
+        {active && !projectSelectionPending && (
+          <TextSelection
+            viewport={viewportRef}
+            actions={{
+              add: actionsBlocked || replacingInput ? undefined : addQuote,
+              confirmLink: isDesktop ? setWebLink : undefined,
+            }}
+          />
+        )}
         {readingHistory && <LoadingSkeleton scene="chat" label="正在读取侧聊记录" />}
         {historyError && (
           <p className="chat-error" role="alert">
@@ -852,13 +885,11 @@ function ProjectSideChat({
           className="composer-input-area composer-input-row"
           onSubmit={submit}
           aria-label="侧聊消息输入区"
-          onDragOver={(event) => acceptFileDrop(event, cannotAdd)}
-          onDrop={(event) => {
-            const files = transferredFiles(event.dataTransfer);
-            if (!files.length) return;
-            event.preventDefault();
-            if (!cannotAdd) void attachments.add(files);
-          }}
+          {...composerDropHandlers(
+            cannotAdd,
+            attachments.add,
+            actionsBlocked || replacingInput ? undefined : addQuote,
+          )}
           onPaste={(event) => {
             const files = transferredFiles(event.clipboardData);
             if (!files.length || cannotAdd) return;
@@ -884,7 +915,9 @@ function ProjectSideChat({
             </button>
           )}
           {computerSelected && (
-            <button
+            <ResourceButton
+              copyText="@Computer"
+              removeItem={() => setComputerDraft(undefined)}
               type="button"
               className="composer-inline-mention"
               data-kind="computer"
@@ -893,7 +926,7 @@ function ProjectSideChat({
             >
               <ComputerIcon />
               Computer ×
-            </button>
+            </ResourceButton>
           )}
           <textarea
             onSelect={(event) => setCaret(event.currentTarget.selectionEnd)}
