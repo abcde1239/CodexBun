@@ -2249,8 +2249,15 @@ test.each([true, false])(
       expect(createThreadStore(index).readSidebarSnapshot(projectPath)).toEqual(expectedSnapshot);
       await vi.waitFor(() => expect(stopService).toHaveBeenCalledOnce());
       expect(useTray ? quit : closeWindow).not.toHaveBeenCalled();
+      const willClose = on.mock.calls.find(([name]) => name === "will-close")![1];
+      const draining: { response?: { allow: boolean } } = {};
+      willClose(draining);
+      expect(draining.response?.allow).toBe(false);
       serviceStopped.resolve("confirmed");
       await vi.waitFor(() => expect(useTray ? quit : closeWindow).toHaveBeenCalledTimes(1));
+      const drained: { response?: { allow: boolean } } = {};
+      willClose(drained);
+      expect(drained.response?.allow).not.toBe(false);
       for (const [event, handler] of on.mock.calls) {
         if (event === "close") handler({});
       }

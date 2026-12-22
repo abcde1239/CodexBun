@@ -177,6 +177,7 @@ export async function openWorkspaceWindow(
   let notificationFocused = true;
   let backgrounded = false;
   let closing = false;
+  let shutdownComplete = false;
   let startup: ReturnType<typeof startWindowStartup> | undefined;
   let tray: ReturnType<typeof attachWorkspaceTray> | undefined;
   let installerProvisioning: Promise<void> | undefined;
@@ -912,11 +913,14 @@ export async function openWorkspaceWindow(
     } catch (error) {
       console.warn("Could not close usage store", error);
     }
+    shutdownComplete = true;
   });
   function quit() {
     if (!closing) void shutdown().then(() => Utils.quit());
   }
   window.on("will-close", (event) => {
+    // Veto user close only until the native quit/close handoff.
+    if (shutdownComplete) return;
     (event as { response: { allow: boolean } }).response = { allow: false };
     if (closing || backgrounded) return;
     windowClose.request(() => {
