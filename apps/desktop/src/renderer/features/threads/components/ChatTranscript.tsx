@@ -53,8 +53,6 @@ export function ChatTranscript({
   historyStatus?: string;
 }) {
   const [away, setAway] = useState(false);
-  const scroll = useTranscriptScroll(turns.at(-1), setAway);
-  const { viewportRef, contentRef, pauseFollowing } = scroll;
   const owner = turns[0]?.requestId;
   const initial = Math.max(0, turns.length - initialSize);
   const [windowStart, setWindowStart] = useState(() => ({ owner, index: initial }));
@@ -64,6 +62,8 @@ export function ChatTranscript({
       : windowStart.owner === owner
         ? Math.min(windowStart.index, initial)
         : initial;
+  const scroll = useTranscriptScroll(turns.at(-1), setAway, turns[start]?.requestId);
+  const { viewportRef, contentRef, pauseFollowing } = scroll;
   const anchor = useRef<{ row: HTMLElement; top: number } | null>(null);
   const [jumpIndex, setJumpIndex] = useState<number>();
   const jumpEarlier = useCallback(
@@ -92,6 +92,13 @@ export function ChatTranscript({
   }, [owner, start, windowStart.owner, turns.length, away, reveal, viewportRef]);
   const before = turns[0]?.historyBefore,
     threadId = turns[0]?.threadId;
+  // The host can return just the last turn first. Keep its bottom edge stable even
+  // when the following page exhausts the cursor and removes the older button.
+  const [pagedThread, setPagedThread] = useState(before ? threadId : undefined);
+  useLayoutEffect(() => {
+    if (before) setPagedThread(threadId);
+    else if (pagedThread !== threadId) setPagedThread(undefined);
+  }, [before, threadId, pagedThread]);
   const pending = useRef<symbol | undefined>(undefined);
   const [fetching, setFetching] = useState(false);
   const [failed, setFailed] = useState<string>();
@@ -286,6 +293,7 @@ export function ChatTranscript({
     <>
       <div
         className="chat-transcript"
+        data-paged-history={threadId && (before || pagedThread === threadId) ? "" : undefined}
         ref={scroll.viewportRef}
         tabIndex={0}
         aria-busy={busy || undefined}

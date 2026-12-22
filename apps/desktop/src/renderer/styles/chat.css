@@ -105,6 +105,10 @@
   scrollbar-gutter: stable both-edges;
   padding: 14px calc(var(--chat-inset) - var(--thin-scrollbar-size, 0px)) 18px;
 }
+.chat-transcript[data-paged-history] > .chat-column {
+  min-block-size: 100%;
+  justify-content: safe flex-end;
+}
 .transcript-older {
   align-self: center;
   padding: 5px 12px;

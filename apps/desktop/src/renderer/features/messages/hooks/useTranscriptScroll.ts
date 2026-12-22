@@ -22,7 +22,11 @@ function readingAnchor(viewport: HTMLDivElement) {
   return null;
 }
 
-export function useTranscriptScroll(revision: unknown, onAwayChange?: (away: boolean) => void) {
+export function useTranscriptScroll(
+  revision: unknown,
+  onAwayChange?: (away: boolean) => void,
+  firstMountedId?: string,
+) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const observerRef = useRef<ResizeObserver | null>(null);
@@ -180,7 +184,7 @@ export function useTranscriptScroll(revision: unknown, onAwayChange?: (away: boo
   }, [followBottom]);
 
   useLayoutEffect(() => {
-    // Keep the synchronous path for new turns and streaming, even without ResizeObserver.
+    // Prepending history changes the first mounted row without changing the streaming tail.
     followBottom();
     const observer = observerRef.current;
     if (!observer || contentRef.current || !viewportRef.current) return;
@@ -190,7 +194,7 @@ export function useTranscriptScroll(revision: unknown, onAwayChange?: (away: boo
     return () => {
       for (const row of rows) observer.unobserve(row);
     };
-  }, [revision, followBottom]);
+  }, [revision, firstMountedId, followBottom]);
 
   function onScroll({ currentTarget: viewport }: UIEvent<HTMLDivElement>) {
     if (!viewport.clientHeight) {

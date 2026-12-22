@@ -869,3 +869,48 @@ test("long histories mount the tail, prepend with an anchor and navigate by glob
     vi.unstubAllGlobals();
   }
 });
+
+test("short first paint stays at the tail when history fills before a resize notification", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("ResizeObserver", TestResizeObserver);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const history: ChatState["turns"] = Array.from({ length: 4 }, (_, i) => ({
+    requestId: `saved-${i}`,
+    threadId: "saved",
+    turnId: String(i),
+    prompt: `message ${i}`,
+    status: "completed",
+    items: [],
+    approvals: [],
+    closedApprovalKeys: [],
+  }));
+  const render = (turns: ChatState["turns"]) =>
+    act(async () =>
+      root.render(
+        <ChatTranscript turns={turns} historyStatus="ready" resumeFollowing={{ current: null }}>
+          {(start) =>
+            turns.slice(start).map((row) => <article key={row.requestId}>{row.prompt}</article>)
+          }
+        </ChatTranscript>,
+      ),
+    );
+  try {
+    await render(history.slice(-1));
+    const pane = host.querySelector<HTMLDivElement>(".chat-transcript")!;
+    const rows = () => pane.querySelectorAll("article").length;
+    Object.defineProperties(pane, {
+      clientHeight: { value: 300 },
+      scrollHeight: { get: () => Math.max(300, rows() * 120) },
+    });
+    await render(history);
+    expect(rows()).toBe(4);
+    expect(pane.scrollTop).toBe(180);
+    TestResizeObserver.resize(pane);
+    expect(pane.scrollTop).toBe(180);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

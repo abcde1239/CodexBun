@@ -61,6 +61,8 @@ it("fills the initial page once, then fetches earlier turns only on demand and l
   }
   try {
     await act(async () => root.render(<Transcript />));
+    const pane = host.querySelector(".chat-transcript")!;
+    expect(pane.hasAttribute("data-paged-history")).toBe(true);
     expect(earlier).not.toHaveBeenCalled();
     await act(async () => vi.advanceTimersByTimeAsync(101));
     expect(earlier).toHaveBeenCalledExactlyOnceWith("root", "a", "tail", 3);
@@ -75,6 +77,7 @@ it("fills the initial page once, then fetches earlier turns only on demand and l
       "4",
     ]);
     expect(host.querySelector(".transcript-older")).toBeNull();
+    expect(pane.hasAttribute("data-paged-history")).toBe(true);
     expect(output).not.toHaveBeenCalled();
     const details = host.querySelector("details")!;
     await act(async () => {
@@ -83,6 +86,17 @@ it("fills the initial page once, then fetches earlier turns only on demand and l
     });
     expect(output).toHaveBeenCalledExactlyOnceWith(source);
     expect(host.querySelector("pre")?.textContent).toBe("details");
+    await act(async () =>
+      root.render(
+        <ChatTranscript
+          turns={[{ ...initial.turns[0], threadId: "short", historyBefore: undefined }]}
+          resumeFollowing={{ current: null }}
+        >
+          <article>short</article>
+        </ChatTranscript>,
+      ),
+    );
+    expect(host.querySelector(".chat-transcript")!.hasAttribute("data-paged-history")).toBe(false);
   } finally {
     await act(async () => root.unmount());
     host.remove();
