@@ -387,7 +387,11 @@ test.each([null, resumed])(
           additionalContext: {
             "codexbun-clarify": {
               kind: "application",
-              value: expect.stringContaining("call clarify if registered in this chat"),
+              value: expect.stringMatching(
+                selected
+                  ? /available question interface.*does not grant approvals/i
+                  : /call clarify.*does not grant approvals/i,
+              ),
             },
           },
         },

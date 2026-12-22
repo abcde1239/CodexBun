@@ -667,6 +667,7 @@ test("reopened turns place the plain-text answer disclosure between commentary a
     { ...restored, turnId: "no-answer", prompt: "未回答" },
   ]);
   await act(async () => root.render(<Chat workspacePath={workspacePath} />));
+  await act(async () => container.querySelector<HTMLButtonElement>(".transcript-older")!.click());
   const [old, newer, unanswered] = [...container.querySelectorAll(".chat-turn")];
   const disclosure = old.querySelector<HTMLDetailsElement>(".answered-questions")!;
   expect(disclosure.open).toBe(true);

@@ -5,7 +5,11 @@ import { Composer, type ComposerCommand } from "../../src/features/composer/Comp
 import { KeyboardSafeAreaView } from "../../src/platform/KeyboardLayout";
 import { ThreadOptions } from "../../src/features/conversation/ThreadControls";
 import { ActivityRow, CommandRow } from "../../src/features/transcript/ToolRows";
-import type { ChatOptions, MobileChatAttachment } from "@codexbun/mobile-protocol/chats";
+import {
+  mobileChatPromptLimit,
+  type ChatOptions,
+  type MobileChatAttachment,
+} from "@codexbun/mobile-protocol/chats";
 import type { ChatCache } from "../../src/infrastructure/storage/chatCache";
 import type { DraftReference } from "../../src/features/resources/ResourceMention";
 
@@ -885,7 +889,7 @@ test("dismissal cancels a queued file search rather than dispatching it later", 
 
 test("a file result that would exceed the draft limit is shown but disabled", async () => {
   vi.useFakeTimers();
-  const draft = "a".repeat(1996) + " @x";
+  const draft = "a".repeat(mobileChatPromptLimit - 4) + " @x";
   const searchFiles = vi.fn(async () => ({ paths: ["src/x.ts"] }));
   mount(draft, { searchFiles });
   act(() => input.onFocus());
