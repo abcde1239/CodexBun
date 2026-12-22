@@ -51,6 +51,7 @@ function addressToken(window: Window, state: Row) {
   const revision = state.ui_tree_revision;
   return {
     value: bar.value,
+    writable: Array.isArray(bar.actions) && bar.actions.includes("set_value"),
     args: {
       ...ids(window),
       element_token: token,
@@ -171,7 +172,7 @@ export function selectedPage(
     return { url, tab: identity.tab, document: document.id };
 }
 
-function samePage(a: WindowPageIdentity, b: WindowPageIdentity | undefined) {
+export function samePage(a: WindowPageIdentity, b: WindowPageIdentity | undefined) {
   return (
     a.pid === b?.pid &&
     a.window_id === b.window_id &&
@@ -326,7 +327,7 @@ export async function openUrl(
       address.value === "about:blank" ||
       address.value === "chrome://newtab/" ||
       address.value === "chrome://new-tab-page/");
-  const verifyPage = async (state: Row, editingAddress = false) => {
+  const verifyPage = async (state: Row, phase: "initial" | "focus" | "editing") => {
     const current = await pageIdentity(window, guard, signal);
     if (
       (!anchor.document && !provisional) ||
@@ -335,30 +336,54 @@ export async function openUrl(
       state.window_id !== target.window_id ||
       state.degraded === true ||
       dailyChromeActionRefused(state) ||
-      (state.elements_complete === true && currentDocumentUrl(state, editingAddress) !== before) ||
       (state.elements_complete === true &&
         projectedChromeShell(window, state)?.selectedTab === undefined)
     )
       throw stopped();
+    if (state.elements_complete === true) {
+      const observed = currentDocumentUrl(state, phase !== "initial");
+      if (phase === "focus" && before && !observed) return false;
+      if (observed !== before) throw stopped();
+    }
+    return true;
   };
   window = await verifyVisible();
-  await verifyPage(initial);
+  await verifyPage(initial, "initial");
   if (before === href) {
     if (selectedPage(window, initial, anchor)?.url !== href) throw stopped();
     return confirmed("already_open", initial, anchor);
   }
-  // Read fresh native-control tokens and recheck the selected tab and document before each input.
-  await call("click", address.args);
-  window = await verifyVisible();
-  const focusedState = await mutationSnapshot();
-  await verifyPage(focusedState, true);
-  const focused = addressToken(window, focusedState);
-  if (!focused) throw stopped();
+  // UIA ValuePattern can stage the URL without a click that might activate Chrome.
+  // Never try the other path after dispatching a write.
+  let focused = address;
+  if (!address.writable || address.value === request.url) {
+    await call("click", address.args);
+    window = await verifyVisible();
+    let focusedState = await mutationSnapshot();
+    // Opening the omnibox can briefly hide the page URL in an otherwise complete UIA tree.
+    // Reobserve once, never click twice or accept a changed page or address.
+    if (!(await verifyPage(focusedState, "focus"))) {
+      const previous = addressToken(window, focusedState);
+      if (!previous) throw stopped();
+      await delay(100, undefined, { signal });
+      window = await verifyVisible();
+      focusedState = await mutationSnapshot();
+      if (
+        focusedState.elements_complete !== true ||
+        addressToken(window, focusedState)?.value !== previous.value
+      )
+        throw stopped();
+      await verifyPage(focusedState, "editing");
+    }
+    const refreshed = addressToken(window, focusedState);
+    if (!refreshed) throw stopped();
+    focused = refreshed;
+  }
   if (focused.value !== request.url)
     await call("set_value", { ...focused.args, value: request.url });
   window = await verifyVisible();
   const editedState = await mutationSnapshot();
-  await verifyPage(editedState, true);
+  await verifyPage(editedState, "editing");
   const edited = addressToken(window, editedState);
   if (!edited || edited.value !== request.url) throw stopped();
   guard();
@@ -411,7 +436,7 @@ export async function openUrl(
     const refreshed = await mutationSnapshot();
     const currentAddress = addressToken(window, refreshed);
     if (!currentAddress || currentAddress.value !== request.url) throw stopped();
-    await verifyPage(refreshed, true);
+    await verifyPage(refreshed, "editing");
     return await submit(currentAddress, "foreground");
   };
   let mode = request.delivery_mode ?? "background";

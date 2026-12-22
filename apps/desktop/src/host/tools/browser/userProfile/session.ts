@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import { createNavigationLedger, type NavigationLedger } from "./navigationLedger.ts";
 import { waitForForegroundIdle } from "../../../platform/windows/foregroundInput.ts";
@@ -7,6 +8,7 @@ import {
   dailyChromeList,
 } from "../../../platform/windows/cua/cuaBrowserClient.ts";
 import {
+  dailyChromeActionRefused,
   launchDailyChrome,
   type ChromeLaunchRecovery,
   type DailyChromePickerObservation,
@@ -25,6 +27,7 @@ import type { DailyVisualPage } from "../sessionContract.ts";
 import {
   currentDocumentUrl,
   openUrl,
+  samePage,
   selectedPage,
   verifiedPageCaptureGuidance,
   type SelectedPageEvidence,
@@ -40,6 +43,7 @@ import {
   inspectWindows,
   key,
   pageIdentity,
+  projectedChromeShell,
   readbackWindow,
   visibleChromeInstance,
 } from "./windows.ts";
@@ -382,23 +386,46 @@ export function createDailyBrowser(options: Options) {
           try {
             const before = await current();
             const original = await pageIdentity(before.window, guard, signal, true);
-            const state = await readbackWindow(client, before.window, guard, signal);
-            const after = await current();
-            guard();
-            const observed = selectedPage(
-              after.window,
-              state,
-              await pageIdentity(after.window, guard, signal),
-            );
-            if (
-              !observed ||
-              observed.tab !== original?.tab ||
-              observed.document !== original.document?.id ||
-              before.instance !== after.instance ||
-              (earlier && earlier.page.instance !== after.instance)
-            )
+            if (!original?.document || (earlier && earlier.page.instance !== before.instance))
               throw stopped();
-            confirmVisual(request, { instance: after.instance, ...observed });
+            const read = async () => {
+              const state = await readbackWindow(client, before.window, guard, signal);
+              const after = await current();
+              if (
+                before.instance !== after.instance ||
+                state.pid !== request.pid ||
+                state.window_id !== request.window_id ||
+                state.degraded === true ||
+                dailyChromeActionRefused(state)
+              )
+                throw stopped();
+              const identity = await pageIdentity(after.window, guard, signal);
+              if (!samePage(original, identity)) throw stopped();
+              const observed = selectedPage(after.window, state, identity);
+              if (observed) return observed;
+              const incomplete =
+                state.elements_complete === false &&
+                state.truncated === true &&
+                ["node_budget", "time_budget", "timeout"].includes(String(state.truncation_reason));
+              const settling =
+                projectedChromeShell(after.window, state)?.selectedTab !== undefined &&
+                currentDocumentUrl(state) === undefined;
+              if (!incomplete && !settling) throw stopped();
+            };
+            let observed = await read();
+            if (!observed) {
+              await delay(120, undefined, { signal });
+              const next = await current();
+              if (
+                next.instance !== before.instance ||
+                !samePage(original, await pageIdentity(next.window, guard, signal))
+              )
+                throw stopped();
+              observed = await read();
+              if (!observed) throw stopped();
+            }
+            guard();
+            confirmVisual(request, { instance: before.instance, ...observed });
             return json({
               action: request.action,
               window: ids(request),

@@ -88,6 +88,36 @@ function conflictsWithRefusal(data: ObjectRow) {
   );
 }
 
+// Cua 0.84 reports a missing Chrome key route without generic dispatch fields.
+// Only normalize this exact structured failure for daily navigation's Return key.
+function chromeKeyRefusal(data: ObjectRow, result: ObjectRow, delivery: unknown) {
+  if (
+    delivery === "background" &&
+    result.isError === true &&
+    data.code === "background_unavailable" &&
+    data.effect === "refused" &&
+    data.event_kind === "keystroke" &&
+    data.target_class === "Chrome_WidgetWin_1" &&
+    object(data.escalation).recommended === "foreground" &&
+    Object.keys(result).every((key) => ["isError", "content", "structuredContent"].includes(key)) &&
+    Object.keys(data).every((key) =>
+      [
+        "code",
+        "effect",
+        "event_kind",
+        "target_class",
+        "escalation",
+        "hint",
+        "suggestion",
+        "next_call",
+      ].includes(key),
+    )
+  ) {
+    return { ...data, dispatched: false };
+  }
+  return data;
+}
+
 function structured(
   raw: NativeRpcReply,
   name: string,
@@ -119,13 +149,14 @@ function structured(
   if (!value || typeof value !== "object" || Array.isArray(value)) throw unexpectedReply();
   if (parsed.failed) {
     if (mode === "daily-navigation" && name === "press_key") {
+      const refusal = chromeKeyRefusal(data, result, delivery);
       if (
         parsed.structuredContent !== data ||
         (delivery !== "background" && delivery !== "foreground") ||
-        !provesKeyNotSubmitted(data, delivery, result)
+        !provesKeyNotSubmitted(refusal, delivery, result)
       )
         throw unknownDelivery();
-      return data;
+      return refusal;
     }
     if (data.status === "refused") {
       // Keep an ordinary refusal intact. Conflicting evidence never authorizes retrying input.

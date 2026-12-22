@@ -65,6 +65,7 @@ function fixture(navigationLedger?: NavigationLedger, initialInstance = "origina
   const profiles = new Map<number, Array<Record<string, unknown>>>();
   let value = "";
   let document = "https://old.test/";
+  let missingAfterClick = 0;
   let nestedDocument: string | undefined;
   let competingDocument: Record<string, unknown> | undefined;
   let explicitlyNativeDocument = false;
@@ -83,13 +84,14 @@ function fixture(navigationLedger?: NavigationLedger, initialInstance = "origina
   let truncated = false;
   let rawTruncated = false;
   let duplicated = false;
+  let directWrite = false;
   let declineDraft = false;
   let readbackCount = 0;
   let nativeTabSelections: Array<boolean | undefined> = [true];
   let tabVersion = 0;
   let documentVersion = 0;
   let change: { after: string; type: "tab" | "document" } | undefined;
-  let firstReadback: "delayed" | "replaced" | "redirect" | undefined;
+  let firstReadback: "missing" | "delayed" | "replaced" | "redirect" | undefined;
   let instance = initialInstance;
   vi.mocked(readChromePageIdentity).mockImplementation(async () => {
     const index = nativeTabSelections.indexOf(true);
@@ -115,8 +117,11 @@ function fixture(navigationLedger?: NavigationLedger, initialInstance = "origina
         if (first === "redirect") document = "https://redirect.test/";
         const incomplete =
           truncated || (rawTruncated && !projected) || first === "delayed" || first === "replaced";
+        const omitUrl = first === "missing" || (step === 1 && missingAfterClick > 0);
+        if (omitUrl && missingAfterClick > 0) missingAfterClick--;
         const bar = {
           role: "Edit",
+          ...(directWrite && { actions: ["set_value", "text"] }),
           depth: 1,
           label: "Address and search bar",
           value,
@@ -149,7 +154,7 @@ function fixture(navigationLedger?: NavigationLedger, initialInstance = "origina
               role: "Document",
               depth: 7,
               label: "A private page title",
-              value: document,
+              value: omitUrl ? undefined : document,
               ...(explicitlyNativeDocument && { in_web_content: false }),
             },
             ...(nestedDocument
@@ -183,7 +188,8 @@ function fixture(navigationLedger?: NavigationLedger, initialInstance = "origina
       onDispatch?.();
       if (name === "click") expect(step++).toBe(0);
       if (name === "set_value") {
-        expect(step++).toBe(1);
+        expect(step).toBe(directWrite ? 0 : 1);
+        step = 2;
         if (declineDraft) return { status: "refused" };
         value = String(args.value);
         if (moved) windows = [chromeWindow(target.pid, target.window_id + 1)];
@@ -280,6 +286,9 @@ function fixture(navigationLedger?: NavigationLedger, initialInstance = "origina
       if (type === "tab") tabVersion++;
       else documentVersion++;
     },
+    omitFocusedUrl: (count: number) => {
+      missingAfterClick = count;
+    },
     setDocument: (address: string) => {
       document = address;
     },
@@ -322,6 +331,9 @@ function fixture(navigationLedger?: NavigationLedger, initialInstance = "origina
     },
     firstReadback: (result: typeof firstReadback) => {
       firstReadback = result;
+    },
+    enableDirectWrite: () => {
+      directWrite = true;
     },
     refuseDraft: () => {
       declineDraft = true;
@@ -1218,6 +1230,58 @@ test.each([
     expect(
       f.driver.mock.calls.filter(([name, args]) => name === "get_window_state" && args.query),
     ).toHaveLength(reads);
+  },
+);
+
+test.each(["delayed", "missing", "redirect", "replaced"] as const)(
+  "page_info bounds read-only recovery for %s",
+  async (status) => {
+    const f = fixture();
+    await f.discover();
+    f.firstReadback(status);
+    const recover = status === "delayed" || status === "missing";
+    if (recover) expect(JSON.parse((await f.pageInfo()).text).action).toBe("page_info");
+    else await expect(f.pageInfo()).rejects.toMatchObject({ code: "computer_stopped" });
+    expect(
+      f.driver.mock.calls.filter(([name, args]) => name === "get_window_state" && args.query),
+    ).toHaveLength(recover ? 2 : 1);
+    expect(
+      f.driver.mock.calls.every(([name]) => ["get_window_state", "list_windows"].includes(name)),
+    ).toBe(true);
+  },
+);
+
+test.each([true, false])(
+  "direct address write avoids a focus click and never retries a refused draft (refused=%s)",
+  async (refused) => {
+    const f = fixture();
+    f.enableDirectWrite();
+    if (refused) f.refuseDraft();
+    await f.discover();
+    if (refused) await expect(f.navigate()).rejects.toMatchObject({ code: "computer_stopped" });
+    else expect(JSON.parse((await f.navigate()).text).result).toBe("navigation_confirmed");
+    expect(
+      f.driver.mock.calls
+        .map(([name]) => name)
+        .filter((name) => !["list_windows", "get_window_state"].includes(name)),
+    ).toEqual(refused ? ["set_value"] : ["set_value", "press_key"]);
+  },
+);
+
+test.each([1, 2])(
+  "only rereads a transient missing document after omnibox focus (%i missing snapshots)",
+  async (count) => {
+    const f = fixture();
+    await f.discover();
+    f.omitFocusedUrl(count);
+    if (count === 1)
+      expect(JSON.parse((await f.navigate()).text).result).toBe("navigation_confirmed");
+    else await expect(f.navigate()).rejects.toMatchObject({ code: "computer_stopped" });
+    expect(
+      f.driver.mock.calls
+        .map(([name]) => name)
+        .filter((name) => ["click", "set_value", "press_key"].includes(name)),
+    ).toEqual(count === 1 ? ["click", "set_value", "press_key"] : ["click"]);
   },
 );
 

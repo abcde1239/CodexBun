@@ -293,6 +293,52 @@ test("daily readback accepts only the fixed projected plan for the exact native 
   }
 });
 
+test.each([
+  [{}, {}, true],
+  [{ dispatched: true }, {}, false],
+  [{ committed: "partial" }, {}, false],
+  [{ event_kind: "click" }, {}, false],
+  [{ target_class: "Other" }, {}, false],
+  [{ escalation: undefined }, {}, false],
+  [{}, { verified: true }, false],
+])(
+  "daily Chrome recognizes only the structured Cua 0.84 no-route refusal %j %j",
+  async (inner, outer, accepted) => {
+    const process = fakeProcess(
+      () => ({
+        code: "background_unavailable",
+        effect: "refused",
+        event_kind: "keystroke",
+        target_class: "Chrome_WidgetWin_1",
+        escalation: { recommended: "foreground" },
+        ...inner,
+      }),
+      () => true,
+      () => outer,
+    );
+    spawn.mockReturnValueOnce(process.child);
+    const connections = createDailyChromeConnections();
+    try {
+      const client = await connections.borrow(driver, "daily-navigation", signal(), () => {});
+      const reply = client.call("press_key", {
+        pid: window.pid,
+        window_id: window.windowId,
+        key: "return",
+        element_token: "s12345678:7",
+        delivery_mode: "background",
+      });
+      if (accepted)
+        await expect(reply).resolves.toMatchObject({
+          code: "background_unavailable",
+          dispatched: false,
+        });
+      else await expect(reply).rejects.toThrow("无法核实 Chrome 操作是否已派发");
+    } finally {
+      connections.close();
+    }
+  },
+);
+
 test("daily navigation preserves the real driver refusal envelope and allows only exact foreground Enter", async () => {
   const refused = { code: "background_unavailable", effect: "refused", committed: "not_committed" };
   const returnsRefusal = (name: string, args: Args) =>
