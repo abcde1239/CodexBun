@@ -60,7 +60,8 @@ sealed class CuaDriverProbe : IDisposable {
     }
 
     internal static ProcessStartInfo LaunchInfo(string path) {
-        var info = new ProcessStartInfo(path, "mcp") {
+        // Inventory only: text-only lists the individual tools even on packed MCP releases.
+        var info = new ProcessStartInfo(path, "mcp --direct --text-only") {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(path),
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
         };

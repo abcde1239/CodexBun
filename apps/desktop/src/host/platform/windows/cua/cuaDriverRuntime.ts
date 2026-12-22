@@ -539,9 +539,15 @@ async function downloadCuaDriver(root: string, arch: Arch, stop: AbortSignal) {
   const lookup = AbortSignal.any([stop, AbortSignal.timeout(110_000)]);
   let candidates: Awaited<ReturnType<typeof findReleases>> = [];
   try {
-    candidates = await findReleases(arch, lookup);
+    candidates = await findReleases(arch, AbortSignal.any([lookup, AbortSignal.timeout(15_000)]));
   } catch {
     stop.throwIfAborted();
+  }
+  // A rate-limited or empty feed must not force new installs onto the legacy baseline.
+  if (!candidates.length && !lookup.aborted) {
+    const pinned = Object.keys(knownReleases).sort((a, b) => compareVersions(b, a))[0];
+    if (pinned && pinned !== baselineVersion)
+      candidates.push({ version: pinned, archive: knownReleases[pinned][arch].archive });
   }
   for (const release of candidates) {
     if (lookup.aborted) break;

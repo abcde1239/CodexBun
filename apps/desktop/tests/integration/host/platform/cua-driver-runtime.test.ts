@@ -73,6 +73,7 @@ const arm = "arm64";
 const x64 = "x86_64";
 const api = "https://api.github.com/repos/trycua/cua/releases";
 const knownBaseline = knownReleases["0.52.0"];
+const knownCurrent = knownReleases["0.84.0"];
 const knownNewer = knownReleases["0.73.7"];
 const fetchRelease = vi.fn<typeof fetch>();
 let root: string;
@@ -122,6 +123,7 @@ async function writeFixture(dir: string, files: Record<string, Uint8Array>) {
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), "codexbun-cua-test-")));
   knownReleases["0.52.0"] = { x86_64: baseline, arm64: armBaseline };
+  knownReleases["0.84.0"] = { x86_64: newer, arm64: armNewer };
   knownReleases["0.73.7"] = { x86_64: newer, arm64: armNewer };
   vi.stubEnv("CODEXBUN_CUA_DRIVER_DIR", undefined);
   vi.stubGlobal("fetch", fetchRelease.mockReset());
@@ -139,6 +141,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   knownReleases["0.52.0"] = knownBaseline;
+  knownReleases["0.84.0"] = knownCurrent;
   knownReleases["0.73.7"] = knownNewer;
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -156,7 +159,11 @@ test.each([
     vi.mocked(machine).mockReturnValue(reported);
     const result = await prepare();
     expect(result).toBe(join(root, "cua-driver", "0.52.0-windows-" + arch, executableNames[0]));
-    expect(requests()).toEqual([api + "?per_page=100&page=1", archive("0.52.0", arch)]);
+    expect(requests()).toEqual([
+      api + "?per_page=100&page=1",
+      archive("0.84.0", arch),
+      archive("0.52.0", arch),
+    ]);
     expect(probeCuaDriver).not.toHaveBeenCalled();
   },
 );
@@ -175,21 +182,34 @@ test("rejects unsupported hosts and relative paths before network or filesystem 
   expect(fetchRelease).not.toHaveBeenCalled();
 });
 
+test("uses the latest pinned archive with a protocol probe when the feed is unavailable", async () => {
+  fetchRelease
+    .mockRejectedValueOnce(new Error("rate limited"))
+    .mockResolvedValueOnce(new Response(Buffer.from(newer.zip)));
+  expect(await prepare()).toContain("0.84.0-windows-x86_64");
+  expect(requests()).toEqual([api + "?per_page=100&page=1", archive("0.84.0", x64)]);
+  expect(probeCuaDriver).toHaveBeenCalledExactlyOnceWith(
+    expect.any(String),
+    "0.84.0",
+    expect.any(AbortSignal),
+  );
+});
+
 test("only applies the consented driver update and preserves the old version when verification fails", async () => {
   const baselinePath = await prepare();
-  const tag = api + "/tags/cua-driver-rs-v0.73.7";
+  const tag = api + "/tags/cua-driver-rs-v0.84.0";
   fetchRelease.mockReset().mockImplementation(async (input) => {
     const url = requestUrl(input);
-    if (url === tag) return Response.json(announcement("0.73.7", x64));
-    if (url === archive("0.73.7", x64)) return new Response(Buffer.from(newer.zip));
+    if (url === tag) return Response.json(announcement("0.84.0", x64));
+    if (url === archive("0.84.0", x64)) return new Response(Buffer.from(newer.zip));
     throw new Error("Unexpected request: " + url);
   });
   const options = { userData: root, signal: AbortSignal.timeout(10000), offline: false };
-  const action = { action: "update", fromVersion: "0.52.0", targetVersion: "0.73.7" } as const;
+  const action = { action: "update", fromVersion: "0.52.0", targetVersion: "0.84.0" } as const;
   expect(await inspectInstallerCuaDriver(options)).toEqual({
     status: "compatible",
     installedVersion: "0.52.0",
-    availableVersion: "0.73.7",
+    availableVersion: "0.84.0",
   });
   expect(requests()).toEqual([tag]);
   expect(await applyInstallerCuaDriver({ action: "install" }, options)).toBe("existing");
@@ -212,7 +232,7 @@ test("only applies the consented driver update and preserves the old version whe
   expect(await applyInstallerCuaDriver(action, options)).toBe("updated");
   expect(await inspectInstallerCuaDriver({ ...options, offline: true })).toEqual({
     status: "compatible",
-    installedVersion: "0.73.7",
+    installedVersion: "0.84.0",
   });
   expect(await readFile(baselinePath)).toEqual(baseline.executables[executableNames[0]]);
   expect(await applyInstallerCuaDriver(action, options)).toBe("existing");
@@ -220,13 +240,13 @@ test("only applies the consented driver update and preserves the old version whe
     await applyInstallerCuaDriver(
       {
         action: "update",
-        fromVersion: "0.73.7",
+        fromVersion: "0.84.0",
         targetVersion: "0.52.0",
       },
       options,
     ),
   ).toBe("existing");
-  expect(requests()).toEqual([tag, tag, archive("0.73.7", x64), tag, archive("0.73.7", x64)]);
+  expect(requests()).toEqual([tag, tag, archive("0.84.0", x64), tag, archive("0.84.0", x64)]);
 });
 
 test("installs the highest eligible release once and reuses the private cache offline", async () => {
@@ -462,7 +482,7 @@ test("cancels a waiting caller independently and allows another installer after 
   await expect(first).rejects.toThrow();
   expect(await readdir(join(root, "cua-driver"))).toEqual([]);
   await prepare();
-  expect(fetchRelease).toHaveBeenCalledTimes(3);
+  expect(fetchRelease).toHaveBeenCalledTimes(4);
 });
 
 test("requires host arguments and structured snapshot and receipt fields from the MCP schemas", () => {

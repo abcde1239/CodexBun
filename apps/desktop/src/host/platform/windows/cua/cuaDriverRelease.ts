@@ -43,6 +43,24 @@ export const knownReleases: Record<string, Record<Arch, VerifiedRelease>> = {
       },
     },
   },
+  "0.84.0": {
+    x86_64: {
+      archive: "2a5851a2e7dc54d9d6704e62326e8e75b877baf9d23bef5449de6c224a411068",
+      files: {
+        "cua-cursor-theme.exe": "c7902753c4fea877466ff5ec25c8a2ff0225780bb69df269e94172e36989a1f5",
+        "cua-driver-uia.exe": "6255d7be443d0e6bd196d8550f44717e51fd8465b7e87ba8d29f4e60572d75fd",
+        "cua-driver.exe": "f02a231cff8fbf4a5fdb95b9eded8c281858e80820871c179d77d1e54c6396d8",
+      },
+    },
+    arm64: {
+      archive: "175d7233d53e0fb013babbe951d9e038055d9d1d4c5b48f9f31085b9aba723a6",
+      files: {
+        "cua-cursor-theme.exe": "bfbfa535144fa7e96cea1bd353cd38f31dfcc74aae93aac8ec4ae79a33400c3e",
+        "cua-driver-uia.exe": "7b1d11272dcfcef21bdb861fe8f88dea288275802ccd724290df32c69a93b2b2",
+        "cua-driver.exe": "0c50f0e9cb7fb60294353a3f8ce703afc894bbb0735aeda26cd5409aa4ca4268",
+      },
+    },
+  },
   "0.73.7": {
     x86_64: {
       archive: "6c631eabe1504c613d16567a2df245c441a7f37f11ca7818416e5085f9b2d8c3",

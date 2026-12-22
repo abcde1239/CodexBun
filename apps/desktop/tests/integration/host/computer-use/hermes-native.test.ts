@@ -12,6 +12,7 @@ import {
 } from "@host/platform/toolContract.ts";
 import type { DailyVisualLookup, DailyVisualPage } from "@host/tools/browser/router.ts";
 import * as nativeInput from "@host/tools/computer/nativeInput.ts";
+import { probeCuaDriver } from "@host/platform/windows/cua/cuaDriverCapabilities.ts";
 import { createNativeSession } from "@host/tools/computer/nativeSession.ts";
 import {
   runSyntheticPenPath,
@@ -2383,6 +2384,14 @@ test("daily Chrome discards mismatched screenshots and consumes verified observa
 });
 
 const driverPath = process.env.CODEXBUN_HERMES_NATIVE_TEST_DRIVER;
+const driverVersion = process.env.CODEXBUN_HERMES_NATIVE_TEST_VERSION;
+test.runIf(process.platform === "win32" && !!driverPath && !!driverVersion)(
+  "admits the real driver's individual MCP tools before attempting native input",
+  async () => {
+    await probeCuaDriver(driverPath!, driverVersion!, AbortSignal.timeout(20_000));
+  },
+  25_000,
+);
 test.runIf(process.platform === "win32" && !!driverPath)(
   "cua-driver observes a synthetic WinForms window and delivers input to that same target",
   async () => {
