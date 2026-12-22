@@ -87,6 +87,8 @@ import { createFullAccessPolicy } from "../../workspace/policy/fullAccessPolicy.
 import { createScopedComputer } from "../../platform/windows/scopedComputer.ts";
 import { createCuaBrowserConnection } from "../../platform/windows/cua/cuaBrowserConnection.ts";
 import {
+  applyInstallerCuaDriver,
+  localCuaUpdate,
   ensureCuaDriver,
   storageForCuaDriver,
 } from "../../platform/windows/cua/cuaDriverRuntime.ts";
@@ -122,6 +124,17 @@ export async function openWorkspaceWindow(
       process.platform === "win32" &&
       process.arch === "x64" &&
       sdk.BuildConfig.getSync().channel === "stable",
+    driver: {
+      inspect: (signal) => localCuaUpdate(Utils.paths.userData, signal),
+      busy: () => Boolean(scopedComputer.activeTask()),
+      async update(fromVersion, targetVersion, signal) {
+        const result = await applyInstallerCuaDriver(
+          { action: "update", fromVersion, targetVersion },
+          { userData: Utils.paths.userData, signal, offline: false },
+        );
+        if (result !== "updated" && result !== "existing") throw Error("Driver unavailable");
+      },
+    },
     reveal: (path) => Utils.showItemInFolder(path),
     installation: {
       async confirm(version) {

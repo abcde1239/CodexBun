@@ -10,6 +10,7 @@ import {
 import type { UpdateAction, UpdateState, UpdateMode } from "../../../shared/app/appUpdates.ts";
 import {
   fetchEnvelope,
+  ReleaseRequestError,
   stageInstaller,
   verifiedInstaller,
 } from "../../platform/windows/updates/download.ts";
@@ -26,6 +27,11 @@ export function createAppUpdates(options: {
     confirm(version: string): Promise<boolean>;
     launch(path: string): Promise<void>;
     quit(): void;
+  };
+  driver?: {
+    inspect(signal: AbortSignal): Promise<{ installed: string; target?: string } | undefined>;
+    busy(): boolean;
+    update(from: string, target: string, signal: AbortSignal): Promise<void>;
   };
   readEnvelope?: typeof fetchEnvelope;
   onChange?: () => void;
@@ -85,6 +91,35 @@ export function createAppUpdates(options: {
       /* The webview may already be closed. */
     }
   }
+  let driverOperation: AbortController | undefined;
+  async function driverAction(target?: string) {
+    const driver = options.driver;
+    const offer = state.driver;
+    if (!driver || !options.enabled || closed || driverOperation) return;
+    if (target !== undefined && (!offer || !target || target !== offer.target || running)) return;
+    const owner = (driverOperation = new AbortController());
+    try {
+      if (target && offer) {
+        if (driver.busy()) {
+          state.driver = { ...offer, error: "busy" };
+          return;
+        }
+        state.driver = { ...offer, updating: true, error: undefined };
+        changed();
+        await driver.update(offer.installed, target, owner.signal);
+        owner.signal.throwIfAborted();
+      }
+      const result = await driver.inspect(owner.signal);
+      owner.signal.throwIfAborted();
+      if (target && result?.installed !== target) throw Error("Driver update not confirmed");
+      state.driver = result;
+    } catch {
+      if (!closed && offer && target) state.driver = { ...offer, error: "failed" };
+    } finally {
+      driverOperation = undefined;
+      if (!closed) changed();
+    }
+  }
   function schedule() {
     clearTimeout(timer);
     if (closed || !started || !options.enabled || state.mode === "manual" || running) return;
@@ -104,7 +139,12 @@ export function createAppUpdates(options: {
       if (action === "check") {
         state.checkedAt = Date.now();
         next = state.checkedAt + interval;
-        save();
+        try {
+          save();
+        } catch {
+          // Cache persistence is optional; mode changes and installer writes are not.
+          console.warn("[updates] Could not persist verified release cache");
+        }
       }
       if (!release) {
         state.phase = "latest";
@@ -157,6 +197,11 @@ export function createAppUpdates(options: {
   }
   function begin(action: Operation, background = false) {
     if (running || closed || !options.enabled) return;
+    if (state.driver?.updating) {
+      schedule();
+      return;
+    }
+    if (action === "check" && !background) void driverAction();
     clearTimeout(timer);
     const owner = (running = new AbortController());
     if (action === "check") {
@@ -189,8 +234,19 @@ export function createAppUpdates(options: {
           /* A desktop notification cannot invalidate a verified download. */
         }
       })
-      .catch(() => {
+      .catch((error) => {
         if (owner.signal.aborted) return;
+        if (action === "check") {
+          const reason =
+            error instanceof ReleaseRequestError
+              ? error.message
+              : error instanceof Error && error.name === "TimeoutError"
+                ? "timeout"
+                : state.phase === "downloading"
+                  ? "download failed"
+                  : "invalid or unavailable release";
+          console.warn("[updates] Check failed:", reason);
+        }
         delete state.progress;
         if (action === "restore") {
           state.phase = "idle";
@@ -221,18 +277,22 @@ export function createAppUpdates(options: {
       if (!started && !closed) {
         initialize(true);
         started = true;
+        if (options.enabled) void driverAction();
         schedule();
       }
     },
     close() {
       closed = true;
+      driverOperation?.abort();
       clearTimeout(timer);
       running?.abort();
     },
     request(command: UpdateAction): UpdateState {
       if (!closed && options.enabled) {
         initialize(command.action !== "check");
-        if (command.action === "cancel" && state.phase === "downloading") {
+        if (command.action === "updateDriver") {
+          if (typeof command.target === "string") void driverAction(command.target);
+        } else if (command.action === "cancel" && state.phase === "downloading") {
           running?.abort();
           running = undefined;
           schedule();
@@ -250,7 +310,7 @@ export function createAppUpdates(options: {
           begin("install");
         else if (command.action === "reveal" && state.phase === "ready") begin("reveal");
       }
-      return { ...state };
+      return { ...state, driver: state.driver && { ...state.driver } };
     },
   };
 }

@@ -338,3 +338,115 @@ test("restart verifies the saved envelope and installer offline, even in manual 
   expect(fetcher).toHaveBeenCalledTimes(2);
   invalid.close();
 });
+
+test.each(["connection", "gateway", "timeout"])(
+  "feed retries one transient %s failure only",
+  async (failure) => {
+    const raw = signedEnvelope();
+    const fetcher = vi
+      .fn(async () => new Response(raw))
+      .mockImplementationOnce(async () => {
+        if (failure === "gateway") return new Response(null, { status: 503 });
+        if (failure === "timeout") throw new DOMException("timeout", "TimeoutError");
+        throw new TypeError("connection reset");
+      });
+    vi.stubGlobal("fetch", fetcher);
+    expect(await fetchEnvelope(new AbortController().signal)).toBe(raw);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  },
+);
+test("a persistent gateway failure stops after the second feed attempt", async () => {
+  const fetcher = vi.fn(async () => new Response(null, { status: 502 }));
+  vi.stubGlobal("fetch", fetcher);
+  await expect(fetchEnvelope(new AbortController().signal)).rejects.toThrow();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+test("a verified update stays available when the state cache cannot be written", async () => {
+  const userData = directory();
+  writeFileSync(join(userData, "app-updates"), "blocked");
+  const app = createAppUpdates({
+    userData,
+    enabled: true,
+    version: "0.0.11",
+    reveal: vi.fn(),
+    readEnvelope: async () => signedEnvelope(),
+  });
+  app.request({ action: "check" });
+  await vi.waitFor(() =>
+    expect(app.request({ action: "read" })).toMatchObject({
+      phase: "available",
+      version: asset.version,
+    }),
+  );
+  app.close();
+});
+test("a cancelled feed or Retry-After response never triggers another request", async () => {
+  const fetcher = vi.fn(
+    async () => new Response(null, { status: 503, headers: { "Retry-After": "60" } }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  await expect(fetchEnvelope(AbortSignal.abort())).rejects.toThrow();
+  expect(fetcher).not.toHaveBeenCalled();
+  await expect(fetchEnvelope(new AbortController().signal)).rejects.toThrow("503");
+  expect(fetcher).toHaveBeenCalledOnce();
+});
+test("an interrupted feed is read again without joining bytes across attempts", async () => {
+  const raw = signedEnvelope();
+  const fetcher = vi
+    .fn(async () => new Response(raw))
+    .mockImplementationOnce(
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new Uint8Array([1]));
+            },
+            pull(controller) {
+              controller.error(new Error("reset"));
+            },
+          }),
+        ),
+    );
+  vi.stubGlobal("fetch", fetcher);
+  expect(await fetchEnvelope(new AbortController().signal)).toBe(raw);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+test("local driver offers require an explicit matching action and idle computer; updates coalesce and recheck", async () => {
+  const target = "0.84.0";
+  const offer = { installed: "0.73.7", target };
+  const done = Promise.withResolvers<void>();
+  const driver = {
+    inspect: vi.fn().mockResolvedValueOnce(offer).mockResolvedValue({ installed: target }),
+    busy: vi.fn().mockReturnValueOnce(true).mockReturnValue(false),
+    update: vi.fn(() => done.promise),
+  };
+  const app = createAppUpdates({
+    userData: directory(),
+    version: "0.0.14",
+    enabled: true,
+    reveal: vi.fn(),
+    driver,
+  });
+  try {
+    app.start();
+    const read = () => app.request({ action: "read" });
+    await vi.waitFor(() => expect(read().driver).toEqual(offer));
+    app.request({ action: "updateDriver", target: "1.0.0" });
+    const update = () => app.request({ action: "updateDriver", target });
+    expect(update().driver?.error).toBe("busy");
+    expect(driver.update).not.toHaveBeenCalled();
+    expect(update().driver?.updating).toBe(true);
+    update();
+    expect(driver.update).toHaveBeenCalledExactlyOnceWith(
+      offer.installed,
+      target,
+      expect.any(AbortSignal),
+    );
+    done.resolve();
+    await vi.waitFor(() => expect(read().driver).toEqual({ installed: target }));
+    expect(read().phase).toBe("idle");
+  } finally {
+    app.close();
+  }
+});

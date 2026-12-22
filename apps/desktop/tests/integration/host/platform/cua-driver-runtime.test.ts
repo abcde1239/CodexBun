@@ -27,6 +27,7 @@ import {
   applyInstallerCuaDriver,
   ensureCuaDriver,
   inspectInstallerCuaDriver,
+  localCuaUpdate,
   storageForCuaDriver,
 } from "@host/platform/windows/cua/cuaDriverRuntime.ts";
 
@@ -206,6 +207,13 @@ test("only applies the consented driver update and preserves the old version whe
   });
   const options = { userData: root, signal: AbortSignal.timeout(10000), offline: false };
   const action = { action: "update", fromVersion: "0.52.0", targetVersion: "0.84.0" } as const;
+  vi.mocked(probeCuaDriver).mockClear();
+  expect(await localCuaUpdate(root, options.signal)).toEqual({
+    installed: action.fromVersion,
+    target: action.targetVersion,
+  });
+  expect(probeCuaDriver).not.toHaveBeenCalled();
+  expect(fetchRelease).not.toHaveBeenCalled();
   expect(await inspectInstallerCuaDriver(options)).toEqual({
     status: "compatible",
     installedVersion: "0.52.0",
@@ -230,6 +238,7 @@ test("only applies the consented driver update and preserves the old version whe
   expect(await prepare()).toBe(baselinePath);
 
   expect(await applyInstallerCuaDriver(action, options)).toBe("updated");
+  expect(await localCuaUpdate(root, options.signal)).toEqual({ installed: action.targetVersion });
   expect(await inspectInstallerCuaDriver({ ...options, offline: true })).toEqual({
     status: "compatible",
     installedVersion: "0.84.0",
@@ -369,30 +378,30 @@ test("falls back to baseline when the newest asset fails the command/protocol pr
   ]);
 });
 
-test("authenticates a newer imported directory against the exact official archive before probing", async () => {
-  const source = join(root, "0.74.0");
-  await writeFixture(source, baseline.entries);
-  vi.stubEnv("CODEXBUN_CUA_DRIVER_DIR", source);
-  const asset = announcement("0.74.0", x64);
-  fetchRelease
-    .mockResolvedValueOnce(Response.json(asset))
-    .mockResolvedValueOnce(new Response(Buffer.from(newer.zip)))
-    .mockResolvedValueOnce(Response.json(asset))
-    .mockResolvedValueOnce(new Response(Buffer.from(newer.zip)));
-  await expect(prepare()).rejects.toThrow("SHA-256 mismatch");
-  expect(probeCuaDriver).not.toHaveBeenCalled();
-  expect(await readdir(join(root, "cua-driver"))).toEqual([]);
-  await writeFixture(source, newer.entries);
-  const result = await prepare();
-  expect(result).toBe(join(root, "cua-driver", "0.74.0-windows-x86_64", executableNames[0]));
-  expect(requests()).toEqual([
-    api + "/tags/cua-driver-rs-v0.74.0",
-    archive("0.74.0", x64),
-    api + "/tags/cua-driver-rs-v0.74.0",
-    archive("0.74.0", x64),
-  ]);
-  expect(probeCuaDriver).toHaveBeenCalledTimes(1);
-});
+// Both passes stage a real Windows executable set and a separate reference archive.
+test.each([false, true])(
+  "authenticates imported files before probing (matches: %s)",
+  async (matches) => {
+    const source = join(root, "0.74.0");
+    await writeFixture(source, matches ? newer.entries : baseline.entries);
+    vi.stubEnv("CODEXBUN_CUA_DRIVER_DIR", source);
+    fetchRelease
+      .mockResolvedValueOnce(Response.json(announcement("0.74.0", x64)))
+      .mockResolvedValueOnce(new Response(Buffer.from(newer.zip)));
+    const result = prepare(AbortSignal.timeout(15000));
+    if (matches) {
+      await expect(result).resolves.toBe(
+        join(root, "cua-driver", "0.74.0-windows-x86_64", executableNames[0]),
+      );
+    } else {
+      await expect(result).rejects.toThrow("SHA-256 mismatch");
+      expect(await readdir(join(root, "cua-driver"))).toEqual([]);
+    }
+    expect(requests()).toEqual([api + "/tags/cua-driver-rs-v0.74.0", archive("0.74.0", x64)]);
+    expect(probeCuaDriver).toHaveBeenCalledTimes(matches ? 1 : 0);
+  },
+  20000,
+);
 
 test("imports the known baseline and newer verified files without a metadata request", async () => {
   for (const [label, release] of [

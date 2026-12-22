@@ -57,6 +57,20 @@ test("About consumes host state without initiating a network check on mount", as
     await act(async () => button.click());
     expect(host.textContent).not.toContain("已是最新版本");
     expect(button.textContent).toBe("重试");
+    state = { phase: "latest", mode: "notify", driver: { installed: "0.73.7", target: "0.84.0" } };
+    await act(async () => button.click());
+    const driver = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("0.84.0"),
+    )!;
+    expect(host.textContent).toContain("0.73.7");
+    state.driver = { ...state.driver!, updating: true };
+    await act(async () => driver.click());
+    expect(request.appUpdate).toHaveBeenLastCalledWith({
+      action: "updateDriver",
+      target: "0.84.0",
+    });
+    expect(driver.disabled).toBe(true);
+    expect(button.disabled).toBe(true);
   } finally {
     await act(async () => root.unmount());
     host.remove();

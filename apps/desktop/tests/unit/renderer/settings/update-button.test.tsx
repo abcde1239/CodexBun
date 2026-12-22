@@ -63,6 +63,17 @@ test("the corner only reads status and routes independent app and managed engine
     await refresh("latest");
     expect(host.childElementCount).toBe(0);
     expect(read.mock.calls).toEqual(Array(8).fill([{ action: "read" }]));
+    await act(async () => {
+      read.mockResolvedValue({
+        phase: "latest",
+        driver: { installed: "0.73.7", target: "0.84.0" },
+      });
+      window.dispatchEvent(new Event("codexbun-app-update"));
+      await vi.advanceTimersByTimeAsync(210);
+    });
+    expect(host.textContent).toContain("cua-driver");
+    await act(async () => host.querySelector<HTMLButtonElement>("[popover] button")!.click());
+    expect(open).toHaveBeenLastCalledWith("about");
   } finally {
     await act(async () => root.unmount());
     host.remove();

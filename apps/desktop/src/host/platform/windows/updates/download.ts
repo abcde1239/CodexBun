@@ -11,6 +11,9 @@ import {
   type UpdateAsset,
 } from "../../../../../../../packages/update-protocol/index.ts";
 
+export class ReleaseRequestError extends Error {}
+class TransientReleaseError extends ReleaseRequestError {}
+
 async function request(source: string, limit: number, signal: AbortSignal) {
   let url = new URL(source);
   for (let i = 0; i < 4; i++) {
@@ -25,12 +28,16 @@ async function request(source: string, limit: number, signal: AbortSignal) {
         "objects.githubusercontent.com",
       ].includes(url.hostname)
     )
-      throw Error("Unexpected release origin");
+      throw new ReleaseRequestError("Unexpected release origin");
+    signal.throwIfAborted();
     const response = await fetch(url, {
       signal,
       redirect: "manual",
       credentials: "omit",
       headers: { "Accept-Encoding": "identity" },
+    }).catch(() => {
+      signal.throwIfAborted();
+      throw new TransientReleaseError("Release connection failed");
     });
     if (
       response.status === 200 &&
@@ -39,24 +46,44 @@ async function request(source: string, limit: number, signal: AbortSignal) {
     )
       return response.body;
     await response.body?.cancel();
+    if ([408, 502, 503, 504].includes(response.status) && !response.headers.has("retry-after"))
+      throw new TransientReleaseError(`Release HTTP ${response.status}`);
     const location = response.headers.get("location");
     if (!location || ![301, 302, 303, 307, 308].includes(response.status))
-      throw Error("Release unavailable");
+      throw new ReleaseRequestError(
+        response.status === 200 ? "Invalid release body" : `Release HTTP ${response.status}`,
+      );
     url = new URL(location, url);
   }
-  throw Error("Too many redirects");
+  throw new ReleaseRequestError("Too many redirects");
 }
 export async function fetchEnvelope(signal: AbortSignal) {
-  const body = await request(
-    feedUrl,
-    feedLimit,
-    AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-  );
+  // Only retry the read-only manifest, never an installer transfer or a trust failure.
+  try {
+    return await readEnvelope(AbortSignal.any([signal, AbortSignal.timeout(15000)]));
+  } catch (error) {
+    signal.throwIfAborted();
+    if (
+      !(error instanceof TransientReleaseError) &&
+      !(error instanceof Error && error.name === "TimeoutError")
+    )
+      throw error;
+    return readEnvelope(AbortSignal.any([signal, AbortSignal.timeout(15000)]));
+  }
+}
+async function readEnvelope(signal: AbortSignal) {
+  const body = await request(feedUrl, feedLimit, signal);
   let size = 0;
   const chunks: Uint8Array[] = [];
-  for await (const chunk of body) {
-    if ((size += chunk.length) > feedLimit) throw Error("Oversized feed");
-    chunks.push(chunk);
+  try {
+    for await (const chunk of body) {
+      if ((size += chunk.length) > feedLimit) throw new ReleaseRequestError("Oversized feed");
+      chunks.push(chunk);
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+    if (size > feedLimit) throw error;
+    throw new TransientReleaseError("Release stream interrupted");
   }
   return Buffer.concat(chunks).toString("utf8");
 }

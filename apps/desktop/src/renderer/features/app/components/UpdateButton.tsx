@@ -53,7 +53,8 @@ export function UpdateButton({ onOpen }: { onOpen: (page: "about" | "configurati
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [showing, setShowing] = useState(false);
-  const visible = Boolean(app || cli);
+  const driver = state?.driver;
+  const visible = Boolean(app || cli || driver?.target);
   useEffect(() => {
     if (!visible) setShowing(false);
     if (!visible || !showing) return;
@@ -73,11 +74,18 @@ export function UpdateButton({ onOpen }: { onOpen: (page: "about" | "configurati
     style.top = above > below ? "auto" : `${rect.bottom + 8}px`;
   }
   const id = useId();
-  if (!app && !cli) return null;
+  if (!visible) return null;
   const engine = cli && `正在更新至 ${cli.version}`;
   const busy =
-    state?.phase === "downloading" || state?.phase === "installing" || cli?.phase === "updating";
-  const label = [app && `CodexBun · ${app}`, engine && `Codex 托管引擎 · ${engine}`]
+    driver?.updating ||
+    state?.phase === "downloading" ||
+    state?.phase === "installing" ||
+    cli?.phase === "updating";
+  const label = [
+    driver?.target && `cua-driver · ${driver.target}`,
+    app && `CodexBun · ${app}`,
+    engine && `Codex 托管引擎 · ${engine}`,
+  ]
     .filter(Boolean)
     .join("；");
   function open(page: "about" | "configuration") {
@@ -125,6 +133,14 @@ export function UpdateButton({ onOpen }: { onOpen: (page: "about" | "configurati
         {app && (
           <button type="button" onClick={() => open("about")}>
             CodexBun<span>{app}</span>
+          </button>
+        )}
+        {driver?.target && (
+          <button type="button" onClick={() => open("about")}>
+            cua-driver
+            <span>
+              {driver.installed} → {driver.target}
+            </span>
           </button>
         )}
         {engine && (

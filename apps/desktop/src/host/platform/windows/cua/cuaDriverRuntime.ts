@@ -191,7 +191,7 @@ function cacheName(version: string, arch: Arch) {
   return version + "-windows-" + arch;
 }
 
-async function readCache(root: string, arch: Arch, signal: AbortSignal) {
+async function readCache(root: string, arch: Arch, signal: AbortSignal, probe = true) {
   const suffix = "-windows-" + arch;
   const versions = (await readdir(root))
     .filter((name) => name.endsWith(suffix))
@@ -200,7 +200,7 @@ async function readCache(root: string, arch: Arch, signal: AbortSignal) {
     .sort((a, b) => compareVersions(b, a));
   for (const version of versions) {
     try {
-      return await verifyCache(join(root, cacheName(version, arch)), arch, version, signal);
+      return await verifyCache(join(root, cacheName(version, arch)), arch, version, signal, probe);
     } catch {
       signal.throwIfAborted();
     }
@@ -362,10 +362,11 @@ async function inspectLocalCua(
   root: string,
   arch: Arch,
   signal: AbortSignal,
+  probe = true,
 ): Promise<InstallerComponentRow> {
   if (!(await exists(root))) return { status: "missing" };
   await checkDirectory(root);
-  const cached = await readCache(root, arch, signal);
+  const cached = await readCache(root, arch, signal, probe);
   const suffix = "-windows-" + arch;
   if (cached)
     return {
@@ -381,6 +382,24 @@ async function inspectLocalCua(
     return { status: "incompatible", installedVersion: version };
   }
   return { status: "unknown" };
+}
+
+// Local inventory only: the shipped hashes define the upgrade ceiling, not a remote tag.
+export async function localCuaUpdate(userData: string, signal: AbortSignal) {
+  const arch = cuaArchitecture();
+  if (!arch || process.env.CODEXBUN_CUA_DRIVER_DIR !== undefined) return;
+  const row = await inspectLocalCua(join(userData, "cua-driver"), arch, signal, false);
+  if (row.status !== "compatible" || !row.installedVersion) return;
+  const installed = row.installedVersion;
+  const target = Object.keys(knownReleases)
+    .filter(
+      (version) =>
+        knownReleases[version][arch] &&
+        compatibleVersion(version) &&
+        compareVersions(version, installed) > 0,
+    )
+    .sort((a, b) => compareVersions(b, a))[0];
+  return { installed, target };
 }
 
 // Only releases already admitted by the application are advertised as compatible.

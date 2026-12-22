@@ -2,6 +2,10 @@ import { selectMessages } from "@codexbun/presentation/locale";
 
 export const aboutMessages = selectMessages({
   "zh-CN": {
+    driverUpdate: "更新至",
+    driverUpdating: "更新中…",
+    driverBusy: "请在电脑操控任务结束后重试。",
+    driverFailed: "驱动更新未完成，请重试。",
     modeDownload: "自动下载",
     modeNotify: "仅提醒",
     modeManual: "手动检查",
@@ -32,6 +36,10 @@ export const aboutMessages = selectMessages({
     lastChecked: (date: string) => `上次检查：${date}`,
   },
   "en-US": {
+    driverUpdate: "Update to",
+    driverUpdating: "Updating…",
+    driverBusy: "Try again after computer use finishes.",
+    driverFailed: "Driver update failed. Please try again.",
     modeDownload: "Download automatically",
     modeNotify: "Notify only",
     modeManual: "Check manually",
@@ -62,6 +70,10 @@ export const aboutMessages = selectMessages({
     lastChecked: (date: string) => `Last checked: ${date}`,
   },
   "ja-JP": {
+    driverUpdate: "更新先：",
+    driverUpdating: "更新中…",
+    driverBusy: "コンピューター操作の終了後に再試行してください。",
+    driverFailed: "ドライバーの更新に失敗しました。もう一度お試しください。",
     modeDownload: "自動でダウンロード",
     modeNotify: "通知のみ",
     modeManual: "手動で確認",

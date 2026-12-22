@@ -81,7 +81,8 @@ export function AboutSettings() {
   const downloading = state?.phase === "downloading";
   const checking = pending === "check" || (!error && state?.phase === "checking");
   const installing = pending === "install" || (!error && state?.phase === "installing");
-  const busy = checking || installing;
+  const driver = state?.driver;
+  const busy = checking || installing || !!driver?.updating;
   async function notes() {
     setNotesError(false);
     const url = `${releases}/latest`;
@@ -152,7 +153,9 @@ export function AboutSettings() {
               })
             }
           >
-            {busy && <span className="about-update-spinner" aria-hidden="true" />}
+            {(checking || installing) && (
+              <span className="about-update-spinner" aria-hidden="true" />
+            )}
             {checking
               ? aboutMessages.checkingAction
               : installing
@@ -181,11 +184,44 @@ export function AboutSettings() {
           }}
         />
       )}
+      {driver && (
+        <div className="settings-center-form-row">
+          <span>
+            <strong>cua-driver</strong>
+            <span>{driver.installed}</span>
+          </span>
+          {driver.target && (
+            <button
+              type="button"
+              className="settings-center-action"
+              disabled={!!pending || busy || downloading || error}
+              aria-busy={!!driver.updating}
+              onClick={() =>
+                driver.target && void send({ action: "updateDriver", target: driver.target })
+              }
+            >
+              {driver.updating ? (
+                <>
+                  <span className="about-update-spinner" aria-hidden="true" />
+                  {aboutMessages.driverUpdating}
+                </>
+              ) : (
+                `${aboutMessages.driverUpdate} ${driver.target}`
+              )}
+            </button>
+          )}
+          {driver.error && (
+            <Notification type="error">
+              {driver.error === "busy" ? aboutMessages.driverBusy : aboutMessages.driverFailed}
+            </Notification>
+          )}
+        </div>
+      )}
       {ready && !error && (
         <button
           type="button"
           className="about-release-link"
-          disabled={!!pending}
+          disabled={!!pending || busy}
           onClick={() => void send({ action: "reveal" })}
         >
           {aboutMessages.showInstaller}
