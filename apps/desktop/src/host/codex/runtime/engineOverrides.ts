@@ -17,12 +17,15 @@ function validValue(key: PreferenceKey, value: unknown) {
 }
 
 export function engineOverrideArgs(overrides?: EngineOverrides) {
-  return keys.flatMap((key) => {
+  const args = keys.flatMap((key) => {
     const value = overrides?.[key];
     if (value === undefined) return [];
     if (!validValue(key, value)) throw new Error("无效的引擎设置。");
     return ["-c", key + "=" + JSON.stringify(value)];
   });
+  if (overrides?.native_memory === "off")
+    args.push("-c", "memories.use_memories=false", "-c", "memories.generate_memories=false");
+  return args;
 }
 
 export function mainChatEngineKey(overrides?: EngineOverrides) {

@@ -88,7 +88,7 @@ import {
   type FileApprovalReply,
   type Packet,
 } from "./appServer.ts";
-import { optInToNativeMemory } from "../resources/nativeMemory.ts";
+import { optInToNativeMemory, readNativeMemory } from "../resources/nativeMemory.ts";
 import { revertForEdit } from "../turns/editResend.ts";
 import { createDesktopToolTurn, unavailableDesktopTool } from "../turns/desktopToolProtocol.ts";
 import { createDesktopToolRegistration } from "../turns/desktopToolRegistration.ts";
@@ -805,6 +805,11 @@ export async function openConversation({
   }
 
   if (resumeThreadId) await checkThreadWriter(resumeThreadId);
+  const memoryOff = engineOverrides?.native_memory === "off";
+  const memoryRestrictions = {
+    "memories.use_memories": false,
+    "memories.generate_memories": false,
+  };
   const server = await openAppServer({
     engineOverrides,
     resumeThreadId,
@@ -968,6 +973,7 @@ export async function openConversation({
     const threadDefaults = {
       ...(server.streamIdleKey ? { [server.streamIdleKey]: 60_000 } : {}),
       ...guiOverrides,
+      ...(memoryOff && memoryRestrictions),
       ...(server.defaultPlanTool ? { "tools.update_plan.enabled": true } : {}),
       ...(server.defaultQuestionTool ? { "features.default_mode_request_user_input": true } : {}),
       ...(server.eagerLocalMcp ? { "features.mcp_lazy_stdio_startup": false } : {}),
@@ -991,6 +997,7 @@ export async function openConversation({
       !localChat &&
       !ephemeral &&
       !nativeChildContinuation &&
+      !memoryOff &&
       (mode === "read-only" ||
         (engineOverrides?.native_memory === "offer" &&
           (mode === "request-approval" || mode === "auto-review")))
@@ -1014,9 +1021,7 @@ export async function openConversation({
           ? {
               ...("config" in policy ? policy.config : {}),
               ...threadDefaults,
-              ...(localChat
-                ? { "memories.use_memories": false, "memories.generate_memories": false }
-                : {}),
+              ...(localChat && memoryRestrictions),
               ...(agentsConcurrencyLimit !== undefined
                 ? { "agents.max_concurrent_threads_per_session": agentsConcurrencyLimit }
                 : {}),
@@ -1773,6 +1778,7 @@ export async function openConversation({
     assertProviderModel?: (selected: string | undefined) => void;
     verifiedMode?: SendPolicy;
     readModelDisplay?: () => ReturnType<typeof modelDisplay>;
+    readNativeMemory?: (signal: AbortSignal) => ReturnType<typeof readNativeMemory>;
     inspectChildTasks?: (ids: string[], signal: AbortSignal) => Promise<ChildTask[]>;
     interruptChildTask?: (
       id: string,
@@ -1790,6 +1796,18 @@ export async function openConversation({
     },
     assertProviderModel,
     readModelDisplay: () => modelDisplay(model, effort),
+    readNativeMemory:
+      !memoryOff &&
+      requireCanonicalWorkspace &&
+      onRecoveryPacket &&
+      !localChat &&
+      !ephemeral &&
+      !persistentReview &&
+      !nativeChildContinuation &&
+      attachedToThreadId === undefined &&
+      !childWriter
+        ? (signal) => readNativeMemory(server.request, threadId, signal)
+        : undefined,
     async inspectChildTasks(ids, signal) {
       if (localChat || disconnected) return [];
       return inspectChildTasks(server.request, cwd, threadId, ids, signal, true);
@@ -1829,10 +1847,11 @@ export async function openConversation({
         {
           threadId,
           ...policy,
-          ...(server.resumeSummary && {
+          ...((server.resumeSummary || memoryOff) && {
             config: {
               ...("config" in policy ? policy.config : {}),
-              model_reasoning_summary: server.resumeSummary,
+              ...(memoryOff && memoryRestrictions),
+              ...(server.resumeSummary && { model_reasoning_summary: server.resumeSummary }),
             },
           }),
           ...(configuredProviderId && { modelProvider: configuredProviderId }),

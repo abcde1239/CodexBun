@@ -656,6 +656,7 @@ export async function openWorkspaceWindow(
         clearSidebarCache: ({ version }) => store.clearSidebarCache(version),
         listWorkspaceHooks: (params) => workspace.listWorkspaceHooks(params, catalogOwner.signal),
         getEffectivePolicy: (params) => workspace.getEffectivePolicy(params, catalogOwner.signal),
+        readNativeMemory: (params) => workspace.readNativeMemory(params, catalogOwner.signal),
         revealUserCodexConfig: () => revealUserConfig(Utils.showItemInFolder),
         async revealLocalLocation({ path }) {
           const local = localLocation(path);

@@ -10,6 +10,7 @@ const { diagnose, readPolicy, chooseCli, management } = vi.hoisted(() => ({
   readPolicy: vi.fn(),
   chooseCli: vi.fn(),
   management: {
+    readNativeMemory: vi.fn(),
     setEngineOverride: vi.fn(),
     getCliUpdateState: vi.fn(),
     setCliAutoUpdate: vi.fn(),
@@ -241,11 +242,12 @@ test("memory preference follows the host receipt and resets to inheritance", asy
   readPolicy
     .mockResolvedValueOnce(report)
     .mockResolvedValueOnce({ ...report, overrides: { native_memory: "offer" } })
+    .mockResolvedValueOnce({ ...report, overrides: { native_memory: "off" } })
     .mockResolvedValue(report);
   management.setEngineOverride.mockResolvedValue(true);
   await act(async () => root.render(<EffectivePolicySettings />));
   const select = host.querySelector<HTMLSelectElement>('select[name="native_memory"]')!;
-  for (const value of ["offer", ""]) {
+  for (const value of ["offer", "off", ""]) {
     await act(async () => {
       select.value = value;
       select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -256,4 +258,27 @@ test("memory preference follows the host receipt and resets to inheritance", asy
     });
     expect(select.value).toBe(value);
   }
+});
+
+test("memory preview is opt-in, text-only, and discards its content when closed", async () => {
+  readPolicy.mockResolvedValue({
+    rows: [],
+    overrides: {},
+    warnings: [],
+    layers: [],
+    memoryThreadId: "live",
+  });
+  management.readNativeMemory
+    .mockResolvedValueOnce({ state: "available", summary: "<img src=x>" })
+    .mockResolvedValueOnce({ state: "available", summary: null });
+  await act(async () => root.render(<EffectivePolicySettings workspacePath="project" />));
+  expect(management.readNativeMemory).not.toHaveBeenCalled();
+  await click("查看记忆摘要");
+  expect(host.textContent).toContain("<img src=x>");
+  expect(host.querySelector("img[src=x]")).toBeNull();
+  await click("收起记忆摘要");
+  expect(host.textContent).not.toContain("<img src=x>");
+  await click("查看记忆摘要");
+  expect(host.textContent).toContain("暂无可显示的记忆摘要");
+  expect(management.readNativeMemory).toHaveBeenCalledTimes(2);
 });

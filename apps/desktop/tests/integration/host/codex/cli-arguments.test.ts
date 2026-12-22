@@ -19,6 +19,14 @@ test("new app servers ignore the retired settings file and still receive support
     prefix: [peer],
   });
   try {
+    await expect(
+      openAppServer({
+        workspace: dir,
+        engineOverrides: { native_memory: "off" },
+        onNotification() {},
+        onDisconnect() {},
+      }),
+    ).rejects.toThrow("未确认禁用记忆");
     const server = await openAppServer({
       workspace: dir,
       engineOverrides: { model_verbosity: "low" },

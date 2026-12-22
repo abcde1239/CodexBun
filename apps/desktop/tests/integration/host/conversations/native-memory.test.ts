@@ -1,7 +1,13 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createThreadStore } from "@host/workspace/threads/store/threadStore.ts";
+import { createWorkspaceRuntime } from "@host/workspace/lanes/runtime.ts";
+import { createResourceCommands } from "@host/workspace/resources/resourceCommands.ts";
 import { realpath } from "node:fs/promises";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { openAppServer } from "@host/codex/client/appServer.ts";
-import { optInToNativeMemory } from "@host/codex/resources/nativeMemory.ts";
+import { optInToNativeMemory, readNativeMemory } from "@host/codex/resources/nativeMemory.ts";
 import { openConversation } from "@host/codex/client/conversation.ts";
 import { readOnlyReceipt } from "../../../fixtures/readOnlyReceipt.ts";
 
@@ -175,6 +181,27 @@ test.each([
   expect(f.methods()).toEqual([configRead, requirementsRead, start]);
 });
 
+test.each([undefined, threadId])(
+  "memory off overrides environment and prevents preview (%s)",
+  async (resumeThreadId) => {
+    const f = await setup();
+    const session = await openConversation({
+      ...f.options,
+      resumeThreadId,
+      engineOverrides: { native_memory: "off" },
+    });
+    try {
+      expect(f.methods()).toEqual([resumeThreadId ? resume : start]);
+      expect(f.request.mock.lastCall?.[1]).toMatchObject({
+        config: { "memories.use_memories": false, "memories.generate_memories": false },
+      });
+      expect(session.readNativeMemory).toBeUndefined();
+    } finally {
+      await session.close();
+    }
+  },
+);
+
 test("a saved root uses fresh metadata before applying the default", async () => {
   const f = await setup();
   await (await openConversation({ ...f.options, resumeThreadId: threadId })).close();
@@ -258,5 +285,85 @@ test("abandoning a slow memory preflight prevents a late thread receipt from sta
     expect(f.methods()).toEqual([read]);
   } finally {
     vi.useRealTimers();
+  }
+});
+
+test("reads a bounded native memory projection without mutating the engine", async () => {
+  const f = await setup();
+  f.results["memory/status"] = { v2Ready: true, v2ConsolidatedThreads: 3 };
+  f.results["thread/memory/read"] = { summary: "shared native summary" };
+  const result = await readNativeMemory(f.request, threadId);
+  expect(result).toEqual({
+    state: "available",
+    ready: true,
+    consolidatedThreads: 3,
+    summary: "shared native summary",
+  });
+  expect(f.methods()).toEqual(["memory/status", "thread/memory/read"]);
+  expect(f.methods()).not.toContain(enable);
+});
+
+test("does not treat an empty or null summary as disabled memory", async () => {
+  const f = await setup();
+  f.results["memory/status"] = { v2Ready: false, v2ConsolidatedThreads: 0 };
+  f.results["thread/memory/read"] = { summary: null };
+  await expect(readNativeMemory(f.request, threadId)).resolves.toMatchObject({
+    state: "available",
+    ready: false,
+    summary: null,
+  });
+});
+
+test("keeps memory reads safe when an older engine lacks the experimental RPCs", async () => {
+  const f = await setup();
+  const result = await readNativeMemory(f.request, threadId);
+  expect(result).toEqual({ state: "unavailable", summary: null });
+  expect(f.methods()).toEqual(["memory/status", "thread/memory/read"]);
+});
+
+test("bounds an oversized native summary", async () => {
+  const f = await setup();
+  f.results["thread/memory/read"] = { summary: "x".repeat(64_001) };
+  const result = await readNativeMemory(f.request, threadId);
+  expect(result.state).toBe("available");
+  expect(result.summary).toHaveLength(64_000);
+  expect(result.truncated).toBe(true);
+});
+test("the preview rejects a different thread and discards late memory after a session switch", async () => {
+  const f = await setup();
+  const workspacePath = f.options.workspace;
+  const tmp = await mkdtemp(join(tmpdir(), "codexbun-memory-"));
+  const index = createThreadStore(join(tmp, "store"));
+  index.select(workspacePath);
+  index.bind(workspacePath, threadId);
+  const runtime = createWorkspaceRuntime(async () => [], { onEvent() {} }, undefined, index);
+  const resources = createResourceCommands(runtime);
+  const signal = new AbortController().signal;
+  const session = await openConversation(f.options);
+  try {
+    runtime.state.session = session;
+    const params = { workspacePath, threadId };
+    await expect(
+      resources.readNativeMemory(
+        { ...params, threadId: "01900000-0000-7000-8000-000000000002" },
+        signal,
+      ),
+    ).resolves.toEqual({ state: "inactive", summary: null });
+    expect(f.methods()).not.toContain("thread/memory/read");
+    const late = Promise.withResolvers<object>();
+    f.results["thread/memory/read"] = late.promise;
+    const reading = resources.readNativeMemory(params, signal);
+    expect(f.request).toHaveBeenCalledWith(
+      "thread/memory/read",
+      { threadId },
+      expect.any(AbortSignal),
+    );
+    runtime.state.session = undefined;
+    late.resolve({ summary: "private" });
+    await expect(reading).resolves.toEqual({ state: "inactive", summary: null });
+  } finally {
+    await session.close();
+    await runtime.close();
+    await rm(tmp, { recursive: true, force: true });
   }
 });

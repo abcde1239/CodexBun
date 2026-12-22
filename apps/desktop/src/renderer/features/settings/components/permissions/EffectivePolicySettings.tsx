@@ -6,6 +6,7 @@ import {
   enginePreferences,
   type PreferenceKey,
   type EffectivePolicy,
+  type NativeMemorySnapshot,
   type EngineKey,
   type PolicyKey,
   type SetEngineOverride,
@@ -153,17 +154,25 @@ function PolicyPanel({ workspacePath, onRevealUserConfig }: Props) {
             Codex」可恢复继承。模型、供应商和组织策略决定可用能力。
           </p>
           <SettingsSelectRow
-            title="跨会话记忆"
+            title="跨会话记忆（实验性）"
             name="native_memory"
-            description="用于非完全访问的项目主聊天。记忆由 Codex 管理，可能跨项目共享。"
+            description="同一 Codex 数据目录下的客户端可能共享记忆。选择“不使用记忆”后，新连接不读取或生成记忆。"
             value={report.overrides?.native_memory ?? ""}
             disabled={saving}
             options={[
               { value: "", label: "跟随 Codex" },
               { value: "offer", label: "尝试启用" },
+              { value: "off", label: "不使用记忆" },
             ]}
             onChange={(value) => void choose("native_memory", value)}
           />
+          {report.overrides?.native_memory !== "off" && workspacePath && report.memoryThreadId && (
+            <MemoryPreview
+              key={report.memoryThreadId}
+              workspacePath={workspacePath}
+              threadId={report.memoryThreadId}
+            />
+          )}
           {(Object.keys(engineChoices) as EngineKey[]).map((key) => {
             const row = report.rows.find((entry) => entry.key === key);
             const selected = report.overrides?.[key] ?? "";
@@ -287,5 +296,71 @@ function PolicyPanel({ workspacePath, onRevealUserConfig }: Props) {
         </>
       )}
     </section>
+  );
+}
+
+function MemoryPreview({ workspacePath, threadId }: { workspacePath: string; threadId: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button
+        type="button"
+        className="settings-center-action"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? "收起记忆摘要" : "查看记忆摘要"}
+      </button>
+      {open && <MemoryContent workspacePath={workspacePath} threadId={threadId} />}
+    </div>
+  );
+}
+
+function MemoryContent({ workspacePath, threadId }: { workspacePath: string; threadId: string }) {
+  const [snapshot, setSnapshot] = useState<NativeMemorySnapshot>();
+  useEffect(() => {
+    let current = true;
+    void getDesktopRpc()
+      .then((rpc) =>
+        rpc.request.readNativeMemory({ workspacePath, threadId }, { maxRequestTime: 8000 }),
+      )
+      .then(
+        (result) => {
+          if (current) setSnapshot(result);
+        },
+        () => {
+          if (current) setSnapshot({ state: "unavailable", summary: null });
+        },
+      );
+    return () => {
+      current = false;
+    };
+  }, [workspacePath, threadId]);
+  if (!snapshot) return <LoadingSkeleton scene="control" label="正在读取记忆摘要" />;
+  if (snapshot.state === "inactive") return <p>会话连接已变化，请刷新引擎策略。</p>;
+  return (
+    <>
+      {snapshot.consolidatedThreads !== undefined && (
+        <p>
+          Codex 已整合 {snapshot.consolidatedThreads} 个会话
+          {snapshot.ready === false ? " · 尚未达到就绪阈值" : ""}
+        </p>
+      )}
+      {snapshot.state === "unavailable" ? (
+        <Notification type="error">暂时无法读取记忆摘要，请检查引擎版本或稍后重试。</Notification>
+      ) : (
+        <div
+          style={{
+            whiteSpace: "pre-wrap",
+            overflowWrap: "anywhere",
+            maxHeight: "18rem",
+            overflowY: "auto",
+          }}
+        >
+          {snapshot.summary ?? "当前会话暂无可显示的记忆摘要。"}
+          {snapshot.truncated && "\n（摘要过长，仅显示部分内容）"}
+        </div>
+      )}
+    </>
   );
 }

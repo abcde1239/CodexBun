@@ -1,3 +1,4 @@
+import type { NativeMemorySnapshot } from "@shared/settings/effectivePolicy.ts";
 import { isCodexThreadId } from "@shared/conversation/codexThreadId.ts";
 import type { openAppServer } from "../client/appServer.ts";
 import { matchesWorkspace } from "../threads/projectThreads/discovery.ts";
@@ -7,6 +8,14 @@ type Request = Awaited<ReturnType<typeof openAppServer>>["request"];
 function record(value: unknown): Record<string, unknown> | undefined {
   if (typeof value === "object" && value !== null && !Array.isArray(value))
     return value as Record<string, unknown>;
+}
+
+const maxSummaryCharacters = 64_000;
+
+function boundedSummary(value: unknown): Pick<NativeMemorySnapshot, "summary" | "truncated"> {
+  if (typeof value !== "string" || !value.trim()) return { summary: null };
+  if (value.length <= maxSummaryCharacters) return { summary: value };
+  return { summary: value.slice(0, maxSummaryCharacters), truncated: true };
 }
 
 async function bounded<T>(
@@ -108,4 +117,41 @@ export async function optInToNativeMemory(
   signal?.throwIfAborted();
   if (record(response?.enablement)?.memories !== true)
     throw new Error("无法确认此 Codex 进程的 Memory 设置，未发送消息。");
+}
+
+/**
+ * Reads the native memory projection from an already started conversation.
+ *
+ * This deliberately does not start/resume a thread, change enablement, read the
+ * on-disk store, or expose raw RPC errors. Older engines may not implement one
+ * of these experimental methods, so each read is independent and best effort.
+ */
+export async function readNativeMemory(
+  request: Request,
+  threadId: string,
+  signal?: AbortSignal,
+): Promise<NativeMemorySnapshot> {
+  signal?.throwIfAborted();
+  const [status, memory] = await Promise.allSettled([
+    bounded(request, signal, (rpc) => rpc("memory/status", {})),
+    bounded(request, signal, (rpc) => rpc("thread/memory/read", { threadId })),
+  ]);
+  signal?.throwIfAborted();
+
+  const statusRecord = status.status === "fulfilled" ? record(status.value) : undefined;
+  const summaryRecord = memory.status === "fulfilled" ? record(memory.value) : undefined;
+  const summary = boundedSummary(summaryRecord?.summary);
+  const hasReadableResult =
+    !!summaryRecord && (summaryRecord.summary == null || typeof summaryRecord.summary === "string");
+  const consolidatedThreads = statusRecord?.v2ConsolidatedThreads;
+
+  return {
+    state: hasReadableResult ? "available" : "unavailable",
+    ...(typeof statusRecord?.v2Ready === "boolean" && { ready: statusRecord.v2Ready }),
+    ...(typeof consolidatedThreads === "number" &&
+      Number.isSafeInteger(consolidatedThreads) &&
+      consolidatedThreads >= 0 && { consolidatedThreads }),
+    summary: summary.summary,
+    ...(summary.truncated && { truncated: true }),
+  };
 }

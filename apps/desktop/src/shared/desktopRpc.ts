@@ -289,6 +289,10 @@ export type DesktopRPC = {
           params: { workspacePath?: string };
           response: import("./settings/effectivePolicy.ts").EffectivePolicy;
         };
+        readNativeMemory: {
+          params: { workspacePath: string; threadId: string };
+          response: import("./settings/effectivePolicy.ts").NativeMemorySnapshot;
+        };
         revealUserCodexConfig: { params: undefined; response: boolean };
         getConfirmWindowClose: { params: undefined; response: boolean };
         setConfirmWindowClose: { params: { enabled: boolean }; response: boolean };

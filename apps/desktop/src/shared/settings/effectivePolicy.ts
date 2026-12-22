@@ -7,7 +7,7 @@ export const engineChoices = {
 } as const;
 export type EngineKey = keyof typeof engineChoices;
 // Host-only preferences must never become command-line overrides.
-export const enginePreferences = { ...engineChoices, native_memory: ["offer"] } as const;
+export const enginePreferences = { ...engineChoices, native_memory: ["offer", "off"] } as const;
 export type PreferenceKey = keyof typeof enginePreferences;
 export type EngineOverrides = { [K in PreferenceKey]?: (typeof enginePreferences)[K][number] };
 export type SetEngineOverride = {
@@ -23,7 +23,15 @@ export type PolicyKey =
   | "model_verbosity"
   | "model_reasoning_summary";
 export type PolicyRow = { key: PolicyKey; value: string; source: string };
+export type NativeMemorySnapshot = {
+  state: "available" | "unavailable" | "inactive";
+  ready?: boolean;
+  consolidatedThreads?: number;
+  summary: string | null;
+  truncated?: boolean;
+};
 export type EffectivePolicy = {
+  memoryThreadId?: string;
   cwd: string;
   rows: PolicyRow[];
   overrides: EngineOverrides;

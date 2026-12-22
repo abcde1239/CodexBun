@@ -52,6 +52,13 @@ test("independent app instances patch only the selected allowlisted child flag a
     expect(second.read()).toEqual({ native_memory: "offer" });
     expect(engineOverrideArgs(second.read())).toEqual([]);
     expect(mainChatEngineKey(second.read())).not.toBe(mainChatEngineKey({}));
+    second.set({ key: "native_memory", value: "off" });
+    expect(engineOverrideArgs(first.read())).toEqual([
+      "-c",
+      "memories.use_memories=false",
+      "-c",
+      "memories.generate_memories=false",
+    ]);
     second.set({ key: "native_memory", value: null });
     expect(first.read()).toEqual({});
     first.set({ key: "model_verbosity", value: "low" });

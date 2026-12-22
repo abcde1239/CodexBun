@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { readHookCatalog } from "../../codex/resources/hookCatalog.ts";
 import { readEffectivePolicy } from "../../codex/turns/effectivePolicy.ts";
+import type { NativeMemorySnapshot } from "@shared/settings/effectivePolicy.ts";
 import type { ComposerResourceRequest } from "@shared/composer/composerResources.ts";
 import type { McpSource } from "@shared/resources/mcpApps.ts";
 import { isCodexThreadId } from "@shared/conversation/codexThreadId.ts";
@@ -227,9 +228,39 @@ export function createResourceCommands({
         state.session.threadId === ownedThreadId(owner)
           ? state.session.verifiedMode
           : undefined;
-      return { cwd, ...report, verifiedMode };
+      const memoryThreadId =
+        verifiedMode && owner?.kind !== "projectless" && state.session?.readNativeMemory
+          ? state.session.threadId
+          : undefined;
+      return { cwd, ...report, verifiedMode, memoryThreadId };
     },
 
+    async readNativeMemory(
+      this: void,
+      { workspacePath, threadId }: { workspacePath: string; threadId: string },
+      signal: AbortSignal,
+    ): Promise<NativeMemorySnapshot> {
+      const owner = selectedProject(workspacePath);
+      if (state.windowClosed || state.changing || state.current !== owner)
+        throw new Error("工作区已切换。");
+      const session = state.session;
+      const current = () =>
+        state.current === owner &&
+        !state.windowClosed &&
+        !state.changing &&
+        !!session &&
+        state.session === session &&
+        !retired.has(session) &&
+        !session.isDisconnected?.() &&
+        isCodexThreadId(threadId) &&
+        session.threadId === threadId &&
+        ownedThreadId(owner) === threadId;
+      if (!session?.readNativeMemory || !current()) return { state: "inactive", summary: null };
+      const result = await session.readNativeMemory(signal);
+      signal.throwIfAborted();
+      if (!current()) return { state: "inactive", summary: null };
+      return result;
+    },
     getMainChatPermissionModes: ({
       workspacePath,
     }: {

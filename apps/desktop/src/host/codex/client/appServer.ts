@@ -96,6 +96,7 @@ export type Packet = {
     _meta?: unknown;
     config?: {
       model?: unknown;
+      memories?: { use_memories?: boolean; generate_memories?: boolean };
       model_reasoning_effort?: unknown;
       review_model?: unknown;
       model_reasoning_summary?: unknown;
@@ -889,10 +890,19 @@ async function startAppServer(
     write(JSON.stringify({ method: "initialized" }));
     if (stopped) throw stopped;
     const configRead =
-      launch || isolatedText || options.planDefaults || options.conversation
+      launch ||
+      isolatedText ||
+      options.planDefaults ||
+      options.conversation ||
+      options.engineOverrides?.native_memory === "off"
         ? await request("config/read", { cwd, includeLayers: false })
         : undefined;
     const config = configRead?.config;
+    if (
+      options.engineOverrides?.native_memory === "off" &&
+      (config?.memories?.use_memories !== false || config.memories.generate_memories !== false)
+    )
+      throw new Error("引擎未确认禁用记忆，未发送消息。请检查 Codex 版本或记忆设置。");
     const textIsolationConfig =
       isolatedText && config
         ? {

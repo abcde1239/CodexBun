@@ -330,6 +330,7 @@ export function createConcurrentWindowWorkspace(
       }),
     listWorkspaceHooks: forward((host) => host.listWorkspaceHooks),
     getEffectivePolicy: forward((host) => host.getEffectivePolicy),
+    readNativeMemory: forward((host) => host.readNativeMemory),
     getMainChatPermissionModes: forward((host) => host.getMainChatPermissionModes),
     diagnoseAutoReviewPrerequisites: forward((host) => host.diagnoseAutoReviewPrerequisites),
     readLoadedExecution(target: LoadedExecutionTarget) {
