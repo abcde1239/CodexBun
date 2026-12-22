@@ -134,7 +134,9 @@ test("uses host counts, contextual search, keyboard tabs and validated resource 
       { maxRequestTime: 310_000 },
     );
     await click(tabs[2]);
-    expect(panel.textContent).toContain("无法读取目录");
+    expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+      "无法读取目录",
+    );
     failSkills = false;
     await click(panel.querySelector("button")!);
     expect(tabs[2].textContent).toBe("技能0");

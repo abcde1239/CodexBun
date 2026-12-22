@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useEffect, useRef, useState } from "react";
 import {
   readFullAccessAvailability,
@@ -63,8 +64,8 @@ export function FullAccessAvailabilitySetting() {
         onChange={(value) => void change(value)}
       />
       {error && (
-        <p className="settings-center-error" role="status">
-          {error}{" "}
+        <>
+          <Notification type="error">{error}</Notification>
           {enabled === undefined && (
             <button
               className="settings-center-action"
@@ -74,7 +75,7 @@ export function FullAccessAvailabilitySetting() {
               {generalSettings.retry}
             </button>
           )}
-        </p>
+        </>
       )}
     </>
   );

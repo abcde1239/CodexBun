@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useEffect, useState } from "react";
 import type { LocalPreparation } from "@shared/git/localChatWorktree";
@@ -54,7 +55,7 @@ export function WorktreeEnvironmentReview({ source, target }: { source: string; 
       ) : preview.file.status === "missing" ? (
         <p role="status">工作树与当前项目均无默认环境文件。</p>
       ) : (
-        <p role="alert">无法读取默认环境文件。请检查文件后重新展开。</p>
+        <Notification type="error">无法读取默认环境文件。请检查文件后重新展开。</Notification>
       )}
       {snippet && (
         <>

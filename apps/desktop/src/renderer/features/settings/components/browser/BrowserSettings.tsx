@@ -86,7 +86,7 @@ export function BrowserSettings({ returnToComputer }: { returnToComputer?: () =>
   const removingRef = useRef(false);
   const [link, setLink] = useState<ReturnType<typeof parseExternalWebLink>>();
   const [confirm, setConfirm] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<{ text: string; type: "success" | "error" }>();
 
   const manage = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -122,7 +122,7 @@ export function BrowserSettings({ returnToComputer }: { returnToComputer?: () =>
   }, [attempt, history]);
   function navigate(next: boolean) {
     setSelected([]);
-    setNotice("");
+    setNotice(undefined);
     setView(next ? "history" : "returned");
   }
   const matches = sites?.filter((site) => site.toLowerCase().includes(query.trim().toLowerCase()));
@@ -131,24 +131,24 @@ export function BrowserSettings({ returnToComputer }: { returnToComputer?: () =>
     if (!selectedSites.length || reading || readError || removingRef.current) return;
     removingRef.current = true;
     setRemoving(true);
-    setNotice("");
+    setNotice(undefined);
     try {
       const remaining = await (
         await getDesktopRpc()
       ).request.removeOpenedSites({ origins: selectedSites });
       setSites(remaining);
       setSelected([]);
-      setNotice("已移除所选网站。");
+      setNotice({ text: "已移除所选网站。", type: "success" });
       search.current?.focus();
     } catch {
-      setNotice("无法移除所选网站，请重试。");
+      setNotice({ text: "无法移除所选网站，请重试。", type: "error" });
     } finally {
       removingRef.current = false;
       setRemoving(false);
     }
   }
   const openClear = () => {
-    setNotice("");
+    setNotice(undefined);
     setConfirm(true);
   };
   return (
@@ -207,8 +207,8 @@ export function BrowserSettings({ returnToComputer }: { returnToComputer?: () =>
             }}
           />
           {readError && (
-            <p role="alert">
-              无法读取浏览记录。
+            <>
+              <Notification type="error">无法读取浏览记录。</Notification>
               <button
                 className="settings-center-action"
                 type="button"
@@ -216,7 +216,7 @@ export function BrowserSettings({ returnToComputer }: { returnToComputer?: () =>
               >
                 重试
               </button>
-            </p>
+            </>
           )}
           {reading && !sites && (
             <div role="status" aria-label="正在读取浏览记录">
@@ -319,7 +319,11 @@ export function BrowserSettings({ returnToComputer }: { returnToComputer?: () =>
           {isDesktop && <ComputerBrowserLogin />}
         </>
       )}
-      {notice && <p role="status">{notice}</p>}
+      {notice && (
+        <Notification type={notice.type} onClose={() => setNotice(undefined)}>
+          {notice.text}
+        </Notification>
+      )}
       {link && (
         <div
           onKeyDown={(event) => {
@@ -341,7 +345,7 @@ export function BrowserSettings({ returnToComputer }: { returnToComputer?: () =>
           }}
           onComplete={(message) => {
             setConfirm(false);
-            setNotice(message);
+            setNotice({ text: message, type: "success" });
           }}
         />
       )}

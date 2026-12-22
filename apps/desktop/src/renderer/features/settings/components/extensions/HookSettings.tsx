@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useEffect, useState } from "react";
 import type { HookCatalog } from "@shared/resources/hookCatalog";
@@ -83,7 +84,9 @@ export function HookSettings({
         />
       </div>
       {error ? (
-        <p role="alert">无法读取钩子。请检查 Codex CLI 是否支持 hooks/list，然后刷新。</p>
+        <Notification type="error">
+          无法读取钩子。请检查 Codex CLI 是否支持 hooks/list，然后刷新。
+        </Notification>
       ) : !catalog ? (
         <LoadingSkeleton scene="settings-list" label="正在读取钩子" />
       ) : (

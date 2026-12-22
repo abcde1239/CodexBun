@@ -119,7 +119,9 @@ test("reports an unconfirmed update and recovers from the authoritative refresh"
   const display = container.querySelector<HTMLInputElement>('input[role="switch"]')!;
   await act(async () => display.click());
   expect(display.checked).toBe(false);
-  expect(container.querySelector("[role=alert]")?.textContent).toContain("无法确认");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+    "无法确认",
+  );
   await act(async () => container.querySelector("button")!.click());
   expect(display.disabled).toBe(false);
   expect(container.querySelector("[role=alert]")).toBeNull();

@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -238,9 +239,7 @@ export function WorktreeRecoverySettings() {
       )}
       {error && (
         <>
-          <p className="settings-center-error" role="alert">
-            {error}
-          </p>
+          <Notification type="error">{error}</Notification>
           <button type="button" className="settings-center-action" onClick={refresh}>
             重新读取工作树回收设置
           </button>

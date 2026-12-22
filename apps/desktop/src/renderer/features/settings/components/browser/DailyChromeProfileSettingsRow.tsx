@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useEffect, useRef, useState } from "react";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
 import type { DailyChromeProfileSettings } from "@shared/computer/dailyChromeProfile";
@@ -89,7 +90,7 @@ export function DailyChromeProfileSettingsRow() {
       />
       {error && (
         <div className="settings-center-error">
-          <p role="alert">{error}</p>
+          <Notification type="error">{error}</Notification>
           <button
             className="settings-center-action"
             type="button"

@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CliDiagnostic } from "@shared/app/cliDiagnostic";
@@ -69,13 +70,11 @@ export function CliDiagnosticSettings() {
       </div>
       {!result && !error ? (
         <LoadingSkeleton scene="settings-row" label="正在检测 Codex CLI" />
+      ) : error ? (
+        <Notification type="error">无法获取桌面诊断，请重试。</Notification>
       ) : (
         <p role="status">
-          {error
-            ? "无法获取桌面诊断，请重试。"
-            : result?.status === "ready"
-              ? `已检测到 Codex CLI ${result.version}`
-              : result?.detail}
+          {result?.status === "ready" ? `已检测到 Codex CLI ${result.version}` : result?.detail}
         </p>
       )}
       {result?.status === "unavailable" && result.missingInstallation && (
@@ -134,11 +133,7 @@ export function CliDiagnosticSettings() {
           </div>
         </div>
       )}
-      {pathError && (
-        <p role="alert" className="settings-center-error">
-          {pathError}
-        </p>
-      )}
+      {pathError && <Notification type="error">{pathError}</Notification>}
       {result && (
         <dl className="settings-facts">
           <div>

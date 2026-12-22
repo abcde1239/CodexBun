@@ -182,7 +182,9 @@ test("reloads eligibility after a rejected adoption without claiming success or 
   request.adoptWorktreeForRecovery.mockRejectedValueOnce(new Error("工作树共享状态已变化"));
   await render();
   await click(button(`纳入回收管理 ${candidate.path}`));
-  expect(node.querySelector('[role="alert"]')?.textContent).toContain("工作树共享状态已变化");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+    "工作树共享状态已变化",
+  );
   expect(node.querySelector('[role="status"]')?.textContent).not.toContain("已将");
   await click(button("重新读取工作树回收设置"));
   expect(node.textContent).not.toContain("纳入已有工作树");
@@ -233,7 +235,9 @@ test("refreshes external snapshot, candidate and policy changes in place and exc
   await render();
   const refresh = button("刷新工作树回收状态");
   await click(refresh);
-  expect(node.querySelector('[role="alert"]')?.textContent).toContain("offline");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+    "offline",
+  );
   const restore = button(`恢复工作树 ${snapshot.path}`);
   expect(restore.disabled).toBe(true);
   await click(refresh);
@@ -256,7 +260,7 @@ test("refreshes external snapshot, candidate and policy changes in place and exc
   expect(node.textContent).not.toContain(snapshot.path);
   expect(node.textContent).not.toContain(stale.path);
   expect(button(`恢复工作树 ${latest.path}`).disabled).toBe(false);
-  expect(node.querySelector('[role="alert"]')).toBeNull();
+  expect(document.querySelector('.app-notification [role="alert"]')).toBeNull();
   expect(node.querySelector('[role="status"]')?.textContent).toContain("已刷新");
   expect(toggle().checked).toBe(true);
   expect(node.querySelector("select")?.value).toBe("90");
@@ -276,14 +280,18 @@ test("recovers from a failed read and reloads authoritative state after a reject
     .mockResolvedValueOnce({ ...off, revision: "current", days: 30 });
   request.setWorktreeRecovery.mockRejectedValueOnce(new Error("stale revision"));
   await render();
-  expect(node.querySelector('[role="alert"]')?.textContent).toContain("offline");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+    "offline",
+  );
   await click(button("重新读取工作树回收设置"));
   await click(toggle());
-  expect(node.querySelector('[role="alert"]')?.textContent).toContain("stale revision");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+    "stale revision",
+  );
   expect(toggle().checked).toBe(false);
   expect(toggle().disabled).toBe(true);
   await click(button("重新读取工作树回收设置"));
-  expect(node.querySelector('[role="alert"]')).toBeNull();
+  expect(document.querySelector('.app-notification [role="alert"]')).toBeNull();
   request.setWorktreeRecovery.mockResolvedValueOnce({ ...off, enabled: true, days: 30 });
   await click(toggle());
   expect(request.setWorktreeRecovery).toHaveBeenLastCalledWith({

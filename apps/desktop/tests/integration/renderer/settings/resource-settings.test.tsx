@@ -191,7 +191,9 @@ test("shows partial and failed reads without allowing ambiguous, blocked or stal
   expect(switches()).toHaveLength(1);
   expect(switches()[0].disabled).toBe(false);
   await click(button("刷新目录"));
-  expect(panel().querySelector('[role="alert"]')?.textContent).toContain("刷新失败");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+    "刷新失败",
+  );
   expect(panel().textContent).not.toContain("private diagnostics");
   expect(switches()[0].disabled).toBe(true);
   await click(switches()[0]);

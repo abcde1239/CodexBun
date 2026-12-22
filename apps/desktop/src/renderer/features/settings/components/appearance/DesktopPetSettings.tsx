@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { SettingsIconButton } from "../controls/SettingsIconButton";
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { petScales } from "@shared/app/pets.ts";
@@ -117,11 +118,7 @@ export function DesktopPetSettings() {
           <LoadingSkeleton scene="settings-pair" label={appearanceMessages.pet.loadingSettings} />
         </>
       )}
-      {error && (
-        <p className="settings-center-error" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <Notification type="error">{error}</Notification>}
       <div className="settings-heading-actions">
         <h3 id={group}>{appearanceMessages.pet.installed}</h3>
         {settings && busy && (

@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { GeneralWindowSettings } from "./general/GeneralWindowSettings";
 import { LanguageSetting } from "./general/LanguageSetting";
@@ -284,9 +285,7 @@ export function SettingsSection({
         {isDesktop && <WorktreeRecoverySettings />}
         {projects?.loadError ? (
           <section className="settings-center-section">
-            <p className="settings-center-error" role="alert">
-              {projects.loadError}
-            </p>
+            <Notification type="error">{projects.loadError}</Notification>
             <button
               type="button"
               className="settings-center-action"
@@ -365,7 +364,16 @@ export function SettingsSection({
     if (!projects) return null;
     if (!projects.loaded || projects.loadError)
       return projects.loadError ? (
-        <p role="alert">{projects.loadError}</p>
+        <section className="settings-center-section">
+          <Notification type="error">{projects.loadError}</Notification>
+          <button
+            type="button"
+            className="settings-center-action"
+            onClick={() => void projects.refresh()}
+          >
+            重试读取项目
+          </button>
+        </section>
       ) : (
         <LoadingSkeleton scene="projects" label="正在读取项目列表" />
       );

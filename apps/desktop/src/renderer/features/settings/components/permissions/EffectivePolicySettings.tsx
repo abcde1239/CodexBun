@@ -211,7 +211,7 @@ function PolicyPanel({ workspacePath, onRevealUserConfig }: Props) {
         </Notification>
       )}
       {error || report?.readFailed ? (
-        <p role="alert">无法读取引擎配置，请检查 CLI 后重试。</p>
+        <Notification type="error">无法读取引擎配置，请检查 CLI 后重试。</Notification>
       ) : !report ? (
         <LoadingSkeleton scene="settings-list" label="正在读取引擎配置" />
       ) : (

@@ -103,7 +103,7 @@ export function ArchivedChatsSettings() {
         </button>
       </div>
       {readError ? (
-        <p role="alert">会话列表读取失败，请刷新重试。</p>
+        <Notification type="error">会话列表读取失败，请刷新重试。</Notification>
       ) : !catalog ? (
         <div role="status" aria-label="正在读取会话">
           <LoadingSkeleton scene="settings-list" label="正在读取会话" />

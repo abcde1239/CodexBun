@@ -99,7 +99,7 @@ export function PluginDetails({
       </span>
       {error && (
         <div role="status" className="plugin-read-error">
-          <p>{value ? copy.refreshError : copy.readError}</p>
+          <Notification type="error">{value ? copy.refreshError : copy.readError}</Notification>
           <button type="button" onClick={() => retry((n) => n + 1)}>
             {retryLabel}
           </button>

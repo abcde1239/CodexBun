@@ -260,7 +260,9 @@ test("cold failures can retry and an older directory cannot return after policy 
     expect(container.querySelector(".plugin-gallery-skeleton > div:nth-child(6)")).toBeTruthy();
     expect(container.textContent).not.toContain("目录中暂无条目");
     await act(async () => first.reject(Error("private diagnostic")));
-    expect(container.textContent).toContain("无法读取目录");
+    expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+      "无法读取目录",
+    );
     expect(container.textContent).not.toContain("private diagnostic");
     await act(async () =>
       container.querySelector<HTMLButtonElement>(".plugin-read-error button")!.click(),

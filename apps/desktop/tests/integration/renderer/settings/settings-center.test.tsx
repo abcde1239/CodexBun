@@ -498,7 +498,9 @@ test("project settings distinguish loading, failure, inaccessible entries and co
     get("[role='status']").querySelector('.loading-skeleton[data-scene="label"]'),
   ).not.toBeNull();
   await render({ loaded: false, loadError: "主机暂时无法读取" });
-  expect(get("[role='status']").textContent).toContain("主机暂时无法读取");
+  expect(document.querySelector('.app-notification [role="alert"]')!.textContent).toContain(
+    "主机暂时无法读取",
+  );
   await click(get('button[aria-label="重试"]'));
   expect(projects.refresh).toHaveBeenCalledOnce();
   await render({ registeredCount: 2 });

@@ -158,7 +158,9 @@ test("daily Chrome settings recover a missing profile and distinguish profiles w
       chromeProfile: "Profile 1",
     });
     expect(profile.disabled).toBe(true);
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain("无法确认");
+    expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+      "无法确认",
+    );
 
     // A timed out write may still succeed; re-read the saved value before accepting another edit.
     request.getDailyChromeProfileSettings.mockResolvedValueOnce({
@@ -172,7 +174,7 @@ test("daily Chrome settings recover a missing profile and distinguish profiles w
     });
     expect(profile.disabled).toBe(false);
     expect(profile.value).toBe("Profile 1");
-    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(document.querySelector('.app-notification [role="alert"]')).toBeNull();
     await act(async () => choose(""));
     expect(request.setDailyChromeProfile).toHaveBeenNthCalledWith(2, { chromeProfile: "" });
     expect(profile.value).toBe("");
@@ -305,7 +307,9 @@ test.each(["enabled", "disabled", "available"] as const)(
       expect(control.disabled).toBe(true);
       await act(async () => preparing.reject(new Error("cua-driver download failed (HTTP 503).")));
       expect(control.disabled).toBe(true);
-      expect(host.querySelector('[role="alert"]')?.textContent).toContain("HTTP 503");
+      expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+        "HTTP 503",
+      );
       const retry = [...host.querySelectorAll("button")].find((b) => b.textContent === "重新读取")!;
       await act(async () => retry.click());
       expect(control.checked).toBe(false);
@@ -471,7 +475,9 @@ test("requires confirmation before promoting a read grant and stops only the dis
     const task = host.querySelector('[aria-label="本次电脑任务"]')!;
     await act(async () => task.querySelector("button")!.click());
     expect(request.stopActiveComputerTask).toHaveBeenCalledExactlyOnceWith({ id: "task-to-stop" });
-    expect(task.textContent).toContain("这项电脑任务已结束");
+    expect(document.querySelector('.app-notification [role="status"]')?.textContent).toContain(
+      "这项电脑任务已结束",
+    );
     expect(task.querySelector("button")).toBeNull();
   } finally {
     await act(async () => root.unmount());
@@ -540,7 +546,9 @@ test("daily Chrome requires explicit window and tab selections, then lets the us
     expect(document.activeElement).toBe(button("断开"));
     await act(async () => button("断开").click());
     expect(actions().at(-1)).toEqual({ action: "disconnect" });
-    expect(panel.textContent).toContain("标签页仍保留");
+    expect(document.querySelector('.app-notification [role="status"]')?.textContent).toContain(
+      "标签页仍保留",
+    );
     expect(document.activeElement).toBe(button("选择窗口"));
   } finally {
     await act(async () => root.unmount());
@@ -662,15 +670,17 @@ test("disconnecting an existing connection reports uncertainty until the host co
       reconnect.resolve({ state: "connected", origin: "https://example.test" }),
     );
     for (let attempt = 0; attempt < 2; attempt++) {
-      expect(panel.querySelector('[role="alert"]')?.textContent).toContain(
+      expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
         "无法确认共享是否已断开",
       );
-      expect(panel.textContent).not.toContain("已断开，标签页仍保留");
+      expect(document.querySelector('.app-notification [role="status"]')).toBeNull();
       expect(document.activeElement).toBe(button("重试断开"));
       await act(async () => button("重试断开").click());
     }
-    expect(panel.querySelector('[role="alert"]')).toBeNull();
-    expect(panel.textContent).toContain("已断开，标签页仍保留。远程调试设置不会自动恢复");
+    expect(document.querySelector('.app-notification [role="alert"]')).toBeNull();
+    expect(document.querySelector('.app-notification [role="status"]')?.textContent).toContain(
+      "已断开，标签页仍保留。远程调试设置不会自动恢复",
+    );
     expect(document.activeElement).toBe(button("选择窗口"));
   } finally {
     await act(async () => root.unmount());
@@ -821,7 +831,7 @@ test("extension bridge refreshes on window focus without competing with a pendin
     ]);
     await act(async () => revokeResult.reject(new Error("revoke unavailable")));
     expect(document.activeElement).toBe(refresh);
-    const stopWarning = section.querySelector('[role="alert"]')!;
+    const stopWarning = document.querySelector('.app-notification [role="alert"]')!;
     expect(stopWarning.textContent).toContain("未能确认共享已停止");
     expect(stopWarning.textContent).toContain("在 Chrome 扩展浮窗中选择「停止共享」");
     expect(section.textContent).not.toContain("打开 Chrome 扩展浮窗，选择「共享标签页」");
@@ -837,7 +847,7 @@ test("extension bridge refreshes on window focus without competing with a pendin
     await act(async () =>
       returnedStatus.resolve({ registration: "registered", share: "inactive" }),
     );
-    expect(section.querySelector('[role="alert"]')).toBeNull();
+    expect(document.querySelector('.app-notification [role="alert"]')).toBeNull();
     expect(section.textContent).toContain("打开 Chrome 扩展浮窗，选择「共享标签页」");
     expect(document.activeElement).toBe(installation);
 
@@ -849,7 +859,7 @@ test("extension bridge refreshes on window focus without competing with a pendin
     expect(section.textContent).toContain("停止全部共享");
     expect(section.textContent).toContain("关闭所有已共享的标签页");
     expect(section.textContent).not.toContain("打开 Chrome 扩展浮窗，选择「共享标签页」");
-    expect(section.querySelector('[role="alert"]')).toBeNull();
+    expect(document.querySelector('.app-notification [role="alert"]')).toBeNull();
 
     await act(async () => refresh.click());
     expect(request.manageChromiumBridge).toHaveBeenCalledTimes(5);

@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { locale } from "@codexbun/presentation/locale";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -124,7 +125,7 @@ export function DeviceStorageSettings() {
       </div>
       {loading && !report && <LoadingSkeleton scene="storage" label="正在统计文件大小" />}
       {loading && report && <LoadingSkeleton scene="control" label="正在刷新存储用量" />}
-      {error && <p role="alert">{error}</p>}
+      {error && <Notification type="error">{error}</Notification>}
       {report && (
         <>
           <div className="settings-center-form-row">

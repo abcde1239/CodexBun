@@ -107,7 +107,7 @@ export function DefaultComposerModelSettings({ workspacePath }: { workspacePath?
         <>
           <h3 id={headingId}>模型供应商</h3>
           {providerError ? (
-            <p role="alert">无法读取 CodexBun 供应商设置。</p>
+            <Notification type="error">无法读取 CodexBun 供应商设置。</Notification>
           ) : (
             isDesktop && <LoadingSkeleton scene="label" label="正在读取供应商" />
           )}

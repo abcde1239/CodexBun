@@ -68,17 +68,18 @@ export function ProjectsSettings({ projects }: { projects: SettingsProjectsAdapt
         )}
         <h3>已登记的项目</h3>
         <div className="settings-center-form-row">
-          <span className={projects.loadError ? "settings-center-error" : undefined} role="status">
-            {projects.loadError ||
-              (!projects.loaded ? (
-                <LoadingSkeleton scene="label" label="正在读取项目列表" />
-              ) : unavailable > 0 ? (
-                `已登记 ${projects.registeredCount} 个项目，其中 ${unavailable} 个当前无法读取。`
-              ) : projects.registeredCount === 0 ? (
-                "尚未登记项目。"
-              ) : (
-                `已登记 ${projects.registeredCount} 个项目。`
-              ))}
+          <span role="status">
+            {projects.loadError ? (
+              <Notification type="error">{projects.loadError}</Notification>
+            ) : !projects.loaded ? (
+              <LoadingSkeleton scene="label" label="正在读取项目列表" />
+            ) : unavailable > 0 ? (
+              `已登记 ${projects.registeredCount} 个项目，其中 ${unavailable} 个当前无法读取。`
+            ) : projects.registeredCount === 0 ? (
+              "尚未登记项目。"
+            ) : (
+              `已登记 ${projects.registeredCount} 个项目。`
+            )}
           </span>
           <SettingsIconButton
             disabled={Boolean(operation || (!projects.loaded && !projects.loadError))}

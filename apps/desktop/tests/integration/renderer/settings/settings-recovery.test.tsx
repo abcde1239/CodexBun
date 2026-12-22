@@ -55,7 +55,9 @@ test("a failed notification read can be retried without navigating or saving", a
     .mockRejectedValueOnce(Error("offline"))
     .mockResolvedValueOnce(defaultDesktopNotifications);
   await act(async () => root.render(<NotificationSettings />));
-  expect(el.querySelector('[role="alert"]')?.textContent).toContain("读取失败");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+    "读取失败",
+  );
   await act(async () =>
     el.querySelector<HTMLButtonElement>('button[aria-label="重新读取通知偏好"]')!.click(),
   );

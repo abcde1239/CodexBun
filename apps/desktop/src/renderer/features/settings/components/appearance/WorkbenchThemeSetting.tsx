@@ -674,11 +674,7 @@ export function WorkbenchThemeSetting() {
           </div>
         </fieldset>
       )}
-      {feedback?.place === "editor" && (
-        <p className="settings-center-error" role="alert">
-          {feedback.message}
-        </p>
-      )}
+      {feedback?.place === "editor" && <Notification type="error">{feedback.message}</Notification>}
     </section>
   );
 }

@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useEffect, useId, useRef, useState } from "react";
 import type {
@@ -95,9 +96,7 @@ export function ProjectlessDirectorySetting({
       </div>
       {error && (
         <div>
-          <p role="alert" className="settings-center-error">
-            {error}
-          </p>
+          <Notification type="error">{error}</Notification>
           <button
             className="settings-center-action"
             type="button"

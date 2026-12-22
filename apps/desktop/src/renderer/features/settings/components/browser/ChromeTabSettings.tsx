@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { getDesktopRpc, isDesktop } from "@renderer/services/platform/electrobun";
 import type { ChromeTabCommand, ChromeTabStatus } from "@shared/computer/chromeTab";
@@ -267,7 +268,9 @@ export function ChromeTabSettings() {
       )}
       {pending && <p role="status">{progress[pending]}</p>}
       {!status && !pending && !feedback && <p role="status">{progress.status}</p>}
-      {feedback && <p role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
+      {feedback && (
+        <Notification type={feedback.error ? "error" : "info"}>{feedback.text}</Notification>
+      )}
       {choosing && pending !== "disconnect" && (
         <fieldset className="chrome-tab-choices" disabled={!!pending}>
           <legend>{stageTitle}</legend>

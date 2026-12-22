@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
 import type { ChromiumBridgeCommand, ChromiumBridgeStatus } from "@shared/computer/chromiumBridge";
@@ -231,11 +232,11 @@ export function ChromiumBridgeSettings({ returnToComputer }: { returnToComputer?
         </details>
       )}
       {error && (
-        <p role="alert">
+        <Notification type="error">
           {error === "stop-unconfirmed"
             ? "未能确认共享已停止。" + stopInChrome
             : "Chrome 扩展管理操作失败，请刷新后重试。"}
-        </p>
+        </Notification>
       )}
     </section>
   );

@@ -438,8 +438,10 @@ export function ManageExtensions({
       )}
       <div role="tabpanel" aria-labelledby={`${id}-tab-${group}`} tabIndex={0}>
         {current.error && (
-          <p role="alert">
-            {current.catalog ? labels.stale : labels.unavailable}{" "}
+          <>
+            <Notification type="error">
+              {current.catalog ? labels.stale : labels.unavailable}
+            </Notification>
             <button
               type="button"
               onClick={() => {
@@ -449,7 +451,7 @@ export function ManageExtensions({
             >
               {labels.retry}
             </button>
-          </p>
+          </>
         )}
         {current.loading && !current.catalog && (
           <div role="status" aria-label={labels.loading}>

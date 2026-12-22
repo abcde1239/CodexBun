@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
 
@@ -92,7 +93,7 @@ export function ClearBrowserDialog({
           </span>
         </label>
       ))}
-      {error && <p role="alert">{error}</p>}
+      {error && <Notification type="error">{error}</Notification>}
       <div className="settings-organization-actions">
         <button className="settings-center-action" type="button" disabled={busy} onClick={onClose}>
           取消

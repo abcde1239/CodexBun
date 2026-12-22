@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useEffect, useRef, useState } from "react";
 import { SettingsSelectRow } from "../controls/SettingsSelectRow";
 import type {
@@ -83,9 +84,7 @@ export function WorktreeLocationSetting({
       )}
       {error && (
         <div>
-          <p role="alert" className="settings-center-error">
-            {error}
-          </p>
+          <Notification type="error">{error}</Notification>
           <button
             className="settings-center-action"
             type="button"

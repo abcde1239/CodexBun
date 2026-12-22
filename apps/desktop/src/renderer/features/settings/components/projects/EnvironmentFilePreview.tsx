@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useEffect, useState } from "react";
 import { SettingsSelect } from "../controls/SettingsSelect";
 import type { LocalPreparation } from "@shared/git/localChatWorktree";
@@ -101,7 +102,7 @@ function ProjectFiles({ path }: { path: string }) {
           <LoadingSkeleton scene="tree" label="正在读取文件列表" />
         </div>
       ) : !files ? (
-        <p role="alert">无法读取环境目录，请检查后刷新。</p>
+        <Notification type="error">无法读取环境目录，请检查后刷新。</Notification>
       ) : (
         <>
           {files.truncated && <p role="status">目录较大，仅显示部分环境文件。</p>}

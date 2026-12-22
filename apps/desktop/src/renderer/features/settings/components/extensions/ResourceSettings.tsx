@@ -249,9 +249,9 @@ function ResourceRows({
       )}
       {loading && catalog && <LoadingIndicator label={toolsMessages.refreshing} />}
       {error && (
-        <p className="resource-feedback" role="alert">
+        <Notification type="error">
           {catalog ? toolsMessages.refreshError : toolsMessages.readError}
-        </p>
+        </Notification>
       )}
       {!catalog && !error && (
         <div role="status" aria-label={toolsMessages.loading}>

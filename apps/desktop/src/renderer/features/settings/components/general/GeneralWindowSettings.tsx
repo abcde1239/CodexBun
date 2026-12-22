@@ -56,8 +56,8 @@ export function GeneralWindowSettings() {
         onChange={(value) => void save(value === "always")}
       />
       {error && (
-        <p className="settings-center-error" role="status">
-          {error}{" "}
+        <>
+          <Notification type="error">{error}</Notification>
           {confirm === undefined && (
             <button
               type="button"
@@ -70,7 +70,7 @@ export function GeneralWindowSettings() {
               {generalSettings.retry}
             </button>
           )}
-        </p>
+        </>
       )}
       <SettingsSwitchRow
         title={generalSettings.defaultFullView}

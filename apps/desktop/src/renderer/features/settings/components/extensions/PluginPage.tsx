@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingIndicator } from "@renderer/features/app/components/LoadingIndicator";
 import { ResourceIcon } from "@renderer/features/composer/components/resources/ResourceMention";
 import {
@@ -661,13 +662,11 @@ export function PluginPage({
                 <GallerySkeleton />
               ) : !detail ? (
                 <div className="plugin-read-error" role="status">
-                  <p>
-                    {result.error
-                      ? page.readError
-                      : detailRows.length > 1
-                        ? page.ambiguousPlugin
-                        : page.unavailablePlugin}
-                  </p>
+                  {result.error ? (
+                    <Notification type="error">{page.readError}</Notification>
+                  ) : (
+                    <p>{detailRows.length > 1 ? page.ambiguousPlugin : page.unavailablePlugin}</p>
+                  )}
                   {result.error && (
                     <button type="button" onClick={refreshCatalog}>
                       {retry}
@@ -873,14 +872,14 @@ export function PluginPage({
                 <GallerySkeleton />
               ) : !result.catalog ? (
                 <div className="plugin-read-error" role="status">
-                  <p>{page.readError}</p>
+                  <Notification type="error">{page.readError}</Notification>
                   <button type="button" onClick={refreshCatalog}>
                     {retry}
                   </button>
                 </div>
               ) : (
                 <>
-                  {result.error && <p role="status">{page.refreshError}</p>}
+                  {result.error && <Notification type="error">{page.refreshError}</Notification>}
                   {result.catalog.partial && !result.error && (
                     <p role="status">
                       {view === "market" ? page.partialMarketplace : page.partialCatalog}

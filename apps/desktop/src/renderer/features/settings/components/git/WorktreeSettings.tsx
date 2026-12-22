@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { SettingsIconButton } from "../controls/SettingsIconButton";
 import { SettingsSelect } from "../controls/SettingsSelect";
@@ -275,7 +276,7 @@ export function WorktreeSettings({
         />
       </div>
       {listError ? (
-        <p role="alert">{listError}</p>
+        <Notification type="error">{listError}</Notification>
       ) : !trees ? (
         <LoadingSkeleton scene="settings-list" label="正在读取工作树" />
       ) : (
@@ -352,11 +353,7 @@ export function WorktreeSettings({
       {(projects.blockedReason || busy || message) && (
         <p role="status">{projects.blockedReason || (busy ? "正在处理…" : message)}</p>
       )}
-      {error && (
-        <p className="settings-center-error" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <Notification type="error">{error}</Notification>}
     </section>
   );
 }

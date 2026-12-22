@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { locale } from "@codexbun/presentation/locale";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
@@ -333,7 +334,7 @@ export function ComputerStorageSettings() {
         <LoadingSkeleton scene="settings-list" label="正在读取应用组件与任务文件" />
       )}
       {inventory?.status === "unavailable" && (
-        <p role="alert">暂时无法核对文件占用，请刷新后重试。</p>
+        <Notification type="error">暂时无法核对文件占用，请刷新后重试。</Notification>
       )}
       {inventory && inventory.status !== "unavailable" && (
         <>
@@ -520,7 +521,7 @@ export function ComputerStorageSettings() {
           </div>
         </section>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <Notification type="error">{error}</Notification>}
       {(busy || notice) && (
         <p role="status">
           {busy

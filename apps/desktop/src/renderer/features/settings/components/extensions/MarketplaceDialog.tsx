@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingIndicator } from "@renderer/features/app/components/LoadingIndicator";
 import { pluginMessages } from "./pluginLocale";
 import { useId, useLayoutEffect, useRef, useState } from "react";
@@ -155,7 +156,7 @@ export function MarketplaceDialog({
             disabled={busy}
           />
         </label>
-        {error && <p role="alert">{error}</p>}
+        {error && <Notification type="error">{error}</Notification>}
         <div className="marketplace-dialog-actions">
           <button type="button" disabled={busy} onClick={dismiss}>
             {copy.cancel}

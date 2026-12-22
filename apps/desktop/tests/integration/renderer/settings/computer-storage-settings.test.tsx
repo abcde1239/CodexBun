@@ -162,7 +162,9 @@ test("a keyboard cancellation returns focus, and batch cleanup passes the previe
       }),
     );
     expect(host.textContent).toContain("已删除 1 项，释放 1 KiB");
-    expect(host.querySelector('[role="alert"]')!.textContent).toContain("可重新预览");
+    expect(document.querySelector('.app-notification [role="alert"]')!.textContent).toContain(
+      "可重新预览",
+    );
     expect(document.activeElement).toBe(button(host, "刷新应用组件与任务文件"));
     expect(button(host, "预览清理 临时截帧").disabled).toBe(false);
   } finally {
@@ -192,7 +194,7 @@ test("stale cleanup refreshes eligibility; retained records can be previewed onl
       inventory: inventory([{ ...entries.component, protection: "modified" }, entries.retained]),
     });
     await click(button(host, "确认清理"));
-    expect(host.querySelector('[role="alert"]')!.textContent).toContain(
+    expect(document.querySelector('.app-notification [role="alert"]')!.textContent).toContain(
       "清理预览已失效，未删除文件",
     );
     expect(button(host, "预览清理 窗口桥接").disabled).toBe(true);
@@ -248,7 +250,9 @@ test("a policy write uses the entered values and restores the acknowledged polic
       policy: { budgetMiB: 75, unusedDays: 30 },
     });
     expect(budget.value).toBe("100");
-    expect(host.querySelector('[role="alert"]')!.textContent).toContain("已恢复原设置");
+    expect(document.querySelector('.app-notification [role="alert"]')!.textContent).toContain(
+      "已恢复原设置",
+    );
   } finally {
     await cleanup();
   }

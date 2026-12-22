@@ -90,7 +90,9 @@ test("native config location remains accessible on an engine error and distingui
   });
   expect(localStorage.getItem("codexBun.permissions.defaultMode")).toBe("request-approval");
   localStorage.removeItem("codexBun.permissions.defaultMode");
-  expect(host.textContent).toContain("无法读取引擎配置");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+    "无法读取引擎配置",
+  );
   expect(reveal).not.toHaveBeenCalled();
   await click("在文件管理器中定位用户 config.toml");
   expect(host.textContent).toContain("未找到用户 config.toml");
@@ -210,7 +212,9 @@ test("a long-running background update stops polling and can re-read the complet
   await act(async () => {
     await vi.advanceTimersByTimeAsync(13 * 60_000);
   });
-  expect(host.textContent).toContain("状态刷新已暂停");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+    "状态刷新已暂停",
+  );
   const count = management.getCliUpdateState.mock.calls.length;
   await act(async () => {
     await vi.advanceTimersByTimeAsync(60_000);

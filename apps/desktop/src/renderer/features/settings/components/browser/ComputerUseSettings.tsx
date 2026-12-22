@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { computerApprovalCapabilityLabel } from "@codexbun/presentation/computerApproval";
 import { useEffect, useRef, useState } from "react";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
@@ -176,7 +177,7 @@ function GrantDialog({ onDismiss }: { onDismiss: () => void }) {
         />
       </div>
       <div className="computer-grants-list">
-        {error && <p role="alert">{error}</p>}
+        {error && <Notification type="error">{error}</Notification>}
         {!report && !error && (
           <LoadingSkeleton scene="settings-list" label="正在读取电脑任务授权" />
         )}
@@ -354,7 +355,7 @@ function ScopedWindowSettings() {
       />
       {error ? (
         <>
-          <p role="alert">{error}</p>
+          <Notification type="error">{error}</Notification>
           <button
             type="button"
             className="settings-center-action"
@@ -381,6 +382,7 @@ function ScopedWindowSettings() {
 function CurrentComputerTask() {
   const [current, setCurrent] = useState<{ id: string } | null>();
   const [message, setMessage] = useState("");
+  const [stopFailed, setStopFailed] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [statusError, setStatusError] = useState(false);
   const lastStopped = useRef<string>(undefined);
@@ -416,6 +418,7 @@ function CurrentComputerTask() {
   async function stop() {
     if (!current || stopping) return;
     setStopping(true);
+    setStopFailed(false);
     setMessage("");
     try {
       const rpc = await getDesktopRpc();
@@ -424,7 +427,7 @@ function CurrentComputerTask() {
       setCurrent((latest) => (latest?.id === current.id ? null : latest));
       setMessage(stopped ? "已请求停止电脑任务。" : "这项电脑任务已结束。");
     } catch {
-      setMessage("未能停止任务，请重试。");
+      setStopFailed(true);
     } finally {
       setStopping(false);
     }
@@ -453,7 +456,8 @@ function CurrentComputerTask() {
           </button>
         )}
       </div>
-      {message && <p role="status">{message}</p>}
+      {message && <Notification>{message}</Notification>}
+      {stopFailed && <Notification type="error">未能停止任务，请重试。</Notification>}
     </section>
   );
 }

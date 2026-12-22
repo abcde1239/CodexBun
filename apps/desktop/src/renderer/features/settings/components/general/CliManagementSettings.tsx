@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useEffect, useRef, useState } from "react";
 import type { CliUpdateState } from "@shared/app/cliManagement";
@@ -165,9 +166,9 @@ export function CliManagementSettings({ onSuccess }: Props) {
         </div>
       </div>
       {(error || state?.phase === "error") && (
-        <p className="settings-center-error" role="alert">
+        <Notification type="error">
           {error || state?.error || "托管更新失败，请重试。"}
-        </p>
+        </Notification>
       )}
       {error && (
         <button

@@ -116,8 +116,8 @@ export function NotificationSettings() {
         </>
       )}
       {error && (
-        <div className="settings-center-form-row">
-          <p role="alert">{error}</p>
+        <>
+          <Notification type="error">{error}</Notification>
           {!preferences && (
             <SettingsIconButton
               icon="refresh"
@@ -128,7 +128,7 @@ export function NotificationSettings() {
               }}
             />
           )}
-        </div>
+        </>
       )}
       <h3>侧栏通知</h3>
       <SettingsSwitchRow
