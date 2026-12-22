@@ -168,8 +168,7 @@ test.each([true, false])(
   async (allowed) => {
     confirm.mockResolvedValue(allowed);
     const engine = await fixture();
-    expect(engine.threadInstructions).toContain("Fixture project instructions.");
-    expect(engine.threadInstructions).toContain("Use the shell for ordinary commands");
+    expect(engine.threadInstructions).toBe("Fixture project instructions.");
     engine.ask("once", {
       proposedExecpolicyAmendment: ["fixture"],
       availableDecisions: [

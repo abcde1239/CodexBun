@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { DesktopToolError } from "../../platform/toolContract.ts";
 import { MissingExecutionContext, openPipe, type Send } from "./cdp.ts";
 import type { ComputerActionGuard } from "../computer/windowRequest.ts";
-import { changed, DialogPaused, invalid, notAllowed, stopped } from "./errors.ts";
+import { changed, DialogPaused, DocumentReplaced, invalid, notAllowed, stopped } from "./errors.ts";
 import {
   inspectedStyleProperties,
   projectBrowserStyles,
@@ -68,7 +68,11 @@ function readExpression(operation: ReadOperation, installed: ReadonlySet<FixedRe
 
 type Target = { targetId: string; type: string; url: string; title: string; subtype?: string };
 
-export async function openBrowser(options: Parameters<typeof openPipe>[0], signal: AbortSignal) {
+export async function openBrowser(
+  options: Parameters<typeof openPipe>[0],
+  signal: AbortSignal,
+  markLaunchDispatched?: () => void,
+) {
   type Tab = { id: string; session: string };
   type Dialog = {
     id: string;
@@ -124,7 +128,7 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
     listedRecoveryTabs.clear();
     preparedRead = undefined;
   };
-  const pipe = await openPipe(options, signal, (method, params, sessionId) => {
+  function onEvent(method: string, params: Record<string, unknown>, sessionId?: string) {
     const tab = selected;
     if (!tab) return;
     if (
@@ -181,12 +185,15 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
         dialog = undefined;
       }
     }
-  });
+  }
+  const pipe = await openPipe(options, signal, onEvent, markLaunchDispatched);
   void pipe.exited.then(() => handoffWait?.stop.abort());
   const dialogState = () => dialog && { dialog_id: dialog.id, tab_id: dialog.tab.id };
-  const send: Send = async (method, params, session) => {
+  const send: Send = async (method, params, session, markDispatched) => {
     if (dialog && session === dialog.tab.session) throw new DialogPaused();
-    return pipe.send(method, params, session);
+    return markDispatched
+      ? pipe.send(method, params, session, markDispatched)
+      : pipe.send(method, params, session);
   };
   const getTargets = async () =>
     (await send<{ targetInfos: Target[] }>("Target.getTargets")).targetInfos;
@@ -204,6 +211,7 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
     id: string,
     dispatch?: () => void,
     revalidateSelection?: () => Promise<void>,
+    markDispatched?: () => void,
   ) {
     if (dialog) throw new DialogPaused();
     if (!(await getTabs()).some((tab) => tab.targetId === id)) throw notAllowed();
@@ -231,7 +239,8 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
       await send("Target.detachFromTarget", { sessionId: previous.session }).catch(() => {});
     await send("Page.enable", {}, sessionId);
     if (dialog) throw new DialogPaused();
-    await send("Target.activateTarget", { targetId: id });
+    dispatch?.();
+    await send("Target.activateTarget", { targetId: id }, undefined, markDispatched);
   }
   async function active() {
     const tab = selected;
@@ -267,7 +276,7 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
   const sameDocument = (left: Frame, right: Frame) =>
     left.id === right.id && left.loaderId === right.loaderId && left.url === right.url;
   async function assertDocument(tab: Selected, expected: Frame) {
-    if (!sameDocument(expected, await frame(tab))) throw stopped();
+    if (!sameDocument(expected, await frame(tab))) throw new DocumentReplaced();
   }
   async function windowFor(tab: Tab) {
     const { windowId, bounds } = await send<{
@@ -362,6 +371,7 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
     expected?: Frame,
     worldName = "codexbun-browser",
     dispatch?: () => void,
+    markDispatched?: () => void,
   ) {
     tab ??= await active();
     const before = await frame(tab);
@@ -385,6 +395,7 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
       "Runtime.evaluate",
       { expression, contextId: executionContextId, returnByValue: true, awaitPromise: true },
       tab.session,
+      markDispatched,
     );
     await assertDocument(tab, before);
     if (exceptionDetails) throw new DesktopToolError("invalid_arguments");
@@ -453,7 +464,7 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
     const before = await frame(tab);
     const previous = preparedRead;
     preparedRead = undefined;
-    if (!sameDocument(expected, before)) throw stopped();
+    if (!sameDocument(expected, before)) throw new DocumentReplaced();
     const cached =
       before.loaderId && previous?.tab === tab && sameDocument(previous.frame, before)
         ? previous
@@ -517,7 +528,12 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
       return read(undefined, true);
     }
   }
-  async function navigate(url: string, expected?: Frame, dispatch?: () => void) {
+  async function navigate(
+    url: string,
+    expected?: Frame,
+    dispatch?: () => void,
+    markDispatched?: () => void,
+  ) {
     const tab = await active();
     invalidateEnvironment();
     preparedRead = undefined;
@@ -528,7 +544,7 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
       loaderId?: string;
       errorText?: string;
       isDownload?: boolean;
-    }>("Page.navigate", { url }, tab.session);
+    }>("Page.navigate", { url }, tab.session, markDispatched);
     if (result.errorText || result.isDownload) throw stopped();
     const dest = await frame(tab);
     if (dest.id !== result.frameId || (result.loaderId && dest.loaderId !== result.loaderId))
@@ -543,6 +559,7 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
     tab?: Selected,
     document?: Frame,
     dispatch?: () => void,
+    markDispatched?: () => void,
   ) {
     tab ??= await active();
     const before = document ?? (await frame(tab));
@@ -558,6 +575,7 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
       "Input.dispatchMouseEvent",
       { type: "mousePressed", button: "left", buttons: 1, x, y, clickCount: 1 },
       tab.session,
+      markDispatched,
     );
     await send(
       "Input.dispatchMouseEvent",
@@ -625,6 +643,7 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
     before: Frame | undefined,
     guard?: () => void,
     dispatch?: () => void,
+    markDispatched?: () => void,
   ) {
     const tab = await active();
     before ??= await frame(tab);
@@ -637,6 +656,7 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
         "Input.dispatchMouseEvent",
         { type, ...point, buttons, ...(button && { button, clickCount: 1 }) },
         tab.session,
+        markDispatched,
       );
     dispatch?.();
     try {
@@ -734,6 +754,8 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
     const destination =
       entry.action === "new_tab" || entry.action === "goto_url" ? pageOrigin(entry.url) : undefined;
     if (lostTabId) throw notAllowed();
+    if (!selected && entry.action === "page_info")
+      throw new DesktopToolError("browser_running_no_selected_page");
     if (entry.action === "new_tab" || (!selected && entry.action === "goto_url")) {
       return {
         binding: {
@@ -853,9 +875,10 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
     entry: BrowserAction,
     expected?: Frame,
     expectedDialog?: Dialog,
-    readGuard?: ComputerActionGuard,
+    actionGuard?: ComputerActionGuard,
     dispatch?: () => void,
     revalidateSelection?: () => Promise<void>,
+    markDispatched?: () => void,
   ): Promise<{ value: unknown; image?: string; screenKey?: string }> {
     assertTab(entry);
     if (dialog && !isDialogAction(entry)) throw new DialogPaused();
@@ -904,6 +927,7 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
                   ...(entry.text !== undefined && { promptText: entry.text }),
                 },
                 expectedDialog.tab.session,
+                markDispatched,
               ),
               receipt.promise,
             ]),
@@ -935,13 +959,13 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
         };
       }
       case "select_tab":
-        await select(entry.tab_id, dispatch, revalidateSelection);
+        await select(entry.tab_id, dispatch, revalidateSelection, markDispatched);
         return { value: { tab_id: entry.tab_id } };
       case "goto_url":
       case "new_tab": {
         if (lostTabId) throw changed();
         if (entry.action === "goto_url" && selected)
-          return { value: await navigate(entry.url, expected, dispatch) };
+          return { value: await navigate(entry.url, expected, dispatch, markDispatched) };
         const tabs = pageTargets(await refreshTargetLoss());
         if (lostTabId) throw changed();
         const reuseBlankTab =
@@ -952,49 +976,61 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
         if (!reuseBlankTab) dispatch?.();
         const tab = reuseBlankTab
           ? tabs[0]
-          : await send<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
-        await select(tab.targetId, dispatch);
-        return { value: await navigate(entry.url, undefined, dispatch) };
+          : await send<{ targetId: string }>(
+              "Target.createTarget",
+              { url: "about:blank" },
+              undefined,
+              markDispatched,
+            );
+        await select(tab.targetId, dispatch, undefined, markDispatched);
+        return { value: await navigate(entry.url, undefined, dispatch, markDispatched) };
       }
 
       case "wait_for_element":
-        return { value: await waitForElement(entry, expected, readGuard) };
+        return { value: await waitForElement(entry, expected, actionGuard) };
       case "wait_for_load":
         for (let poll = 0, retryBudget = 1; poll < 100; poll++) {
-          readGuard?.();
+          actionGuard?.();
           const ready =
             (await evaluateRead(
               { kind: "ready" },
               expected,
-              readGuard,
+              actionGuard,
               () => retryBudget-- > 0,
             )) === "complete";
-          readGuard?.();
+          actionGuard?.();
           if (ready) return { value: { ready: true } };
           await delay(100, undefined, { signal });
         }
         throw stopped();
       case "page_info":
-        return { value: await evaluateRead({ kind: "page" }, expected, readGuard) };
+        return { value: await evaluateRead({ kind: "page" }, expected, actionGuard) };
       case "extract":
         return {
           value: await evaluateRead(
             { kind: "extract", offset: entry.offset, limit: entry.limit },
             expected,
-            readGuard,
+            actionGuard,
           ),
         };
       case "workflow":
-        return { value: await executeWorkflow(entry, expected, readGuard) };
+        return { value: await executeWorkflow(entry, expected, actionGuard) };
       case "js": {
         const tab = selected;
         if (!tab || !expected) throw stopped();
         const current = documentEnvironment(tab, expected);
         try {
-          const value = await evaluate(entry.expression, tab, expected, current.scriptWorld, () => {
-            if (environment !== current || selected !== tab) throw stopped();
-            dispatch?.();
-          });
+          const value = await evaluate(
+            entry.expression,
+            tab,
+            expected,
+            current.scriptWorld,
+            () => {
+              if (environment !== current || selected !== tab) throw stopped();
+              dispatch?.();
+            },
+            markDispatched,
+          );
           if (environment !== current || selected !== tab) throw stopped();
           return { value };
         } catch (error) {
@@ -1007,8 +1043,8 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
         const tab = await active();
         const before = expected ?? (await frame(tab));
         if (entry.viewport_id)
-          await verifiedPoints(tab, before, entry.viewport_id, [entry], readGuard);
-        return { value: await clickAt(entry.x, entry.y, tab, before, dispatch) };
+          await verifiedPoints(tab, before, entry.viewport_id, [entry], actionGuard);
+        return { value: await clickAt(entry.x, entry.y, tab, before, dispatch, markDispatched) };
       }
       case "drag":
       case "move_path":
@@ -1018,8 +1054,9 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
             entry.viewport_id,
             entry.path,
             expected,
-            readGuard,
+            actionGuard,
             dispatch,
+            markDispatched,
           ),
         };
       case "inspect_styles": {
@@ -1063,6 +1100,8 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
       case "click": {
         const tab = await active();
         const before = expected ?? (await frame(tab));
+        // Scroll and focus/select can change the page. Track their writes separately
+        // from the session's final mouse or text dispatch, which may never follow.
         const point = await evaluate<{ x: number; y: number } | null>(
           `(() => {
           const node = document.querySelector(${JSON.stringify(entry.selector)});
@@ -1075,9 +1114,12 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
         })()`,
           tab,
           before,
+          undefined,
+          actionGuard,
+          markDispatched,
         );
         if (!point) throw notAllowed();
-        return { value: await clickAt(point.x, point.y, tab, before, dispatch) };
+        return { value: await clickAt(point.x, point.y, tab, before, dispatch, markDispatched) };
       }
       case "fill_input": {
         const tab = await active();
@@ -1097,16 +1139,21 @@ export async function openBrowser(options: Parameters<typeof openPipe>[0], signa
         })()`,
           tab,
           before,
+          undefined,
+          actionGuard,
+          markDispatched,
         );
         if (!focused) throw notAllowed();
         await assertDocument(tab, before);
         dispatch?.();
-        if (entry.text) await send("Input.insertText", { text: entry.text }, tab.session);
+        if (entry.text)
+          await send("Input.insertText", { text: entry.text }, tab.session, markDispatched);
         else {
           await send(
             "Input.dispatchKeyEvent",
             { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 },
             tab.session,
+            markDispatched,
           );
           await send(
             "Input.dispatchKeyEvent",

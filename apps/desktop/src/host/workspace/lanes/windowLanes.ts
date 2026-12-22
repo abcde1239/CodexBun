@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { InterruptTurn } from "@shared/conversation/conversation.ts";
+import type { DesktopChildReceipt } from "@shared/settings/programming.ts";
 import type { WorkspacePickerSelection } from "@shared/workspace/workspace.ts";
-import { DesktopToolError } from "../../platform/toolContract.ts";
+import { DesktopToolError, type DesktopToolRequest } from "../../platform/toolContract.ts";
 import { releaseResources } from "../../platform/storage/resourceCleanup.ts";
 import type { ThreadStore } from "../threads/store/threadStore.ts";
 import type { PausedQueueBackups } from "../turns/messageQueue.ts";
@@ -261,19 +262,31 @@ export function createWindowLanes({
     return (lane.closing ??= lane.host.close().finally(() => lanes.delete(lane)));
   }
 
-  async function startDesktopChild(path: string, prompt: string, signal: AbortSignal) {
+  async function startDesktopChild(
+    path: string,
+    prompt: string,
+    signal: AbortSignal,
+    dispatch?: Pick<DesktopToolRequest, "enableDispatchTracking" | "markDispatched">,
+  ) {
+    dispatch?.enableDispatchTracking?.();
     assertOpen();
     signal.throwIfAborted();
     if (lanes.size >= MAX_LANES) throw new DesktopToolError("busy");
     index.projectThreads(path, { forNavigation: true });
     const requestId = randomUUID();
-    const receipt = Promise.withResolvers<{ threadId: string; started: boolean }>();
+    const receipt = Promise.withResolvers<DesktopChildReceipt>();
+    let createdThreadId: string | undefined;
+    let rejectedBeforeSend = false;
     const lane = makeLane(false, {
       path,
       prompt,
-      onEvent({ requestId: id, event }) {
-        if (id === requestId && event.type === "turn")
-          receipt.resolve({ threadId: event.threadId, started: true });
+      onEvent({ requestId: id, workspacePath, event }) {
+        if (id !== requestId || workspacePath !== path) return;
+        if (event.type === "thread") createdThreadId = event.threadId;
+        if (event.type === "turn") receipt.resolve({ threadId: event.threadId, started: true });
+        if (event.type === "error")
+          rejectedBeforeSend =
+            event.submissionRejected === true && !event.confirmedFailure && !event.recoveryStatus;
       },
     });
     const abort = () => {
@@ -282,11 +295,29 @@ export function createWindowLanes({
     };
     signal.addEventListener("abort", abort, { once: true });
     try {
-      const done = lane.host.concurrency.startBackgroundChat(path, requestId, prompt);
-      void done.then(() => {
-        if (lane.pin) receipt.resolve({ threadId: lane.pin.threadId, started: false });
-        else receipt.reject(new Error("未能创建后台聊天。"));
-      }, receipt.reject);
+      const done = lane.host.concurrency.startBackgroundChat(path, requestId, prompt, () => {
+        assertOpen();
+        signal.throwIfAborted();
+        dispatch?.markDispatched?.();
+      });
+      const settle = (error?: unknown) => {
+        const threadId = createdThreadId ?? lane.pin?.threadId;
+        if (!threadId) {
+          receipt.reject(error ?? new Error("未能创建后台聊天。"));
+          return;
+        }
+        // Thread creation is not evidence that turn/start was accepted or rejected.
+        receipt.resolve(
+          rejectedBeforeSend ? { threadId, started: false } : { threadId, delivery: "unconfirmed" },
+        );
+      };
+      void done.then(
+        () => settle(),
+        (error: unknown) => {
+          settle(error);
+          if (lane !== selected) void retire(lane).catch(() => {});
+        },
+      );
       return await receipt.promise;
     } catch (error) {
       if (lane !== selected) void retire(lane).catch(() => {});

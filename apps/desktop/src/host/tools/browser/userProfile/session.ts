@@ -47,7 +47,7 @@ import {
 const selectionGuidance =
   "Window order does not identify the account. Unknown does not mean signed out. Chrome profile sign-in does not verify website sign-in or input readiness.";
 const multichoiceGuidance =
-  "Before navigating, reverify the chosen window with discover and its exact pid and window_id.";
+  "Multiple candidates do not establish a selected window. Before page_info or goto_url, reverify the chosen window with discover and its exact pid and window_id.";
 const recoveryGuidance: Record<ChromeLaunchRecovery["kind"], string> = {
   picker:
     "If a picker is returned, inspect that exact pid and window_id with computer_use.capture (mode ax) if more evidence is needed. Then use launch with the chosen card’s profileIndex (starting at 1) or its verified profileSide. If no picker target was returned, use launch without a selection to check the existing picker again. Do not click the picker directly or substitute a different window.",
@@ -74,6 +74,8 @@ type DailyActionPlan = {
 };
 type Authorization = {
   guard?: ComputerApprovalGuard;
+  markDispatched?: () => void;
+  releaseDispatchTracking?: () => void;
   launchPlan?: DailyLaunchPlan;
   authorizeShared?: (target: ComputerTarget) => Promise<ComputerApprovalGuard | undefined>;
 };
@@ -84,6 +86,7 @@ const json = (value: unknown) => new ComputerObservation(JSON.stringify(value));
 export function createDailyBrowser(options: Options) {
   const connections = createDailyChromeConnections();
   let closed = false;
+  let preflightSeen = false;
   let discovered = new Set<string>();
   let candidates = new Set<string>();
   const ledger = options.navigationLedger ?? createNavigationLedger();
@@ -164,7 +167,13 @@ export function createDailyBrowser(options: Options) {
     visual = { window, page };
   }
 
-  function requireActionTarget(request: DailyBrowserRequest) {
+  function requireActionTarget(request: DailyBrowserRequest, firstPreflight = false) {
+    // Only the first preflight can explain a missing prerequisite without exposing
+    // failed, conflicting, or revoked window evidence. Revalidation stays opaque.
+    const unverifiedTarget = () =>
+      firstPreflight && (request.action === "page_info" || request.action === "discover")
+        ? new DesktopToolError("daily_chrome_window_unverified")
+        : stopped();
     const requiredWindow = launchState?.status === "confirmed" ? launchState.window : undefined;
     if (request.action === "open_url" || request.action === "page_info") {
       const id = key(request);
@@ -172,11 +181,12 @@ export function createDailyBrowser(options: Options) {
         (!discovered.has(id) && !(request.action === "page_info" && visual?.window === id)) ||
         (launchState && (!requiredWindow || key(requiredWindow) !== id))
       )
-        throw stopped();
+        throw unverifiedTarget();
     }
     if (request.action === "discover" && request.pid !== undefined) {
       const id = key(request);
-      if (!candidates.has(id) || (requiredWindow && key(requiredWindow) !== id)) throw stopped();
+      if (!candidates.has(id) || (requiredWindow && key(requiredWindow) !== id))
+        throw unverifiedTarget();
     }
     if (
       request.action === "launch" &&
@@ -206,7 +216,9 @@ export function createDailyBrowser(options: Options) {
   function preflight(request: DailyBrowserRequest): DailyActionPlan {
     if (closed) throw stopped();
     if (running) throw new DesktopToolError("busy");
-    requireActionTarget(request);
+    const firstPreflight = !preflightSeen;
+    preflightSeen = true;
+    requireActionTarget(request, firstPreflight);
     const choice =
       request.action === "launch" ? (request.profileIndex ?? request.profileSide) : undefined;
     const picker = choice === undefined ? undefined : pickerTarget(choice);
@@ -249,6 +261,7 @@ export function createDailyBrowser(options: Options) {
           authorization.authorizeShared,
           signal,
           guard,
+          authorization.releaseDispatchTracking,
         );
       if (!authorization.guard) throw unavailable();
       plan.revalidate();
@@ -317,6 +330,7 @@ export function createDailyBrowser(options: Options) {
               discovered.clear();
               candidates.clear();
               launchState = { status: "unconfirmed", recovery };
+              authorization.markDispatched?.();
             },
             choice,
             retry,
@@ -407,6 +421,7 @@ export function createDailyBrowser(options: Options) {
             ledger,
             (page) => confirmVisual(request, page),
             options.waitForForegroundIdle ?? waitForForegroundIdle,
+            authorization.markDispatched,
           );
         }
         const { windows, unverified } = await inspectWindows(
@@ -488,6 +503,7 @@ async function sharedMetadata(
   authorize: Authorization["authorizeShared"],
   signal: AbortSignal,
   check: ComputerApprovalGuard,
+  releaseDispatchTracking?: () => void,
 ) {
   if (!shared || !authorize) throw unavailable();
   const surface = shared(signal);
@@ -509,6 +525,7 @@ async function sharedMetadata(
       approved?.();
     };
     guard();
+    releaseDispatchTracking?.();
     await surface.open(target.id, guard);
     if ((await surface.currentOrigin?.()) !== origin) throw stopped();
     guard();

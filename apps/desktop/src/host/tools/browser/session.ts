@@ -4,12 +4,13 @@ import { setTimeout as delay } from "node:timers/promises";
 import {
   ComputerObservation,
   DesktopToolError,
+  desktopToolErrorMessage,
   isComputerAuthorizationBlocked,
   type ComputerScreen,
 } from "../../platform/toolContract.ts";
 import type { ComputerActionGuard } from "../computer/windowRequest.ts";
 import { effectOutcome } from "../observation/outcome.ts";
-import { changed, DialogPaused, invalid, notAllowed, stopped } from "./errors.ts";
+import { changed, DialogPaused, DocumentReplaced, invalid, notAllowed, stopped } from "./errors.ts";
 import { openBrowser } from "./page.ts";
 import {
   assertedCurrentTab,
@@ -38,6 +39,7 @@ function launchPlan(actions: readonly BrowserAction[]) {
   if (first.action === "new_tab" || first.action === "goto_url")
     return { end: observationEnd(actions, 1), origin: pageOrigin(first.url) };
   if (first.action === "list_tabs") return { end: 1, origin: undefined };
+  if (first.action === "page_info") throw new DesktopToolError("browser_no_selected_page");
   // No tab is selected until an explicit navigation. Do not request launch for
   // a command that needs a document before it can run.
   throw notAllowed();
@@ -118,12 +120,16 @@ export function createBrowser() {
         allocated.add(request.session);
         const controller = new AbortController();
         const exited = new AbortController();
+        const settings = { headed, profile, sessionId: randomUUID() };
+        approvals.releaseDispatchTracking?.();
         session = {
           exited: exited.signal,
           headed,
           profile,
           controller,
-          browser: openBrowser({ headed, profile, sessionId: randomUUID() }, controller.signal),
+          browser: approvals.markDispatched
+            ? openBrowser(settings, controller.signal, approvals.markDispatched)
+            : openBrowser(settings, controller.signal),
           running: false,
           screenEpoch: 0,
         };
@@ -172,6 +178,7 @@ export function createBrowser() {
       };
       lifetime.addEventListener("abort", abortNative, { once: true });
       let index = 0;
+      let groupPreflight = false;
       let dispatched = false;
       let dispatchGuard: ComputerActionGuard | undefined;
       let uncertain = false;
@@ -188,6 +195,7 @@ export function createBrowser() {
         if (handoff) {
           inFlight = true;
           if (active.attemptedScript) throw stopped();
+          approvals.releaseDispatchTracking?.();
           await browser.handoff(handoff.tab_id, lifetime, approvals.confirmHandoff!);
           lifetime.throwIfAborted();
           active.screenEpoch++;
@@ -219,6 +227,7 @@ export function createBrowser() {
             ? observationEnd(request.actions, index)
             : index + 1;
           const entries = request.actions.slice(index, end);
+          groupPreflight = entries.length > 1;
           inFlight = true;
           const { binding, expected, origin, expectedDialog } = await browser.actionTarget(
             entries,
@@ -252,6 +261,7 @@ export function createBrowser() {
             await binding?.revalidate();
             lifetime.throwIfAborted();
             guard?.();
+            groupPreflight = false;
             const entry = request.actions[index]!;
             if (
               entry.action === "select_tab" ||
@@ -268,17 +278,22 @@ export function createBrowser() {
             dispatchGuard = guard || undefined;
             if (workflowBudget)
               budgetTimer = setTimeout(() => workflowBudget.abort(), 20_000).unref();
+            approvals.releaseDispatchTracking?.();
+            const checkAction = () => {
+              lifetime.throwIfAborted();
+              guard?.();
+            };
             const result = await browser.execute(
               entry,
               expected,
               expectedDialog,
-              guard || undefined,
+              checkAction,
               () => {
-                lifetime.throwIfAborted();
-                guard?.();
+                checkAction();
                 dispatched = true;
               },
               entry.action === "select_tab" ? binding?.revalidate : undefined,
+              approvals.markDispatched,
             );
             guard?.();
             if (lifetime.aborted || active.controller.signal.aborted) throw stopped();
@@ -445,6 +460,17 @@ export function createBrowser() {
             "reset",
           );
         }
+        // A stale read is not a broken pipe. Discard the result and require a new
+        // observation with its own authorization before permitting input.
+        if (
+          error instanceof DocumentReplaced &&
+          request.actions.length === 1 &&
+          interruptedAction === "page_info"
+        ) {
+          active.needsObservation = true;
+          active.screenEpoch++;
+          throw changed();
+        }
         if (!(error instanceof DesktopToolError)) {
           stop();
           throw new DesktopToolError("unavailable");
@@ -463,8 +489,16 @@ export function createBrowser() {
             request.session,
             results,
             undefined,
-            error.message,
-            { ...settings, ...effectOutcome("refused"), do_not_replay: true },
+            desktopToolErrorMessage(error.code) ?? desktopToolErrorMessage("unavailable"),
+            {
+              ...settings,
+              // Shared preflight can reject any member before the first read starts.
+              ...(!groupPreflight && { interrupted_action: interruptedAction }),
+              skipped_actions: request.actions
+                .slice(groupPreflight ? index : index + 1)
+                .map(({ action }) => action),
+              do_not_replay: true,
+            },
             switched ? "reset" : undefined,
           );
         throw error;

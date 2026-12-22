@@ -2,7 +2,10 @@ import { resolve } from "node:path";
 import { connectNativeTransport } from "@host/platform/windows/cua/nativeTransport.ts";
 import { parseNativeToolReply } from "@host/platform/windows/cua/nativeReply.ts";
 import { expect, test, vi } from "vite-plus/test";
-import { prepareDesktopToolSpecs } from "@host/codex/turns/desktopToolProtocol.ts";
+import {
+  createDesktopToolTurn,
+  prepareDesktopToolSpecs,
+} from "@host/codex/turns/desktopToolProtocol.ts";
 import {
   ComputerObservation,
   DesktopToolError,
@@ -104,6 +107,8 @@ function setup(
       const guard = await approval.launch(settings, initialActions, "https://example.test", signal);
       signal.throwIfAborted();
       guard?.();
+      approval.releaseDispatchTracking?.();
+      approval.markDispatched?.();
       backends.browser.execute(args);
       return new ComputerObservation("page");
     },
@@ -213,7 +218,11 @@ test.each(["cancel", "deny"])(
     const { call, controller, authorize } = setup();
     const gate = Promise.withResolvers<void>();
     authorize.mockImplementationOnce(() => gate.promise);
-    const pending = call(web);
+    const markDispatched = vi.fn();
+    const releaseDispatchTracking = vi.fn();
+    const enableDispatchTracking = vi.fn(() => releaseDispatchTracking);
+    const request = { ...web, markDispatched, enableDispatchTracking };
+    const pending = call(request);
     await expect(call(native)).rejects.toMatchObject({ code: "busy" });
     if (kind === "cancel") {
       controller.abort();
@@ -223,8 +232,68 @@ test.each(["cancel", "deny"])(
     await expect(call(native)).rejects.toBeDefined();
     expect(backends.native.call).not.toHaveBeenCalled();
     expect(backends.browser.execute).not.toHaveBeenCalled();
+    expect(markDispatched).not.toHaveBeenCalled();
+    expect(enableDispatchTracking).toHaveBeenCalledOnce();
+    expect(releaseDispatchTracking).not.toHaveBeenCalled();
   },
 );
+
+test("forwards the browser dispatch marker only after approval and only once per tool call", async () => {
+  const { call, authorize, turn } = setup();
+  const gate = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const markDispatched = vi.fn();
+  authorize.mockImplementationOnce(() => {
+    started.resolve();
+    return gate.promise;
+  });
+  backends.browser.call.mockImplementationOnce(
+    async (_args, signal: AbortSignal, approval: BrowserApprovals) => {
+      await approval.launch(settings, initialActions, "https://example.test", signal);
+      approval.markDispatched?.();
+      approval.markDispatched?.();
+      return new ComputerObservation("page");
+    },
+  );
+  const request = { ...web, markDispatched };
+  try {
+    const pending = call(request);
+    await started.promise;
+    expect(markDispatched).not.toHaveBeenCalled();
+    gate.resolve();
+    await pending;
+    expect(markDispatched).toHaveBeenCalledOnce();
+  } finally {
+    turn.close();
+  }
+});
+
+test("an ordinary native launch opts in before approval without claiming a dispatch on cancellation", async () => {
+  const { call, controller, authorize } = setup();
+  const gate = Promise.withResolvers<void>();
+  const waiting = Promise.withResolvers<void>();
+  const enableDispatchTracking = vi.fn();
+  const markDispatched = vi.fn();
+  authorize.mockImplementationOnce(() => {
+    expect(enableDispatchTracking).toHaveBeenCalledOnce();
+    waiting.resolve();
+    return gate.promise;
+  });
+  const pending = call({
+    ...native,
+    arguments: { action: "launch_app", app: "Calculator" },
+    enableDispatchTracking,
+    markDispatched,
+  });
+  const stopped = expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  await waiting.promise;
+  expect(markDispatched).not.toHaveBeenCalled();
+  controller.abort();
+  gate.resolve();
+  await stopped;
+  expect(markDispatched).not.toHaveBeenCalled();
+  expect(backends.native.call).not.toHaveBeenCalled();
+});
 
 test("native input without an active capture returns a refusal before approval or driver acquisition", async () => {
   const real = await vi.importActual<typeof import("@host/tools/computer/nativeSession.ts")>(
@@ -489,12 +558,80 @@ test("an unverified exact native window stops before approval or driver acquisit
       call({ ...native, arguments: { action: "capture", mode: "ax", pid: 1, window_id: 2 } }),
     ).rejects.toMatchObject({
       code: "changed",
-      message: expect.stringContaining("Refresh its state"),
+      message: "The target changed.",
     });
     expect(verifyWindow).toHaveBeenCalledExactlyOnceWith(1, 2);
     expect(authorize).not.toHaveBeenCalled();
     expect(resolveDriver).not.toHaveBeenCalled();
   } finally {
+    turn.close();
+  }
+});
+
+test("initial computer validation returns fixed binding facts before scheduling or driver access", async () => {
+  const exclusive = vi.fn<ComputerRuntime["exclusive"]>((signal, run) => run(signal));
+  const { call, turn, authorize, resolveDriver, controller } = setup(undefined, exclusive);
+  const tools = createDesktopToolTurn(
+    web.threadId,
+    new Set([web.name, native.name]),
+    (request, signal) => turn.step(request, signal),
+  );
+  tools.bind(web.turnId);
+  const page_id = "c".repeat(32);
+  const window_title = "private caption";
+  const extract = [{ action: "extract", page_id }];
+  const browserFact =
+    'Chrome extension requests require top-level profile="user" and target="extension". A page_id does not grant access. No browser action was dispatched. Do not switch profiles or routes after a refusal.';
+  const nativeFact =
+    "Capture does not accept window_title or raise_window. Capture cannot bring a window to the front (bring_to_front=true). To find a specific window, list_windows can filter by title and return a matching pid and window_id. Only focus_app accepts raise_window. No capture was dispatched.";
+  const generic = "Desktop tool arguments are invalid.";
+  const cases = [
+    [web, { actions: extract }, browserFact],
+    [web, { profile: "user", actions: extract }, browserFact],
+    [web, { target: "extension", actions: extract }, browserFact],
+    [web, { target: "extension", profile: "saved", actions: extract }, browserFact],
+    [
+      web,
+      { target: "extension", profile: "user", actions: [{ ...extract[0], page_id: "bad" }] },
+      generic,
+    ],
+    [native, { action: "capture", window_title }, nativeFact],
+    [native, { action: "capture", raise_window: false }, nativeFact],
+    [native, { action: "capture", raise_window: true }, nativeFact],
+    [native, { action: "capture", bring_to_front: true, delivery_mode: "foreground" }, nativeFact],
+    [native, { action: "click", window_title }, generic],
+  ] as const;
+  try {
+    for (const [index, [request, args, text]] of cases.entries()) {
+      await expect(call({ ...request, arguments: args })).rejects.toMatchObject({
+        code: "invalid_arguments",
+      });
+      const result = await tools.request(
+        { ...request, tool: request.name, arguments: args, callId: `binding-${index}` },
+        controller.signal,
+      );
+      expect(result).toEqual({ success: false, contentItems: [{ type: "inputText", text }] });
+      expect(result.contentItems[0].text).not.toContain(page_id);
+      expect(result.contentItems[0].text).not.toContain(window_title);
+    }
+    expect(exclusive).not.toHaveBeenCalled();
+    expect(authorize).not.toHaveBeenCalled();
+    expect(resolveDriver).not.toHaveBeenCalled();
+    expect(backends.createNative).not.toHaveBeenCalled();
+    expect(backends.createBrowser).not.toHaveBeenCalled();
+    expect(backends.createDailyBrowser).not.toHaveBeenCalled();
+    expect((await call(native)).text).toBe("window");
+    expect(backends.native.prepare).toHaveBeenCalledExactlyOnceWith(native.arguments);
+
+    backends.native.call.mockClear();
+    backends.native.prepare.mockReturnValueOnce({ action: "capture", window_title });
+    await expect(call(native)).rejects.toMatchObject({
+      code: "invalid_arguments",
+      message: generic,
+    });
+    expect(backends.native.call).not.toHaveBeenCalled();
+  } finally {
+    tools.close();
     turn.close();
   }
 });

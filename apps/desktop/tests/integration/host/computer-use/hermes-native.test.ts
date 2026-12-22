@@ -5,8 +5,13 @@ import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 import { expect, test, vi } from "vite-plus/test";
 import { createDesktopToolTurn } from "@host/codex/turns/desktopToolProtocol.ts";
-import { MAX_COMPUTER_TEXT_BYTES } from "@host/platform/toolContract.ts";
+import {
+  DesktopToolError,
+  desktopToolErrorMessage,
+  MAX_COMPUTER_TEXT_BYTES,
+} from "@host/platform/toolContract.ts";
 import type { DailyVisualLookup, DailyVisualPage } from "@host/tools/browser/router.ts";
+import * as nativeInput from "@host/tools/computer/nativeInput.ts";
 import { createNativeSession } from "@host/tools/computer/nativeSession.ts";
 import {
   runSyntheticPenPath,
@@ -39,7 +44,71 @@ test("an invalid native request does not acquire the driver", async () => {
   ).rejects.toMatchObject({
     code: "invalid_arguments",
   });
+  await expect(
+    native.call(
+      { action: "capture", mode: "ax", bring_to_front: true, delivery_mode: "foreground" },
+      signal(),
+    ),
+  ).rejects.toMatchObject({ code: "invalid_arguments" });
   expect(resolveDriver).not.toHaveBeenCalled();
+});
+
+test("capture with bring_to_front gets only the fixed initial validation detail", async () => {
+  const args = {
+    action: "capture",
+    mode: "ax",
+    bring_to_front: true,
+    delivery_mode: "foreground",
+    app: "private app fixture",
+    pid: 384297,
+    window_id: 539871,
+  };
+  expect(() => validateNativeArguments(args, "initial")).toThrow(
+    expect.objectContaining({ code: "invalid_arguments", detail: "native_capture_fields" }),
+  );
+  expect(() => validateNativeArguments(args)).toThrow(
+    expect.objectContaining({
+      code: "invalid_arguments",
+      message: "Desktop tool arguments are invalid.",
+    }),
+  );
+  expect(() =>
+    validateNativeArguments({ ...args, bring_to_front: false }, "initial"),
+  ).not.toThrow();
+
+  const dispatch = vi.fn();
+  const session = createDesktopToolTurn("thread", new Set(["computer_use"]), async (request) => {
+    validateNativeArguments(request.arguments as Args, "initial");
+    return dispatch();
+  });
+  session.bind("turn");
+  try {
+    const result = await session.request(
+      {
+        threadId: "thread",
+        turnId: "turn",
+        callId: "capture-no-focus",
+        tool: "computer_use",
+        arguments: args,
+      },
+      signal(),
+    );
+    expect(result).toEqual({
+      success: false,
+      contentItems: [
+        {
+          type: "inputText",
+          text: desktopToolErrorMessage("invalid_arguments", "native_capture_fields"),
+        },
+      ],
+    });
+    expect(result.contentItems[0].text).toContain("bring_to_front=true");
+    for (const privateValue of [args.app, args.pid, args.window_id])
+      expect(result.contentItems[0].text).not.toContain(String(privateValue));
+    expect(dispatch).not.toHaveBeenCalled();
+  } finally {
+    session.close();
+  }
 });
 
 test("cancelled setup does not start the driver or allow a new call on the same bridge", async () => {
@@ -398,7 +467,7 @@ test("a localized registered name wins over lookalikes and binds input to the ve
     aumid: pid === target.pid ? aumid : "Example.Other_abc0123456789!App",
   }));
   const tool = vi.fn((name: string, args: Args) =>
-    name === "list_windows" ? queryFixtureWindows(args, windows) : target,
+    name === "list_windows" ? queryFixtureWindows(args, windows) : { ...target, elements: [] },
   );
   const { call, close } = nativeDriverFixture(tool, verify, undefined, lookup);
   try {
@@ -674,7 +743,7 @@ test("uses a launch alias only for the verified process and window without revea
       case "list_windows":
         return queryFixtureWindows(args, windows);
       case "get_window_state":
-        return target;
+        return { ...target, elements: [] };
       default:
         return {};
     }
@@ -740,7 +809,7 @@ test("capture and focus require a unique native window and clear earlier input b
   const tool = vi.fn((name: string, args: Args): Args =>
     name === "list_windows"
       ? queryFixtureWindows(args, [localWindow, sibling, anotherProcess])
-      : target,
+      : { ...target, elements: [] },
   );
   const { call, close } = nativeDriverFixture(tool);
   try {
@@ -832,10 +901,10 @@ function nativeCompositeFixture(
     native,
     close,
     tool,
-    async run(input: Args, stop = signal(), guard = vi.fn()) {
+    async run(input: Args, stop = signal(), guard = vi.fn(), markDispatched?: () => void) {
       const args = native.prepare({ ...target, ...input });
       const approved = await native.approvalBinding(args, stop);
-      const receipt = await native.call(args, stop, approved, guard);
+      const receipt = await native.call(args, stop, approved, guard, undefined, markDispatched);
       return JSON.parse(receipt.text);
     },
   };
@@ -1215,16 +1284,22 @@ test("a sequence deadline during its first dispatch reports an uncertain input a
     if (tool === "type_text") deadline.abort();
     return undefined;
   });
+  const markDispatched = vi.fn();
   try {
     await fixture.run({ action: "capture", mode: "ax" });
     await expect(
-      fixture.run({
-        action: "sequence",
-        steps: [
-          { action: "type", text: "draft" },
-          { action: "key", keys: "tab" },
-        ],
-      }),
+      fixture.run(
+        {
+          action: "sequence",
+          steps: [
+            { action: "type", text: "draft" },
+            { action: "key", keys: "tab" },
+          ],
+        },
+        signal(),
+        vi.fn(),
+        markDispatched,
+      ),
     ).resolves.toMatchObject({
       ok: false,
       code: "sequence_timeout",
@@ -1234,6 +1309,7 @@ test("a sequence deadline during its first dispatch reports an uncertain input a
       verdict: { status: "unverified" },
       steps: [{ index: 0, action: "type", verdict: { status: "unverified" } }],
     });
+    expect(markDispatched).toHaveBeenCalledOnce();
     expect(fixture.tool.mock.calls.filter(([tool]) => tool === "type_text")).toHaveLength(1);
     expect(fixture.tool).not.toHaveBeenCalledWith("press_key", expect.anything());
   } finally {
@@ -1885,7 +1961,7 @@ test.each(["failed", "error"])(
   async (status) => {
     const tool = vi.fn((name: string, _args: Args): Args => {
       if (name === "list_windows") return { windows: [localWindow] };
-      if (name === "get_window_state") return target;
+      if (name === "get_window_state") return { ...target, elements: [] };
       if (name === "bring_to_front") return { status, code: "focus_failed" };
       return {};
     });
@@ -1913,6 +1989,43 @@ test.each(["failed", "error"])(
     }
   },
 );
+
+test("confirmed preliminary focus survives an uncertain input receipt without exposing driver data", async () => {
+  const fixture = nativeCompositeFixture((tool) => {
+    if (tool === "bring_to_front") return { effect: "confirmed", message: "private focus data" };
+    if (tool === "type_text")
+      return { status: "failed", code: "delivery_unknown", committed: "unknown" };
+  });
+  try {
+    await fixture.run({ action: "capture", mode: "ax" });
+    const markDispatched = vi.fn();
+    const before = fixture.tool.mock.calls.length;
+    const result = await fixture.run(
+      { action: "type", text: "draft", delivery_mode: "foreground", bring_to_front: true },
+      signal(),
+      vi.fn(),
+      markDispatched,
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      action: "type",
+      code: "delivery_unknown",
+      committed: "unknown",
+      verdict: { status: "unverified" },
+      preliminary_focus: { status: "confirmed" },
+      do_not_replay: true,
+    });
+    expect(result).not.toHaveProperty("dispatched", false);
+    expect(JSON.stringify(result)).not.toContain("private focus data");
+    expect(markDispatched).toHaveBeenCalledTimes(2);
+    expect(fixture.tool.mock.calls.slice(before).map(([name]) => name)).toEqual([
+      "bring_to_front",
+      "type_text",
+    ]);
+  } finally {
+    fixture.close();
+  }
+});
 
 test("native omission keeps the latest control binding and a failed capture after focus breaks image continuity", async () => {
   let revision = 0;
@@ -2059,7 +2172,8 @@ test("the current daily Chrome route permits one-shot readback and cannot turn a
 
 test("daily Chrome discards mismatched screenshots and consumes verified observations on input", async () => {
   let pageVisible = true;
-  let changeDuring: "capture" | "transient capture" | "focus" | undefined;
+  let changeDuring: "capture" | "transient capture" | "focus" | "focus authorization" | undefined;
+  let approvalExpired = false;
   let authorized = false;
   const page: DailyVisualPage = {
     state: "confirmed",
@@ -2069,6 +2183,7 @@ test("daily Chrome discards mismatched screenshots and consumes verified observa
     matchesCapture: (state) => state.window_title !== "A different page",
     revalidate: vi.fn(async (_signal, guard) => {
       guard();
+      if (approvalExpired) throw new DesktopToolError("computer_authorization_expired");
       if (!pageVisible) throw new Error("Selected document changed");
     }),
   };
@@ -2088,7 +2203,11 @@ test("daily Chrome discards mismatched screenshots and consumes verified observa
           "iVBORw0KGgoAAAANSUhEUgAAACAAAAAQCAIAAAD4YuoOAAAAHUlEQVR4nGNwmuJIU8QwasGoBaMWjFowasFQsAAA2yUuHyr7uacAAAAASUVORK5CYII=",
       };
     }
-    if (name === "bring_to_front" && changeDuring === "focus") pageVisible = false;
+    if (name === "bring_to_front" && changeDuring === "focus") {
+      pageVisible = false;
+      return { private_driver_detail: "private focus evidence" };
+    }
+    if (name === "bring_to_front" && changeDuring === "focus authorization") approvalExpired = true;
     if (name === "click") return clickResult;
     if (name === "type_text") return typeResult;
     return {};
@@ -2151,10 +2270,21 @@ test("daily Chrome discards mismatched screenshots and consumes verified observa
 
     changeDuring = "focus";
     const foreground = { ...click, bring_to_front: true, delivery_mode: "foreground" };
-    expect((await run(foreground)).text).toMatchObject({
-      code: "daily_page_changed",
-      verdict: { status: "refused" },
+    const blockedAfterFocus = await run({ ...foreground, capture_after: true, mode: "vision" });
+    expect(blockedAfterFocus).toMatchObject({
+      text: {
+        code: "daily_page_changed",
+        verdict: { status: "refused" },
+        preliminary_focus: { status: "unverified" },
+        dispatched: false,
+        committed: "not_committed",
+        do_not_replay: true,
+      },
+      image: undefined,
+      screen: "reset",
     });
+    expect(JSON.stringify(blockedAfterFocus.text)).not.toContain("private focus evidence");
+    expect(tool).toHaveBeenLastCalledWith("bring_to_front", expect.objectContaining(target));
     expect(tool.mock.calls.map(([name]) => name)).not.toContain("click");
 
     changeDuring = undefined;
@@ -2240,6 +2370,12 @@ test("daily Chrome discards mismatched screenshots and consumes verified observa
       verified: false,
       verdict: { status: "unverified", recommended: "capture" },
     });
+    expect(tool.mock.calls.filter(([name]) => name === "click")).toHaveLength(2);
+
+    expect((await run(capture)).image).toBeDefined();
+    changeDuring = "focus authorization";
+    await expect(run(foreground)).rejects.toMatchObject({ code: "computer_authorization_expired" });
+    expect(tool).toHaveBeenLastCalledWith("bring_to_front", expect.objectContaining(target));
     expect(tool.mock.calls.filter(([name]) => name === "click")).toHaveLength(2);
   } finally {
     close();
@@ -2467,7 +2603,9 @@ test.runIf(process.platform === "win32" && !!driverPath && launchTest)(
 
 test("native approval binds implicit capture to the observed window and rejects a replacement with reused IDs", async () => {
   const tool = vi.fn((name: string, args: Args) =>
-    name === "list_windows" ? queryFixtureWindows(args, [localWindow, sibling]) : target,
+    name === "list_windows"
+      ? queryFixtureWindows(args, [localWindow, sibling])
+      : { ...target, elements: [] },
   );
   let verified = {
     instance: "process start and window",
@@ -2640,32 +2778,43 @@ test.each(["input reply", "follow-up capture"] as const)(
     });
     const fixture = nativeDriverFixture(() => ({}), undefined, replies);
     try {
-      const capture = { action: "capture", mode: "ax", app: "charmap.exe" };
+      const capture = {
+        action: "capture",
+        mode: "ax",
+        app: "charmap.exe",
+        delivery_mode: "background",
+      };
       await fixture.call(capture);
       const { result } = await fixture.call({
         action: "click",
         element: 1,
         capture_after: true,
+        delivery_mode: "background",
         mode: "ax",
       });
-      if (drop === "input reply")
+      if (drop === "input reply") {
         expect(result).toMatchObject({
           ok: false,
           code: "delivery_unknown",
           verdict: { status: "unverified" },
           do_not_replay: true,
         });
-      else
+        expect(result).not.toHaveProperty("elements");
+        expect(result).not.toHaveProperty("addressing");
+        expect(replies.mock.calls.filter(([name]) => name === "get_window_state")).toHaveLength(1);
+      } else {
         expect(result).toMatchObject({
           ok: true,
           verdict: { status: "confirmed" },
           followup_capture_error: { code: "capture_failed" },
         });
+      }
       expect((await fixture.call({ action: "click", element: 1 })).result).toMatchObject({
         code: "input_target_required",
       });
       expect((await fixture.call(capture)).result).toMatchObject(target);
       expect(replies.mock.calls.filter(([name]) => name === "click")).toHaveLength(1);
+      expect(replies.mock.calls.map(([name]) => name)).not.toContain("bring_to_front");
     } finally {
       fixture.close();
     }
@@ -2893,19 +3042,23 @@ test("a new capture reports the addresses it published and stale input requests 
       replaces_previous_observation: true,
     });
     const recovery = { action: "capture", mode: "som", ...target };
-    await expect(fixture.run({ action: "click", element: 1 })).resolves.toMatchObject({
-      code: "stale_element",
-      dispatched: false,
-      committed: "not_committed",
-      recovery,
-    });
+    for (const mode of [undefined, "vision"] as const) {
+      await expect(
+        fixture.run({ action: "click", element: 1, ...(mode && { mode }) }),
+      ).resolves.toMatchObject({
+        code: "stale_element",
+        dispatched: false,
+        committed: "not_committed",
+        recovery,
+      });
+    }
     imageAvailable = false;
     await expect(fixture.run({ action: "capture", mode: "som" })).resolves.toMatchObject({
       addressing: { element: true, coordinate: false },
       screenshot_unavailable: true,
     });
     await expect(
-      fixture.run({ action: "click", coordinate: [2, 3], delivery_mode: "background" }),
+      fixture.run({ action: "click", coordinate: [2, 3], mode: "ax", delivery_mode: "background" }),
     ).resolves.toMatchObject({
       code: "stale_frame",
       dispatched: false,
@@ -2916,6 +3069,62 @@ test("a new capture reports the addresses it published and stale input requests 
     fixture.close();
   }
 });
+
+test.each(["preflight", "input plan"])(
+  "stale AX element recovery preserves the explicit capture mode in %s",
+  async (stage) => {
+    const fixture = nativeCompositeFixture((tool) =>
+      tool === "get_window_state" ? { ...target, elements: [axControl("Continue", 1)] } : undefined,
+    );
+    try {
+      await expect(fixture.run({ action: "capture", mode: "ax" })).resolves.toMatchObject({
+        addressing: { element: true, coordinate: false },
+      });
+      const options = { ...target, mode: "ax", delivery_mode: "background" };
+      const click = { action: "click", element: 1 };
+      const markDispatched = vi.fn();
+      const before = fixture.tool.mock.calls.length;
+      let refusal;
+      if (stage === "preflight") {
+        const input = { ...click, ...options, element: 2 };
+        expect(() => validateNativeArguments(input, "initial")).not.toThrow();
+        refusal = JSON.parse(fixture.native.preflight(input)!.text);
+        expect(fixture.tool).toHaveBeenCalledTimes(before);
+      } else {
+        const sequence = { action: "sequence", ...options, steps: [click] };
+        expect(() => validateNativeArguments(sequence, "initial")).not.toThrow();
+        expect(fixture.native.preflight(sequence)).toBeUndefined();
+        const plan = vi.spyOn(nativeInput, "planInput");
+        const guard = vi.fn(() => {
+          if (guard.mock.calls.length === 1) {
+            // Inject a planner refusal after the validated sequence passes preflight.
+            plan.mockReturnValueOnce(
+              nativeInput.invalid("Stale fixture element.", "stale_element"),
+            );
+          }
+        });
+        try {
+          const receipt = await fixture.run(sequence, signal(), guard, markDispatched);
+          expect(receipt).toMatchObject({ ok: false, completed: 0 });
+          expect(markDispatched).not.toHaveBeenCalled();
+          expect(fixture.tool).toHaveBeenCalledTimes(before);
+          refusal = receipt.steps[0];
+        } finally {
+          plan.mockRestore();
+        }
+      }
+      expect(refusal).toMatchObject({
+        code: "stale_element",
+        dispatched: false,
+        committed: "not_committed",
+        recovery: { action: "capture", ...options },
+      });
+      expect(() => validateNativeArguments(refusal.recovery, "initial")).not.toThrow();
+    } finally {
+      fixture.close();
+    }
+  },
+);
 
 test("executable discovery includes an off-screen exact window, never a similarly named process", async () => {
   const match = { ...target, app_name: "editor.exe", title: "Draft", is_on_screen: false };
@@ -2990,6 +3199,95 @@ test("off-screen recovery needs a separate approved focus call and fresh visibil
   }
 });
 
+test("native capture keeps AX and vision separate and reports missing modalities without another read", async () => {
+  let driverState: Args = {};
+  const fixture = nativeCompositeFixture((name) =>
+    name === "get_window_state" ? { ...target, ...driverState } : undefined,
+  );
+  const capture = async (mode: "ax" | "vision" | "som") => {
+    const input = { ...target, action: "capture", mode };
+    const stop = signal();
+    const approval = await fixture.native.approvalBinding(input, stop);
+    return fixture.native.call(input, stop, approval);
+  };
+  try {
+    driverState = { screenshot_base64: fixturePng };
+    const ax = await capture("ax");
+    expect(ax.image).toBeUndefined();
+    expect(JSON.parse(ax.text)).toMatchObject({ ok: false, code: "no_accessibility_tree" });
+    const som = await capture("som");
+    expect(som.image).toMatch(/^data:image\/png;base64,/);
+    expect(JSON.parse(som.text)).toMatchObject({
+      ax_unavailable: true,
+      addressing: { element: false },
+    });
+
+    driverState = {
+      elements: [axControl("Private AX label", 1)],
+      observations: [{ role: "text", label: "Private AX note" }],
+    };
+    const vision = await capture("vision");
+    expect(vision.image).toBeUndefined();
+    expect(JSON.parse(vision.text)).toMatchObject({ ok: false, code: "capture_failed" });
+    driverState.screenshot_base64 = fixturePng;
+    const image = await capture("vision");
+    expect(image.image).toMatch(/^data:image\/png;base64,/);
+    expect(image.text).not.toContain("Private AX");
+    expect(fixture.tool.mock.calls.filter(([name]) => name === "get_window_state")).toEqual(
+      [
+        [false, true],
+        [true, true],
+        [true, false],
+        [true, false],
+      ].map(([include_screenshot, include_accessibility_tree]) => [
+        "get_window_state",
+        expect.objectContaining({ ...target, include_screenshot, include_accessibility_tree }),
+      ]),
+    );
+    expect(fixture.tool).not.toHaveBeenCalledWith("bring_to_front", expect.anything());
+    expect(fixture.tool).not.toHaveBeenCalledWith("get_desktop_state", expect.anything());
+  } finally {
+    fixture.close();
+  }
+});
+
+test("AX distinguishes an entirely malformed element list from a valid empty tree or usable observations", async () => {
+  const malformed = [{ ...axControl("Invalid", 1), element_token: "bad token" }];
+  let state: Args = { elements: malformed, observations: [] };
+  const fixture = nativeCompositeFixture((name) =>
+    name === "get_window_state" ? { ...target, ...state } : undefined,
+  );
+  const capture = () => fixture.run({ action: "capture", mode: "ax" });
+  try {
+    await expect(capture()).resolves.toMatchObject({ ok: false, code: "no_accessibility_tree" });
+
+    state = { elements: [] };
+    await expect(capture()).resolves.toMatchObject({
+      mode: "ax",
+      elements: [],
+      addressing: { element: false },
+    });
+
+    state = { elements: [...malformed, axControl("Valid", 1)] };
+    await expect(capture()).resolves.toMatchObject({
+      mode: "ax",
+      elements: [{ label: "Valid" }],
+      addressing: { element: true },
+    });
+
+    const observations = [{ role: "text", label: "Valid observation" }];
+    state = { elements: malformed, observations };
+    await expect(capture()).resolves.toMatchObject({
+      mode: "ax",
+      elements: [],
+      observations,
+      addressing: { element: false },
+    });
+  } finally {
+    fixture.close();
+  }
+});
+
 test("off-screen capture keeps usable AX and preserves independent input receipts when readback fails", async () => {
   let visible = false;
   let captureFails = false;
@@ -3013,6 +3311,22 @@ test("off-screen capture keeps usable AX and preserves independent input receipt
       addressing: { element: true, coordinate: false },
       recovery: { action: "focus_app", app: match.app_name, ...target },
     });
+    expect(fixture.tool).toHaveBeenCalledWith(
+      "get_window_state",
+      expect.objectContaining({
+        include_screenshot: false,
+        include_accessibility_tree: true,
+      }),
+    );
+    await expect(fixture.run({ ...capture, mode: "ax" })).resolves.not.toHaveProperty("recovery");
+    fixture.tool.mockClear();
+    await expect(fixture.run({ ...capture, mode: "vision" })).resolves.toMatchObject({
+      ok: false,
+      code: "capture_failed",
+      visibility: "off_screen",
+    });
+    expect(fixture.tool).not.toHaveBeenCalledWith("get_window_state", expect.anything());
+    expect(fixture.tool).not.toHaveBeenCalledWith("bring_to_front", expect.anything());
     await expect(
       fixture.run({ ...capture, delivery_mode: "background" }),
     ).resolves.not.toHaveProperty("recovery");
@@ -3092,6 +3406,50 @@ test.each(["window_identity_mismatch", "window_not_found"])(
     }
   },
 );
+
+test("background click delivery_unknown keeps fresh AX evidence without confirming, focusing, or replaying", async () => {
+  let acted = false;
+  const fixture = nativeCompositeFixture((tool) => {
+    if (tool === "click") {
+      acted = true;
+      return { status: "failed", code: "delivery_unknown", committed: "unknown" };
+    }
+    if (tool === "get_window_state") {
+      return { ...target, elements: [axControl(acted ? "Queued" : "Queue", acted ? 2 : 1)] };
+    }
+  });
+  try {
+    await fixture.run({ action: "capture", mode: "ax", delivery_mode: "background" });
+    const markDispatched = vi.fn();
+    const receipt = await fixture.run(
+      { action: "click", element: 1, mode: "ax", capture_after: true, delivery_mode: "background" },
+      signal(),
+      vi.fn(),
+      markDispatched,
+    );
+    expect(receipt).toMatchObject({
+      ok: false,
+      code: "delivery_unknown",
+      committed: "unknown",
+      verdict: { status: "unverified", recommended: "inspect_readback" },
+      do_not_replay: true,
+      elements: [expect.objectContaining({ label: "Queued" })],
+    });
+    expect(receipt.verified).not.toBe(true);
+    expect(markDispatched).toHaveBeenCalledTimes(1);
+    expect(
+      fixture.tool.mock.calls.filter(
+        ([tool]) => tool !== "start_session" && tool !== "list_windows",
+      ),
+    ).toEqual([
+      ["get_window_state", expect.objectContaining({ ...target, include_screenshot: false })],
+      ["click", expect.objectContaining({ ...target, delivery_mode: "background" })],
+      ["get_window_state", expect.objectContaining({ ...target, include_screenshot: false })],
+    ]);
+  } finally {
+    fixture.close();
+  }
+});
 
 test("native input AX readback projects only known states and compares the fresh indexes", async () => {
   let acted = false;
@@ -3310,7 +3668,14 @@ test.each([
     else {
       const receipt = await result;
       const changes = byElement || scenario === "coordinate" || scenario === "fast";
-      if (scenario === "target_disappears" || scenario === "no_elements") {
+      if (scenario === "no_elements") {
+        expect(receipt).toMatchObject({
+          ok: true,
+          verdict: { status: "confirmed" },
+          followup_capture_error: { code: "no_accessibility_tree" },
+        });
+        expect(receipt).not.toHaveProperty("addressing");
+      } else if (scenario === "target_disappears") {
         expect(receipt.elements).toEqual([]);
         expect(receipt.addressing.element).toBe(false);
       } else expect(receipt.elements[0].selected).toBe(changes || scenario === "already_selected");

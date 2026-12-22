@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test, vi } from "vite-plus/test";
 import { openAppServer } from "@host/codex/client/appServer.ts";
+import { LostTurnReceipt, recoveryNotice } from "@host/codex/turns/turnReconciliation.ts";
 import { unavailableDesktopTool } from "@host/codex/turns/desktopToolProtocol.ts";
 import { createWindowWorkspace } from "@host/workspace/createWindowWorkspace.ts";
 import { createConcurrentWindowWorkspace } from "@host/workspace/lanes/concurrentWindowWorkspace.ts";
@@ -25,6 +26,94 @@ import { fixturePng } from "../../../fixtures/generatedArtifact.ts";
 vi.mock("@host/codex/client/appServer.ts", () => ({ openAppServer: vi.fn() }));
 const project = resolve(".");
 const input = (text: string) => ({ workspacePath: project, text });
+
+test.runIf(process.platform === "win32").each([
+  ["thread/start", "Computer disabled"],
+  ["thread/start", "project changed"],
+  ["account/read", "Computer disabled"],
+  ["account/read", "project changed"],
+] as const)("rejects selected side Computer after %s starts and %s", async (blocked, change) => {
+  const workspacePath = realpathSync.native(mkdtempSync(join(tmpdir(), "codexbun-side-computer-")));
+  const store = createThreadStore(join(workspacePath, "index"));
+  store.select(workspacePath);
+  const threadId = "side-computer-thread";
+  const reached = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let computerEnabled = true;
+  let projectCurrent = true;
+  const starts = vi.fn();
+  const accountReads = vi.fn();
+  const exclusive = vi.fn();
+  vi.mocked(openAppServer).mockImplementation(async ({ onNotification }) => ({
+    computerProvider: () => ({ endpoint: "https://api.openai.com/v1", native: true }),
+    close: async () => {},
+    async request(method, params) {
+      if (method === blocked) {
+        reached.resolve();
+        await release.promise;
+      }
+      if (method === "thread/start" || method === "thread/resume")
+        return {
+          ...readOnlyReceipt(threadId, workspacePath),
+          model: "fixture",
+          modelProvider: "fixture",
+        };
+      if (method === "account/read") {
+        accountReads();
+        return { account: { type: "apiKey" } };
+      }
+      if (method !== "turn/start") throw new Error(`Unexpected request: ${method}`);
+      starts(params);
+      const turn = { id: "side-turn", status: "completed" };
+      onNotification({ method: "turn/completed", params: { threadId, turn } });
+      return { turn };
+    },
+  }));
+  const host = createWindowWorkspace(
+    async () => [],
+    {
+      onEvent() {},
+      computerWindowEnabled: () => computerEnabled,
+      sideProjectCurrent: () => projectCurrent,
+      computerRuntime: { resolveDriver: vi.fn(), exclusive },
+    },
+    vi.fn(),
+    store,
+  );
+  try {
+    await host.getConversationHistory({ workspacePath });
+    const selected = host.sendSideChat({
+      workspacePath,
+      text: "@Computer inspect this window",
+      requestId: "selected",
+      conversationId: "side-computer",
+      expectedThreadId: null,
+      computerUse: true,
+    });
+    const rejection = selected.catch((error: unknown) => error);
+    await reached.promise;
+    if (change === "Computer disabled") computerEnabled = false;
+    else projectCurrent = false;
+    release.resolve();
+    expect(await rejection).toMatchObject({ message: "电脑操控已关闭或会话已切换。" });
+    expect(starts).not.toHaveBeenCalled();
+    expect(exclusive).not.toHaveBeenCalled();
+    const reads = accountReads.mock.calls.length;
+    projectCurrent = true;
+    await host.sendSideChat({ workspacePath, text: "ordinary side message" });
+    expect(starts).toHaveBeenCalledOnce();
+    expect(starts.mock.lastCall?.[0]).toMatchObject({
+      additionalContext: {
+        "codexbun-computer": { value: expect.stringContaining("Computer is not selected") },
+      },
+    });
+    expect(accountReads).toHaveBeenCalledTimes(reads);
+  } finally {
+    release.resolve();
+    await host.close();
+    rmSync(workspacePath, { recursive: true, force: true });
+  }
+});
 
 test.each([
   ["single-lane", createWindowWorkspace, undefined],
@@ -693,6 +782,95 @@ test("reports first side-chat body text once per owning turn, independently acro
   }
 });
 
+test.each(["completed", "interrupted", "failed", "running"] as const)(
+  "side chat cannot attribute an observed %s without an engine turn receipt",
+  async (status) => {
+    const starts = vi.fn();
+    vi.mocked(openAppServer)
+      .mockReset()
+      .mockResolvedValue({
+        close: async () => {},
+        async request(method) {
+          if (method === "thread/start") return readOnlyReceipt("side", project);
+          if (method !== "turn/start") throw new Error(method);
+          starts();
+          throw new LostTurnReceipt(status);
+        },
+      });
+    const side = createSideChat({});
+    try {
+      await expect(side.send(input("prompt"))).rejects.toThrow(recoveryNotice.unknown);
+      expect(starts).toHaveBeenCalledOnce();
+    } finally {
+      await side.close();
+    }
+  },
+);
+
+test("only the engine binds the side turn before tool events can publish", async () => {
+  const route = { threadId: "side", turnId: "accepted" };
+  const requested = Promise.withResolvers<void>();
+  const receipt = Promise.withResolvers<{ turn: { id: string } }>();
+  const starts = vi.fn();
+  vi.mocked(openAppServer)
+    .mockReset()
+    .mockResolvedValue({
+      close: async () => {},
+      async request(method) {
+        if (method === "thread/start") return readOnlyReceipt(route.threadId, project);
+        if (method !== "turn/start") throw new Error(method);
+        starts();
+        requested.resolve();
+        return receipt.promise;
+      },
+    });
+  const publish = vi.fn();
+  const side = createSideChat({ publish });
+  let emit!: (event: ConversationEvent) => void;
+  let owns!: (threadId: string, turnId?: string) => boolean;
+  const send = side.send(
+    { ...input("prompt"), conversationId: "tab", requestId: "send" },
+    (scope) => {
+      emit = (event) => scope.emit(event);
+      owns = scope.current;
+      return {};
+    },
+  );
+  void send.catch(() => {});
+  const approval = {
+    ...route,
+    type: "commandApprovalClosed",
+    itemId: "item",
+    approvalKey: "approval",
+  } as const;
+  try {
+    await requested.promise;
+    const notify = vi.mocked(openAppServer).mock.calls[0][0].onNotification;
+    emit({ ...approval, turnId: "foreign" });
+    expect(owns(route.threadId, "foreign")).toBe(false);
+    emit(approval);
+    expect(owns(route.threadId, route.turnId)).toBe(false);
+    expect(publish).not.toHaveBeenCalled();
+    notify({
+      method: "item/agentMessage/delta",
+      params: { ...route, itemId: "body", delta: "early reply" },
+    });
+    receipt.resolve({ turn: { id: route.turnId } });
+    await vi.waitFor(() => expect(owns(route.threadId, route.turnId)).toBe(true));
+    emit(approval);
+    expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ event: approval }));
+    notify({
+      method: "turn/completed",
+      params: { threadId: route.threadId, turn: { id: route.turnId, status: "completed" } },
+    });
+    await expect(send).resolves.toMatchObject({ text: "early reply" });
+    expect(starts).toHaveBeenCalledOnce();
+  } finally {
+    receipt.resolve({ turn: { id: route.turnId } });
+    await side.close();
+  }
+});
+
 test.each([
   ["empty completion", "completed", "", 0, undefined, "completed", 0],
   [
@@ -711,6 +889,15 @@ test.each([
     "reply",
     15,
     { status: "failed", durationMs: 9 },
+    "conflict",
+    undefined,
+  ],
+  [
+    "conflicting interruption",
+    "interrupted",
+    "reply",
+    15,
+    { status: "completed", durationMs: 9 },
     "conflict",
     undefined,
   ],
@@ -777,13 +964,21 @@ test.each([
           params: { threadId: route.threadId, turn: { id: route.turnId, ...supplemental } },
         });
 
-      if (status === "interrupted") await expect(send).rejects.toThrow("侧聊回复已中断");
-      else await expect(send).resolves.toMatchObject({ text, threadId: route.threadId });
+      if (terminal === "conflict") {
+        await expect(send).rejects.toThrow("无法核实原回合结果");
+        expect(publish).toHaveBeenLastCalledWith({
+          ...envelope,
+          event: { type: "error", message: "", recoveryStatus: "unknown" },
+        });
+      } else {
+        if (status === "interrupted") await expect(send).rejects.toThrow("侧聊回复已中断");
+        else await expect(send).resolves.toMatchObject({ text, threadId: route.threadId });
+        expect(publish).toHaveBeenLastCalledWith({
+          ...envelope,
+          event: { ...route, type: status, ...(durationMs === undefined ? {} : { durationMs }) },
+        });
+      }
       expect(publish).toHaveBeenCalledTimes(2);
-      expect(publish).toHaveBeenLastCalledWith({
-        ...envelope,
-        event: { ...route, type: status, ...(durationMs === undefined ? {} : { durationMs }) },
-      });
       expect(projectRecord).toHaveReturnedWith({
         threadId: route.threadId,
         turn: {

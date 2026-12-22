@@ -1,3 +1,7 @@
+import {
+  browserAvailabilityContext,
+  conversationInstructions,
+} from "../turns/conversationInstructions.ts";
 import { createConversationLease } from "./conversationLease.ts";
 import type { VerifiedChildScope } from "../../codex/threads/projectThreads.ts";
 import { readHistoryChildCompletion } from "../../codex/threads/history.ts";
@@ -145,7 +149,8 @@ export function createWorkspaceRuntime(
       path: string,
       prompt: string,
       signal: AbortSignal,
-    ) => Promise<{ threadId: string; started: boolean }>;
+      dispatch?: Pick<DesktopToolRequest, "enableDispatchTracking" | "markDispatched">,
+    ) => Promise<import("@shared/settings/programming.ts").DesktopChildReceipt>;
     worktreeRecovery?: Pick<
       ReturnType<typeof import("../worktrees/worktreeRecovery.ts").createWorktreeRecovery>,
       "enter" | "leave" | "enroll"
@@ -237,6 +242,7 @@ export function createWorkspaceRuntime(
           threadId: string;
           turnId: string;
           interrupted: boolean;
+          terminalConflict?: true;
           recovery?: Submission["recovery"];
         }
       | undefined;
@@ -688,10 +694,7 @@ export function createWorkspaceRuntime(
         if (!requestId || !computerWindowAvailable()) return {};
         computerInstruction(text);
         const submission = { workspace, requestId };
-        const valid = () =>
-          !!currentThread() &&
-          computerWindowAvailable() &&
-          (options.sideProjectCurrent?.(workspace.path) ?? state.current?.path === workspace.path);
+        const valid = () => !!currentThread() && computerWindowAvailable() && projectCurrent();
         const controller = createComputerTaskController({
           sessionGrants: computerSessionGrants,
           grants: store.computerTaskGrants,
@@ -708,6 +711,9 @@ export function createWorkspaceRuntime(
         });
         let turn: ReturnType<typeof createComputerTurn> | undefined;
         return {
+          computerEligible: valid,
+          selectedComputerContext: (boundTools: ReadonlySet<string>) =>
+            valid() ? browserAvailabilityContext(boundTools, false) : undefined,
           computerTool: {
             specs: computerToolSpecs,
             async call(request: DesktopToolRequest, signal: AbortSignal) {
@@ -839,7 +845,22 @@ export function createWorkspaceRuntime(
       workspace.kind !== "projectless"
         ? options.projectChecks?.openLive(workspace.path, resumeThreadId, owner.signal)
         : undefined;
+    // Use the same callback binding for the context and for execution. The
+    // context never probes the relay or treats a previous share as verified.
+    const extensionPrompt = (origin: Submission["origin"]) =>
+      origin === undefined ? options.confirmDesktopAction : undefined;
     return openConversation({
+      instructions: {
+        ...conversationInstructions,
+        selectedComputerContext: (boundTools) => {
+          const submission = state.active;
+          if (!submission?.computerInstruction) return;
+          return browserAvailabilityContext(
+            boundTools,
+            Boolean(extensionPrompt(submission.origin)),
+          );
+        },
+      },
       engineOverrides,
       ...(link?.shareThreads ? { projectId: link.projectId } : {}),
       onUsage: options.onUsage,
@@ -1016,6 +1037,7 @@ export function createWorkspaceRuntime(
               assertFullAccessAvailable(mode, options.fullAccessAvailable);
               const handoffEpoch = options.desktopForegroundEpoch?.();
               const confirm = options.confirmDesktopAction;
+              const confirmExtension = extensionPrompt(submission.origin);
               submission.computerTurn ??= createComputerTurn({
                 runtime: {
                   ...computerRuntime,
@@ -1051,38 +1073,37 @@ export function createWorkspaceRuntime(
                       return confirmed && owns();
                     },
                   }),
-                ...(!submission.origin &&
-                  confirm && {
-                    async confirmExtensionShare(reason: "share" | "resume", signal: AbortSignal) {
-                      const owns = () =>
-                        !signal.aborted &&
-                        (mode !== "full-access" || options.fullAccessAvailable?.() !== false) &&
-                        state.active === submission &&
-                        !submission.terminal &&
-                        state.controller === owner &&
-                        submission.conversation === state.session &&
-                        state.session?.threadId === request.threadId &&
-                        submission.turnId === request.turnId &&
-                        ownedThreadId(workspace) === request.threadId &&
-                        computerWindowAvailable() &&
-                        ownsSubmission(submission);
-                      if (!owns()) return false;
-                      const confirmed = await confirm(
-                        {
-                          title:
-                            reason === "share"
-                              ? "共享 Chrome 标签页后继续"
-                              : "恢复原 Chrome 标签页后继续",
-                          message:
-                            reason === "share"
-                              ? "请打开目标网页的 CodexBun 扩展浮窗，选择共享此标签页。完成后回到这里，点「允许一次」检查共享；这一步不会授权读取或操作网页。"
-                              : "请打开 CodexBun 扩展浮窗，恢复原标签页的共享。完成后回到这里，点「允许一次」重新检查网页；不会重复执行先前的输入。",
-                        },
-                        signal,
-                      );
-                      return confirmed && owns();
-                    },
-                  }),
+                ...(confirmExtension && {
+                  async confirmExtensionShare(reason: "share" | "resume", signal: AbortSignal) {
+                    const owns = () =>
+                      !signal.aborted &&
+                      (mode !== "full-access" || options.fullAccessAvailable?.() !== false) &&
+                      state.active === submission &&
+                      !submission.terminal &&
+                      state.controller === owner &&
+                      submission.conversation === state.session &&
+                      state.session?.threadId === request.threadId &&
+                      submission.turnId === request.turnId &&
+                      ownedThreadId(workspace) === request.threadId &&
+                      computerWindowAvailable() &&
+                      ownsSubmission(submission);
+                    if (!owns()) return false;
+                    const confirmed = await confirmExtension(
+                      {
+                        title:
+                          reason === "share"
+                            ? "共享 Chrome 标签页后继续"
+                            : "恢复原 Chrome 标签页后继续",
+                        message:
+                          reason === "share"
+                            ? "请打开目标网页的 CodexBun 扩展浮窗，选择共享此标签页。完成后回到这里，点「允许一次」检查共享；这一步不会授权读取或操作网页。"
+                            : "请打开 CodexBun 扩展浮窗，恢复原标签页的共享。完成后回到这里，点「允许一次」重新检查网页；不会重复执行先前的输入。",
+                      },
+                      signal,
+                    );
+                    return confirmed && owns();
+                  },
+                }),
                 direct: (call, lifetime, execute) => {
                   if (
                     !ownsSubmission(submission) ||
@@ -1375,10 +1396,7 @@ export function createWorkspaceRuntime(
       return;
     }
     const observed = observeExecutionEvent(submission, event);
-    if (takeSupplementalTerminal) {
-      if (observed === "terminal") submission.takeSupplementalTerminal = takeSupplementalTerminal;
-      else takeSupplementalTerminal();
-    }
+    if (takeSupplementalTerminal && observed !== "terminal") takeSupplementalTerminal();
     if (observed === "bound" && event.type === "turn") {
       state.latestTurn = {
         workspace: submission.workspace,
@@ -1391,7 +1409,10 @@ export function createWorkspaceRuntime(
       observed === "terminal" &&
       (event.type === "completed" || event.type === "interrupted")
     ) {
-      if (state.latestTurn?.turnId === event.turnId)
+      // Neither the renderer nor mobile persistence can retract a published terminal event.
+      if (takeSupplementalTerminal)
+        submission.pendingTerminal = { event, take: takeSupplementalTerminal };
+      else if (state.latestTurn?.turnId === event.turnId)
         state.latestTurn.interrupted = submission.terminal === "interrupted";
       previews.cancel();
     } else if (observed === "firstText" && options.onFirstText) {
@@ -1417,6 +1438,11 @@ export function createWorkspaceRuntime(
       !(event.type === "commandApprovalRequested" && event.computerApproval)
     )
       observeExecutionActivity(options.readExecutionObserver, submission, event);
+    if (takeSupplementalTerminal) return;
+    deliverTurnEvent(submission, event, mode);
+  }
+
+  function deliverTurnEvent(submission: Submission, event: ConversationEvent, mode?: SendPolicy) {
     options.onEvent(event);
     if (submission.requestId)
       publishSubmissionMessage({
@@ -1518,6 +1544,7 @@ export function createWorkspaceRuntime(
     connect,
     liveWorkspaceScope,
     publishTurnEvent,
+    deliverTurnEvent,
     assertReviewEnabled,
     activeSession,
     boundTurn,

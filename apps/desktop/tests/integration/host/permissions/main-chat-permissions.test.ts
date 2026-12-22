@@ -535,7 +535,12 @@ test("a restored main chat cannot acquire unverified write access or mute its ne
         method: "turn/start",
         params: {
           threadId: savedId,
-          additionalContext: clarifyContext,
+          additionalContext: {
+            "codexbun-clarify": {
+              kind: "application",
+              value: expect.stringContaining("Clarification does not grant approvals."),
+            },
+          },
           input: [{ type: "text", text: readOnlyRequest.text, text_elements: [] }],
         },
       }),
@@ -1196,6 +1201,41 @@ async function waitForNotice(f: PermissionFixture, type: string) {
 const turnStarts = (wire: ReturnType<typeof fakeEngine>) =>
   wire.requests.filter(({ method }) => method === "turn/start");
 
+test("refresh cannot restore continuation after an interrupted receipt contradicts completion", async () => {
+  const f = setup();
+  const threadId = "018fc16b-1c00-7000-8000-000000000902";
+  const { scope, receipt, restored, followUp } = recoveryFixture(f, threadId);
+  const wire = fakeEngine(() => receipt);
+  try {
+    await f.workspace.selectWorkspace();
+    await f.workspace.getConversationHistory(scope);
+    wire.beforeTurnReceipt(() => rawLiveTurn(wire, threadId));
+    f.workspace.submitMessage(f.request);
+    await waitForNotice(f, "turn");
+    rawInterrupted(wire, threadId);
+    wire.send({
+      method: "turn/completed",
+      params: { threadId, turn: { id: "turn", status: "completed", items: [] } },
+    });
+    await waitForNotice(f, "error");
+    expect(f.event.mock.lastCall?.[0].event).toMatchObject({ recoveryStatus: "unknown" });
+    const refresh = fakeEngine(() => restored());
+    const displayed = (await f.workspace.getConversationHistory(scope)).at(-1);
+    expect(refresh.requests.at(-1)).toMatchObject({
+      method: "thread/read",
+      params: { threadId, includeTurns: true },
+    });
+    expect(displayed).toMatchObject({ threadId, turnId: "turn", status: "unknown" });
+    expect(displayed).not.toHaveProperty("durationMs");
+    expect(() => f.workspace.submitMessage(followUp)).toThrow(/最近一次中断/);
+    expect(turnStarts(wire)).toHaveLength(1);
+    expect(turnStarts(refresh)).toHaveLength(0);
+    expect(spawn).toHaveBeenCalledTimes(2);
+  } finally {
+    await f.close();
+  }
+});
+
 test("continuation reserves synchronously, rejects elevated permission, and can retry an unconsumed policy failure", async () => {
   const f = setup();
   const threadId = "018fc16b-1c00-7000-8000-000000000901";
@@ -1719,6 +1759,137 @@ test("refuse scratch inside an already registered ancestor without changing the 
     expect(f.workspace.getWorkspace()).toEqual(before);
     expect(existsSync(f.scratchBase)).toBe(false);
     expect(spawn).not.toHaveBeenCalled();
+  } finally {
+    await f.close();
+  }
+});
+
+test.each([
+  ["thread/read", "completed"],
+  ["thread/read", "failed"],
+  ["thread/resume", "completed"],
+  ["thread/resume", "failed"],
+] as const)(
+  "Continue revokes live proof after %s contradicts the interrupted source with %s",
+  async (stage, status) => {
+    const f = setup();
+    const threadId = "018fc16b-1c00-7000-8000-000000000903";
+    const { scope, receipt, restored, followUp } = recoveryFixture(f, threadId);
+    const wire = fakeEngine(() => receipt);
+    try {
+      await f.workspace.selectWorkspace();
+      await f.workspace.getConversationHistory(scope);
+      wire.beforeTurnReceipt(() => rawLiveTurn(wire, threadId));
+      f.workspace.submitMessage(f.request);
+      await waitForNotice(f, "turn");
+      rawInterrupted(wire, threadId);
+      await waitForNotice(f, "interrupted");
+      if (stage === "thread/resume") {
+        fakeEngine(() => restored());
+        await f.workspace.getConversationHistory(scope);
+        fakeEngine(() => restored());
+      }
+      const conflict = fakeEngine(() => {
+        const result = restored();
+        return {
+          ...result,
+          thread: { ...result.thread, turns: [{ ...result.thread.turns[0], status }] },
+        };
+      });
+      f.workspace.submitMessage(followUp);
+      await waitForNotice(f, "error");
+      expect(conflict.requests.some(({ method }) => method === stage)).toBe(true);
+      expect(turnStarts(conflict)).toHaveLength(0);
+      const retry = { ...followUp, requestId: "manual-retry" };
+      expect(() => f.workspace.submitMessage(retry)).toThrow(/最近一次中断/);
+      if (stage === "thread/read") {
+        const refresh = fakeEngine(() => restored());
+        await f.workspace.getConversationHistory(scope);
+        expect(refresh.requests.at(-1)?.method).toBe("thread/read");
+        expect(() => f.workspace.submitMessage(retry)).toThrow(/最近一次中断/);
+      }
+      expect(turnStarts(wire)).toHaveLength(1);
+      expect(() => f.store.claimContinuation(threadId, "turn")).not.toThrow();
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test.each(["missing", "other thread", "other turn", "other workspace"])(
+  "a %s preflight result blocks only this Continue attempt",
+  async (scenario) => {
+    const f = setup();
+    const threadId = "018fc16b-1c00-7000-8000-000000000904";
+    const { scope, receipt, restored, followUp } = recoveryFixture(f, threadId);
+    const wire = fakeEngine(() => receipt);
+    try {
+      await f.workspace.selectWorkspace();
+      await f.workspace.getConversationHistory(scope);
+      wire.beforeTurnReceipt(() => rawLiveTurn(wire, threadId));
+      f.workspace.submitMessage(f.request);
+      await waitForNotice(f, "turn");
+      rawInterrupted(wire, threadId);
+      await waitForNotice(f, "interrupted");
+      const probe = fakeEngine(() => {
+        if (scenario === "missing") return undefined;
+        const { thread } = restored();
+        return {
+          thread: {
+            ...thread,
+            ...(scenario === "other thread" && { id: "foreign" }),
+            ...(scenario === "other workspace" && { cwd: f.other }),
+            turns: [historyTurn(scenario === "other turn" ? "foreign" : "turn", "completed")],
+          },
+        };
+      });
+      f.workspace.submitMessage(followUp);
+      await waitForNotice(f, "error");
+      expect(probe.requests.at(-1)?.method).toBe("thread/read");
+      expect(turnStarts(wire)).toHaveLength(1);
+      const retry = fakeEngine(() => restored());
+      f.workspace.submitMessage({ ...followUp, requestId: "manual-retry" });
+      await waitForNotice(f, "turn");
+      expect(retry.requests.at(-1)?.method).toBe("thread/read");
+      expect(turnStarts(wire)).toHaveLength(2);
+      rawInterrupted(wire, threadId);
+      await waitForNotice(f, "interrupted");
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test("an empty resume history requires another preflight and resume before manual Continue", async () => {
+  const f = setup();
+  const threadId = "018fc16b-1c00-7000-8000-000000000905";
+  const { scope, receipt, restored, followUp } = recoveryFixture(f, threadId);
+  const wire = fakeEngine(() => receipt);
+  try {
+    await f.workspace.selectWorkspace();
+    await f.workspace.getConversationHistory(scope);
+    wire.beforeTurnReceipt(() => rawLiveTurn(wire, threadId));
+    f.workspace.submitMessage(f.request);
+    await waitForNotice(f, "turn");
+    rawInterrupted(wire, threadId);
+    await waitForNotice(f, "interrupted");
+    fakeEngine(() => restored());
+    await f.workspace.getConversationHistory(scope);
+    fakeEngine(() => restored());
+    const empty = fakeEngine(() => ({ ...receipt, thread: { ...restored().thread, turns: [] } }));
+    f.workspace.submitMessage(followUp);
+    await waitForNotice(f, "error");
+    expect(empty.requests.at(-1)?.method).toBe("thread/resume");
+    expect(turnStarts(empty)).toHaveLength(0);
+    const probe = fakeEngine(() => restored());
+    const retry = fakeEngine(() => restored(), "continued");
+    f.workspace.submitMessage({ ...followUp, requestId: "manual-retry" });
+    await waitForNotice(f, "turn");
+    expect(probe.requests.at(-1)?.method).toBe("thread/read");
+    expect(turnStarts(empty)).toHaveLength(0);
+    expect(turnStarts(retry)).toHaveLength(1);
+    rawInterrupted(retry, threadId, "continued");
+    await waitForNotice(f, "interrupted");
   } finally {
     await f.close();
   }

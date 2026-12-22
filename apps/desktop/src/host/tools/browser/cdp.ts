@@ -6,7 +6,12 @@ import { stopped } from "./errors.ts";
 const maxFrame = 4 * 1024 * 1024;
 
 type Params = Record<string, unknown>;
-export type Send = <T>(method: string, params?: Params, sessionId?: string) => Promise<T>;
+export type Send = <T>(
+  method: string,
+  params?: Params,
+  sessionId?: string,
+  markDispatched?: () => void,
+) => Promise<T>;
 type PipeEvent = (method: string, params: Params, sessionId?: string) => void;
 
 export class MissingExecutionContext extends DesktopToolError {
@@ -19,8 +24,11 @@ export async function openPipe(
   options: { headed: boolean; profile: "fresh" | "saved"; sessionId: string },
   signal: AbortSignal,
   event: PipeEvent,
+  markLaunchDispatched?: () => void,
 ) {
   const { child, exited, markClosing } = await launchChrome("task", signal, options);
+  // launchChrome only resolves once the process confirms spawn. Its earlier work is opaque here.
+  markLaunchDispatched?.();
   const input = child.stdio[3] as Writable;
   const output = child.stdio[4] as Readable;
   const pending = new Map<
@@ -96,7 +104,12 @@ export async function openPipe(
   });
   signal.addEventListener("abort", close, { once: true });
   if (signal.aborted) void close();
-  const send: Send = async <T>(method: string, params: Params = {}, sessionId?: string) => {
+  const send: Send = async <T>(
+    method: string,
+    params: Params = {},
+    sessionId?: string,
+    markDispatched?: () => void,
+  ) => {
     if (ended || signal.aborted) throw stopped();
     const id = ++next;
     return new Promise<T>((resolve, reject) => {
@@ -107,6 +120,7 @@ export async function openPipe(
           if (error) void close();
         },
       );
+      markDispatched?.();
     });
   };
   function interruptTab(session: string, error: Error, includeResolution = false) {

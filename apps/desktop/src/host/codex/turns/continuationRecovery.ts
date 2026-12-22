@@ -203,7 +203,7 @@ export async function readRecoveryTail(
   owner: AbortSignal,
   threadId: string,
   turnId: string,
-) {
+): Promise<"inert" | "conflict" | "unverified"> {
   const signal = AbortSignal.any([owner, AbortSignal.timeout(15_000)]);
   let server: Awaited<ReturnType<typeof openAppServer>> | undefined;
   try {
@@ -217,20 +217,28 @@ export async function readRecoveryTail(
     });
     const thread = (await server.request("thread/read", { threadId, includeTurns: true }))?.thread;
     const status = record(record(thread)?.status)?.type;
-    const safe =
+    const owned =
       thread?.id === threadId &&
       (status === "idle" || status === "notLoaded") &&
       thread.ephemeral === false &&
       (thread.archived === undefined || thread.archived === false) &&
       typeof thread.cwd === "string" &&
       isAbsolute(thread.cwd) &&
-      (await realpath(thread.cwd)) === cwd &&
-      inertInterruptedTail(thread.turns, turnId);
+      (await realpath(thread.cwd)) === cwd;
     signal.throwIfAborted();
-    return safe;
+    if (!owned || !Array.isArray(thread.turns)) return "unverified";
+    // A contradictory source can precede a newer tail. Missing evidence alone is retryable.
+    if (
+      thread.turns.some((value: unknown) => {
+        const turn = record(value);
+        return turn?.id === turnId && (turn.status === "completed" || turn.status === "failed");
+      })
+    )
+      return "conflict";
+    return inertInterruptedTail(thread.turns, turnId) ? "inert" : "unverified";
   } catch {
     // Do not expose raw engine errors or history contents to the renderer.
-    return false;
+    return "unverified";
   } finally {
     void server?.close();
   }

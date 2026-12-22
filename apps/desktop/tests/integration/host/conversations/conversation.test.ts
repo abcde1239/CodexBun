@@ -21,6 +21,10 @@ import { openAppServer, type Packet } from "@host/codex/client/appServer.ts";
 import { createHistoryConnections } from "@host/codex/client/historyConnections.ts";
 import { createWindowWorkspace } from "@host/workspace/createWindowWorkspace.ts";
 import { createThreadStore } from "@host/workspace/threads/store/threadStore.ts";
+import {
+  browserAvailabilityContext,
+  conversationInstructions,
+} from "@host/workspace/turns/conversationInstructions.ts";
 import { readHistory } from "@host/codex/threads/history.ts";
 import { revertForEdit } from "@host/codex/turns/editResend.ts";
 import { readStagedDocumentPreview } from "@host/codex/turns/stagedDocument.ts";
@@ -47,7 +51,11 @@ async function openSession(
   desktopTools?: DesktopTools,
   resumeThreadId?: string,
   computerTool?: DesktopTools,
-  computerOptions?: { selected: boolean; mode: SendPolicy },
+  computerOptions?: {
+    selected: boolean;
+    mode: SendPolicy;
+    selectedComputerContext?: (tools: ReadonlySet<string>) => string | undefined;
+  },
 ) {
   let callbacks!: ServerCallbacks;
   const close = vi.fn(async () => {});
@@ -91,6 +99,10 @@ async function openSession(
     desktopTools,
     computerTool,
     ...(computerOptions && {
+      instructions: {
+        ...conversationInstructions,
+        selectedComputerContext: computerOptions.selectedComputerContext,
+      },
       mode: computerOptions.mode,
       fullAccessAvailable: () => true,
       computerSelected: () => computerOptions.selected,
@@ -259,7 +271,15 @@ test("registers flat desktop tools, defers early calls until the receipt and ded
   ])
     await expect(invoke(invalid, signal)).resolves.toBe(unavailableDesktopTool);
   expect(call).toHaveBeenCalledExactlyOnceWith(
-    { name: desktopSpec.name, arguments: {}, threadId, turnId: params.turnId, callId: "call-1" },
+    {
+      name: desktopSpec.name,
+      arguments: {},
+      threadId,
+      turnId: params.turnId,
+      callId: "call-1",
+      enableDispatchTracking: expect.any(Function),
+      markDispatched: expect.any(Function),
+    },
     expect.any(AbortSignal),
   );
   callbacks.onNotification(completed(params.turnId));
@@ -2488,19 +2508,26 @@ test("Computer and desktop management share a single engine turn without stealin
   }
 });
 
-test.each([true, false])(
-  "normal resume uses retained dynamic tools only when Computer is selected: %s",
-  async (selected) => {
+test.each([
+  { selected: true, browser: true },
+  { selected: false, browser: true },
+  { selected: true, browser: false },
+])(
+  "normal resume uses retained dynamic tools only when Computer is selected: %j",
+  async ({ selected, browser }) => {
     const turnId = "resume-1";
     const call = vi.fn(async () => new ComputerObservation("windows"));
+    const selectedComputerContext = vi.fn((tools: ReadonlySet<string>) =>
+      browserAvailabilityContext(tools, true),
+    );
     const { session, callbacks, onEvent, request } = await openSession(
       async () => ({ turn: { id: turnId } }),
       false,
       undefined,
       undefined,
       threadId,
-      { specs: [computerSpec, browserSpec], call },
-      { mode: "read-only", selected },
+      { specs: [computerSpec, ...(browser ? [browserSpec] : [])], call },
+      { mode: "read-only", selected, selectedComputerContext },
     );
     try {
       const resume = request.mock.calls.find(([method]) => method === "thread/resume")![1];
@@ -2515,13 +2542,41 @@ test.each([true, false])(
         additionalContext: {
           "codexbun-computer": {
             value: selected
-              ? expect.stringMatching(
-                  /read a supplied URL goes directly to browser_exec profile=fresh.*A URL or wording such as 'this page' does not establish a share.*use computer_use.*list_windows using window_title.*both returned pid and window_id for capture.*Omit window_title and raise_window from capture.*explicitly shared with CodexBun.*profile=user and target=extension.*Start with page_info.*list_tabs and select_tab.*existing window or website sign-in.*profile source or input route to bypass refusal.*goto_url followed by page_info.*ask only for the missing choice.*exact pid and window_id.*capture_screenshot alone with the same IDs/,
+              ? expect.stringContaining(
+                  "If a Computer interface needed for the task is not registered",
                 )
               : expect.stringContaining("Do not call computer_use or browser_exec"),
           },
         },
       });
+      const start = request.mock.calls.find(([method]) => method === "turn/start")?.[1];
+      const guidanceText = JSON.stringify(start);
+      const distinction =
+        "computer_use handles desktop app windows; browser_exec handles browser pages.";
+      if (selected) {
+        expect(guidanceText).toContain("suggest a new desktop conversation that supports it");
+        expect(guidanceText).toContain("Do not switch conversations automatically");
+        expect(guidanceText).toContain(
+          "Refusal, revoked access, or a failed call is not evidence that a tool is unregistered",
+        );
+        if (browser) {
+          expect(guidanceText).toContain(distinction);
+          expect(guidanceText).toContain(
+            "An app name or background window alone does not identify a web page.",
+          );
+          expect(guidanceText).toContain("profile=fresh");
+        } else expect(guidanceText).not.toContain("browser_exec");
+      } else {
+        expect(guidanceText).not.toContain(distinction);
+        expect(guidanceText).not.toContain("suggest a new desktop conversation");
+      }
+      expect(selectedComputerContext).toHaveBeenCalledTimes(selected ? 1 : 0);
+      if (selected) {
+        const guidance = conversationInstructions.selectedComputer;
+        expect(guidance).toContain("does not establish a browser share");
+        expect(guidance).toContain("Respect approvals");
+        expect(guidance).not.toMatch(/profile=fresh|page_info|list_windows/);
+      }
       const invoke = (tool: string, args: object, callId = tool, namespace: string | null = null) =>
         callbacks.onDesktopToolCall!(
           { threadId, turnId, namespace, tool, arguments: args, callId },
@@ -2538,11 +2593,12 @@ test.each([true, false])(
       ] as const;
       for (const [name, args, id] of owned) {
         const receipt = await invoke(name, args, id);
-        if (selected) expect(receipt).toMatchObject({ success: true });
+        if (selected && (browser || name === computerSpec.name))
+          expect(receipt).toMatchObject({ success: true });
         else expect(receipt).toBe(unavailableDesktopTool);
         expect(await invoke(name, args, id)).toBe(receipt);
       }
-      expect(call).toHaveBeenCalledTimes(selected ? 3 : 0);
+      expect(call).toHaveBeenCalledTimes(selected ? (browser ? 3 : 1) : 0);
       callbacks.onNotification(completed(turnId));
       await sending;
       expect(await invoke("browser_exec", user)).toBe(unavailableDesktopTool);
@@ -2551,6 +2607,12 @@ test.each([true, false])(
     }
   },
 );
+
+test("browser-only context does not imply a registered native interface", () => {
+  const context = browserAvailabilityContext(new Set([browserSpec.name]), true);
+  expect(context).toContain("profile=fresh");
+  expect(context).not.toContain("computer_use");
+});
 
 test("writes opted-in Computer timing records to host stderr for the owned turn", async () => {
   const turnId = "private app-server turn";

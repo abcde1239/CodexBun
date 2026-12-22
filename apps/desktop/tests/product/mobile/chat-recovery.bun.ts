@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { terminalConflict } from "../../../src/host/orchestration/execution/mobileReplay.ts";
 import { Database } from "bun:sqlite";
 import { mock } from "bun:test";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
@@ -143,7 +144,7 @@ function start() {
     async stop() {
       await relay.stop(true);
       await desktop.stop(true);
-      bridge.close();
+      await bridge.close();
     },
   };
 }
@@ -206,13 +207,23 @@ try {
   const confirmed = id("confirmed");
   const interrupted = id("interrupted");
   const lost = id("lost");
+  const conflict = id("conflict");
   const implicit = id("implicit");
   const running = id("running");
   const ignored = id("ignored");
   const neverPosted = id("never-posted");
-  for (const op of [confirmed, interrupted, lost, implicit, running, ignored]) {
+  for (const op of [confirmed, interrupted, lost, implicit, running, ignored, conflict]) {
     assert.deepEqual(await (await send(op)).json(), snapshot("pending"));
   }
+  remember(conflict, "confirmed");
+  const conflictError = {
+    type: "error",
+    message: "",
+    recoveryStatus: "unknown",
+    [terminalConflict]: true,
+  } as const;
+  host.bridge.observe({ requestId: internal(conflict), workspacePath, event: conflictError });
+  await check(conflict, "unknown", true);
   remember(confirmed, "interrupted", otherThread);
   remember(confirmed, "confirmed");
   remember(confirmed, "interrupted");
@@ -263,6 +274,12 @@ try {
   assert.notEqual(absentWatch.code, 1000);
   assert.deepEqual(absentWatch.frames, []);
   await check(legacyOperation, "unknown");
+  await check(conflict, "unknown", true);
+  assert.deepEqual(await watch(route, conflict), {
+    code: 1000,
+    frames: [snapshot("unknown", true)],
+  });
+  assert.deepEqual(await (await send(conflict)).json(), snapshot("unknown", true));
   await check(ignored, "unknown");
   assert.equal(engineReads, 0);
 
@@ -298,7 +315,7 @@ try {
   assert.equal(engineReads, verifiedReads);
   assert.deepEqual(await (await send(confirmed)).json(), snapshot("completed", true));
   assert.notEqual((await send(confirmed, "another payload")).status, 200);
-  assert.equal(submitted, 6);
+  assert.equal(submitted, 7);
   const verified = new Database(receiptPath);
   assert.equal(
     verified.query("SELECT 1 FROM operations WHERE op=?").get(internal(neverPosted)),

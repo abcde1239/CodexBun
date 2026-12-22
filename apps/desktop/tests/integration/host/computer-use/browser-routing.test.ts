@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vite-plus/test";
 import { prepareDesktopToolSpecs } from "@host/codex/turns/desktopToolProtocol.ts";
+import { DesktopToolError } from "@host/platform/toolContract.ts";
 import {
   browserSpec,
   createBrowserRouter,
@@ -11,7 +12,14 @@ import { dailyApproval } from "@host/tools/computer/actionPolicy.ts";
 vi.mock("@host/tools/browser/page.ts", () => ({ openBrowser: vi.fn() }));
 
 test("registers the browser schema within the desktop tool protocol limits", () => {
-  expect(prepareDesktopToolSpecs([browserSpec])).toMatchObject([{ name: "browser_exec" }]);
+  expect(prepareDesktopToolSpecs([browserSpec])).toMatchObject([
+    {
+      name: "browser_exec",
+      description: expect.stringContaining(
+        "Discover without IDs lists windows; with multiple, recheck the intended pid and window_id with discover. Page_info reads a verified pair without navigating.",
+      ),
+    },
+  ]);
 });
 
 test("preflights the same public navigation action against the selected profile's capabilities", () => {
@@ -136,19 +144,43 @@ test("reports retained settings when reusing a saved session and rejects an expl
   }
 });
 
-test("does not ask to launch when the first action needs a selected page", async () => {
-  const router = createBrowserRouter({ resolveDriver: vi.fn() });
-  const permission = vi.fn(async () => {});
+test("reports a missing selected page without launch or approval, distinct from a refusal", async () => {
+  vi.mocked(openBrowser).mockClear();
+  const resolveDriver = vi.fn();
+  const router = createBrowserRouter({ resolveDriver });
+  const refusal = new DesktopToolError("not_allowed");
+  const permission = vi.fn(async () => {
+    throw refusal;
+  });
   const signal = new AbortController().signal;
+  const run = (profile: "fresh" | "saved", actions: object[]) => {
+    const request = parseBrowserToolArguments({ profile, actions });
+    if (request.kind !== "dedicated") throw new Error("Expected dedicated Chrome");
+    return router.call(request, signal, permission);
+  };
   try {
-    for (const profile of ["fresh", "saved"]) {
-      const request = parseBrowserToolArguments({ profile, actions: [{ action: "page_info" }] });
-      if (request.kind !== "dedicated") throw new Error("Expected dedicated Chrome");
-      await expect(router.call(request, signal, permission)).rejects.toMatchObject({
-        code: "not_allowed",
+    for (const profile of ["fresh", "fresh", "saved"] as const) {
+      await expect(run(profile, [{ action: "page_info" }])).rejects.toMatchObject({
+        code: "browser_no_selected_page",
+        message:
+          "This dedicated browser session has no selected page. No browser was launched. A page read requires a selected page.",
       });
     }
+    await expect(
+      run("fresh", [{ action: "page_info", tab_id: "0".repeat(32) }]),
+    ).rejects.toMatchObject({ code: "changed" });
+    await expect(run("fresh", [{ action: "extract" }])).rejects.toMatchObject({
+      code: "not_allowed",
+    });
     expect(permission).not.toHaveBeenCalled();
+    expect(openBrowser).not.toHaveBeenCalled();
+
+    await expect(run("fresh", [{ action: "goto_url", url: "https://example.test/" }])).rejects.toBe(
+      refusal,
+    );
+    expect(permission).toHaveBeenCalledOnce();
+    expect(openBrowser).not.toHaveBeenCalled();
+    expect(resolveDriver).not.toHaveBeenCalled();
   } finally {
     router.close();
   }

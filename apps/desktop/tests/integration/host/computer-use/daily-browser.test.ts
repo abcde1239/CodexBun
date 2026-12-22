@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from "vite-plus/test";
-import { DesktopToolError } from "@host/platform/toolContract.ts";
+import { createDesktopToolTurn } from "@host/codex/turns/desktopToolProtocol.ts";
+import { DesktopToolError, desktopToolErrorMessage } from "@host/platform/toolContract.ts";
 import { createCuaBrowserSurface } from "@host/platform/windows/cua/cuaBrowserSurface.ts";
 import { createDailyChromeConnections } from "@host/platform/windows/cua/cuaBrowserClient.ts";
 import { classifyChromeProcesses } from "@host/platform/windows/browser/cuaChromeInstall.ts";
@@ -11,12 +12,16 @@ import {
   createNavigationLedger,
   type NavigationLedger,
 } from "@host/tools/browser/userProfile/navigationLedger.ts";
+import { currentDocumentUrl, selectedPage } from "@host/tools/browser/userProfile/navigation.ts";
+import { pageIdentity } from "@host/tools/browser/userProfile/windows.ts";
 import { createDailyBrowser } from "@host/tools/browser/userProfile/session.ts";
 import { createBrowserRouter, parseBrowserToolArguments } from "@host/tools/browser/router.ts";
 import {
   parseDailyBrowserArguments,
   type DailyNavigationDelivery,
 } from "@host/tools/browser/userProfile/protocol.ts";
+import type { AuthorizeComputerAction } from "@host/tools/computer/windowRequest.ts";
+import { createComputerTurn } from "@host/workspace/turns/computerTurn.ts";
 
 vi.mock("@host/platform/windows/cua/cuaBrowserClient.ts", async (load) => ({
   ...(await load<typeof import("@host/platform/windows/cua/cuaBrowserClient.ts")>()),
@@ -175,6 +180,7 @@ function fixture(navigationLedger?: NavigationLedger, initialInstance = "origina
         if (change.type === "tab") tabVersion++;
         else documentVersion++;
       }
+      onDispatch?.();
       if (name === "click") expect(step++).toBe(0);
       if (name === "set_value") {
         expect(step++).toBe(1);
@@ -185,7 +191,6 @@ function fixture(navigationLedger?: NavigationLedger, initialInstance = "origina
       if (name === "press_key") {
         expect([1, 2, 3]).toContain(step);
         expect(args.key).toBe("return");
-        onDispatch?.();
         if (args.delivery_mode === "background" && refuseBackground) {
           step = 3;
           if (moveAfterRefusal) windows = [chromeWindow(target.pid, target.window_id + 1)];
@@ -243,12 +248,17 @@ function fixture(navigationLedger?: NavigationLedger, initialInstance = "origina
     changeStagedAddress: () => {
       value = "https://changed.test/";
     },
-    navigate: (anchor = target, address = url, delivery_mode?: DailyNavigationDelivery) => {
+    navigate: (
+      anchor = target,
+      address = url,
+      delivery_mode?: DailyNavigationDelivery,
+      markDispatched?: () => void,
+    ) => {
       requestedDelivery = delivery_mode;
       return daily.call(
         { ...open, ...anchor, url: address, ...(delivery_mode && { delivery_mode }) },
         signal,
-        { guard },
+        { guard, markDispatched },
       );
     },
     setWindows: (entries: typeof windows) => {
@@ -333,6 +343,25 @@ test.each([
 ])("rejects ambiguous or non-HTTPS navigation to %s", (unsafe) => {
   expect(() => parseDailyBrowserArguments({ ...open, url: unsafe })).toThrow();
   expect(parseDailyBrowserArguments(open)).toEqual(open);
+});
+
+test("same-URL page identity belongs only to its original PID and window", async () => {
+  const f = fixture();
+  f.setDocument(url);
+  const original = { ...target, title: "A private page title", visibility: "on_screen" as const };
+  const signal = new AbortController().signal;
+  const identity = await pageIdentity(original, guard, signal);
+  for (const window of [
+    original,
+    { ...original, window_id: original.window_id + 1 },
+    { ...original, pid: original.pid + 1 },
+  ]) {
+    const state = await f.driver("get_window_state", window);
+    const own = await pageIdentity(window, guard, signal);
+    expect(selectedPage(window, state, own)).toMatchObject({ url });
+    if (window !== original) expect(selectedPage(window, state, identity)).toBeUndefined();
+  }
+  f.close();
 });
 
 test("discovery returns only verified native daily Chrome IDs, without titles", async () => {
@@ -719,20 +748,187 @@ test("declining a launch leaves the original verified Chrome window available", 
   }
 });
 
-test("ordinary discovery lists both candidates without asking and requires an exact recheck before navigation", async () => {
+test.each(["page_info", "discover"] as const)(
+  "first daily Chrome %s with an unobserved pair reports the missing evidence before dispatch",
+  async (action) => {
+    const f = fixture();
+    f.setWindows([chromeWindow(), chromeWindow(alternate.pid, alternate.window_id)]);
+    const router = createBrowserRouter({ resolveDriver: f.resolveDriver });
+    const signal = new AbortController().signal;
+    const approve = vi.fn(async () => guard);
+    const markDispatched = vi.fn();
+    const call = (entry: Record<string, unknown>) => {
+      const request = parseBrowserToolArguments({ profile: "user", actions: [entry] });
+      if (request.kind !== "user") throw new Error("Expected user Chrome");
+      return router.call(request, signal, approve, undefined, undefined, markDispatched);
+    };
+    try {
+      const error: unknown = await call({ action, ...alternate }).catch(
+        (reason: unknown) => reason,
+      );
+      expect(error).toMatchObject({ code: "daily_chrome_window_unverified" });
+      if (!(error instanceof DesktopToolError))
+        throw new Error("Expected a fixed desktop tool error");
+      expect(desktopToolErrorMessage(error.code)).toBe(
+        "No daily Chrome window has been verified for this turn. This request was not dispatched. Discover without pid or window_id lists candidates; if there are multiple, recheck the intended pair with discover before page_info.",
+      );
+      await expect(call({ action, ...alternate })).rejects.toMatchObject({
+        code: "computer_stopped",
+      });
+      expect(approve).not.toHaveBeenCalled();
+      expect(f.resolveDriver).not.toHaveBeenCalled();
+      expect(f.borrow).not.toHaveBeenCalled();
+      expect(markDispatched).not.toHaveBeenCalled();
+
+      const initial = JSON.parse((await call({ action: "discover" })).text);
+      expect(initial.windows).toMatchObject([target, alternate]);
+      await expect(call({ action: "page_info", ...alternate })).rejects.toMatchObject({
+        code: "computer_stopped",
+      });
+      expect(
+        JSON.parse((await call({ action: "discover", ...alternate })).text).windows,
+      ).toMatchObject([alternate]);
+      await expect(call({ action: "page_info", ...target })).rejects.toMatchObject({
+        code: "computer_stopped",
+      });
+      expect(JSON.parse((await call({ action: "page_info", ...alternate })).text)).toMatchObject({
+        action: "page_info",
+        window: alternate,
+        url: "https://old.test/",
+      });
+      expect(approve).toHaveBeenCalledTimes(3);
+      expect(markDispatched).not.toHaveBeenCalled();
+      expect(
+        f.driver.mock.calls.every(
+          ([name]) => name === "list_windows" || name === "get_window_state",
+        ),
+      ).toBe(true);
+    } finally {
+      router.close();
+    }
+  },
+);
+
+test("the desktop protocol renders the private-safe first daily read failure and allows verified recovery", async () => {
   const f = fixture();
   f.setWindows([chromeWindow(), chromeWindow(alternate.pid, alternate.window_id)]);
-  expect(JSON.parse((await f.discover()).text)).toMatchObject({
-    windows: [target, alternate],
-    selection_guidance: expect.stringContaining("exact pid and window_id"),
+  const authorize = vi.fn<AuthorizeComputerAction>().mockResolvedValue(guard);
+  const computer = createComputerTurn({
+    runtime: { resolveDriver: f.resolveDriver, exclusive: (signal, run) => run(signal) },
+    direct: (_, signal, run) => run(authorize, signal),
   });
+  const tools = createDesktopToolTurn("thread", new Set(["browser_exec"]), (request, signal) =>
+    computer.step(request, signal),
+  );
+  tools.bind("turn");
+  const signal = new AbortController().signal;
+  const call = (callId: string, action: Record<string, unknown>) =>
+    tools.request(
+      {
+        threadId: "thread",
+        turnId: "turn",
+        callId,
+        tool: "browser_exec",
+        arguments: { profile: "user", actions: [action] },
+      },
+      signal,
+    );
+  const page = { action: "page_info", ...alternate };
+  try {
+    const failure = {
+      success: false,
+      contentItems: [
+        {
+          type: "inputText",
+          text: "No daily Chrome window has been verified for this turn. This request was not dispatched. Discover without pid or window_id lists candidates; if there are multiple, recheck the intended pair with discover before page_info.",
+        },
+      ],
+    };
+    // Assert the entire model-facing result: no argument values, title, URL, or driver details.
+    await expect(call("initial-read", page)).resolves.toEqual(failure);
+    expect(authorize).not.toHaveBeenCalled();
+    expect(f.resolveDriver).not.toHaveBeenCalled();
+    expect(f.borrow).not.toHaveBeenCalled();
+    expect(f.driver).not.toHaveBeenCalled();
+
+    await expect(call("discover", { action: "discover" })).resolves.toMatchObject({
+      success: true,
+    });
+    await expect(call("verify", { action: "discover", ...alternate })).resolves.toMatchObject({
+      success: true,
+    });
+    // The rejected call is not replayed after verification; a new call can read the page.
+    await expect(call("initial-read", page)).resolves.toEqual(failure);
+    expect(authorize).toHaveBeenCalledTimes(2);
+    const result = await call("verified-read", page);
+    expect(result.success).toBe(true);
+    expect(JSON.parse(result.contentItems[0].text)).toMatchObject({
+      action: "page_info",
+      window: alternate,
+      url: "https://old.test/",
+    });
+    expect(authorize).toHaveBeenCalledTimes(3);
+    expect(launchDailyChrome).not.toHaveBeenCalled();
+  } finally {
+    tools.close();
+    computer.close();
+  }
+});
+
+test.each(["declined", "computer_authorization_expired"] as const)(
+  "after daily Chrome discovery suffers %s, target failures retain the generic error",
+  async (code) => {
+    const f = fixture();
+    const router = createBrowserRouter({ resolveDriver: f.resolveDriver });
+    const signal = new AbortController().signal;
+    const guardFailure = () => {
+      throw new DesktopToolError(code);
+    };
+    const permission = vi.fn(async () => {
+      if (code === "declined") guardFailure();
+      return guardFailure;
+    });
+    const call = (entry: Record<string, unknown>) => {
+      const request = parseBrowserToolArguments({ profile: "user", actions: [entry] });
+      if (request.kind !== "user") throw new Error("Expected user Chrome");
+      return router.call(request, signal, permission);
+    };
+    try {
+      await expect(call({ action: "discover" })).rejects.toMatchObject({ code });
+      await expect(call({ action: "page_info", ...target })).rejects.toMatchObject({
+        code: "computer_stopped",
+      });
+      expect(permission).toHaveBeenCalledOnce();
+      expect(f.resolveDriver).not.toHaveBeenCalled();
+    } finally {
+      router.close();
+    }
+  },
+);
+
+test("ordinary discovery lists both candidates and requires an exact recheck before reading or navigating", async () => {
+  const f = fixture();
+  f.setWindows([chromeWindow(), chromeWindow(alternate.pid, alternate.window_id)]);
+  const discovery = JSON.parse((await f.discover()).text);
+  expect(discovery.windows).toMatchObject([target, alternate]);
   f.driver.mockClear();
+  await expect(f.pageInfo()).rejects.toMatchObject({ code: "computer_stopped" });
+  await expect(f.pageInfo(alternate)).rejects.toMatchObject({ code: "computer_stopped" });
   await expect(f.navigate()).rejects.toMatchObject({ code: "computer_stopped" });
   await expect(f.navigate(alternate)).rejects.toMatchObject({ code: "computer_stopped" });
   expect(f.driver).not.toHaveBeenCalled();
   expect(JSON.parse((await f.discover(target)).text).windows).toMatchObject([target]);
+  await expect(f.pageInfo(alternate)).rejects.toMatchObject({ code: "computer_stopped" });
   await expect(f.navigate(alternate)).rejects.toMatchObject({ code: "computer_stopped" });
+  expect(JSON.parse((await f.pageInfo()).text)).toMatchObject({
+    action: "page_info",
+    window: target,
+    url: "https://old.test/",
+    website_sign_in: "unverified",
+  });
   expect(JSON.parse((await f.navigate()).text)).toMatchObject({ window: target });
+  expect(discovery.selection_guidance).toContain("page_info or goto_url");
+  expect(discovery.selection_guidance).toContain("exact pid and window_id");
 });
 
 test("after an ambiguous launch, only a freshly verified explicit window can receive input", async () => {
@@ -937,7 +1133,7 @@ test("page_info verifies an already open page in a multi-tab window without navi
   const f = fixture();
   f.setNativeTabSelections(false, true, false);
   f.setDocument(url);
-  await expect(f.pageInfo()).rejects.toMatchObject({ code: "computer_stopped" });
+  await expect(f.pageInfo()).rejects.toMatchObject({ code: "daily_chrome_window_unverified" });
   expect(f.resolveDriver).not.toHaveBeenCalled();
   await f.discover();
   expect(f.dailyVisualPage()).toEqual({ state: "unverified" });
@@ -1012,7 +1208,9 @@ test.each([
       ...(result === "navigation_unverified"
         ? {
             do_not_replay: true,
-            selection_guidance: expect.stringMatching(/page_info.*verify.*before requesting/),
+            selection_guidance: expect.stringContaining(
+              "read-only verification in the original window",
+            ),
           }
         : { selection_guidance: expect.stringContaining("capture_screenshot") }),
     });
@@ -1082,7 +1280,8 @@ test.each([undefined, "foreground"] as const)(
     f.refuseBackground();
     f.waitForForegroundIdle.mockResolvedValueOnce(false);
     await f.discover();
-    expect(JSON.parse((await f.navigate(target, url, mode)).text)).toMatchObject({
+    const markDispatched = vi.fn();
+    expect(JSON.parse((await f.navigate(target, url, mode, markDispatched)).text)).toMatchObject({
       result: "navigation_refused",
       code: "foreground_busy",
       dispatched: false,
@@ -1093,6 +1292,8 @@ test.each([undefined, "foreground"] as const)(
         .filter(([name]) => name === "press_key")
         .map(([, args]) => args.delivery_mode),
     ).toEqual(mode === undefined ? ["background"] : []);
+    // Focusing and editing the address bar are effects even when Enter never runs.
+    expect(markDispatched).toHaveBeenCalledTimes(mode === "foreground" ? 2 : 3);
   },
 );
 
@@ -1159,15 +1360,28 @@ test("does not count a staged address or embedded document as navigation after f
   f.refuseBackground();
   f.setNestedDocument(url);
   f.setSubmission("lost_reply");
-  await f.discover();
+  expect(JSON.parse((await f.discover()).text).windows).toMatchObject([target]);
   expect(JSON.parse((await f.navigate()).text)).toMatchObject({
     result: "navigation_unverified",
     do_not_replay: true,
     window: target,
-    selection_guidance: expect.stringContaining("exact pid and window_id"),
+    selection_guidance:
+      "The navigation outcome is unknown, not a confirmed failure. Do not resubmit the URL. For read-only verification in the original window, you can recheck its exact pid and window_id with discover if that candidate pair was returned this turn, then use page_info. This reports the current page, not whether the earlier navigation succeeded.",
   });
-  await f.discover(target);
-  expect(JSON.parse((await f.navigate()).text)).toMatchObject({ result: "navigation_unverified" });
+  const beforeReadback = f.driver.mock.calls.length;
+  expect(JSON.parse((await f.discover(target)).text).windows).toMatchObject([target]);
+  const readback = JSON.parse((await f.pageInfo()).text);
+  expect(readback).toMatchObject({
+    action: "page_info",
+    window: target,
+    url: "https://old.test/",
+  });
+  expect(readback).not.toHaveProperty("result");
+  const readbackCalls = f.driver.mock.calls.slice(beforeReadback).map(([name]) => name);
+  expect(readbackCalls).toContain("get_window_state");
+  expect(
+    readbackCalls.every((name) => name === "list_windows" || name === "get_window_state"),
+  ).toBe(true);
   expect(
     f.driver.mock.calls
       .filter(([name]) => name === "press_key")
@@ -1374,3 +1588,40 @@ test.each([false, true])(
     expect(resolveDriver).not.toHaveBeenCalled();
   },
 );
+
+test("ignores only the native search icon above a page during omnibox interaction", () => {
+  const icon = {
+    role: "Document",
+    depth: 8,
+    label: "搜索图标",
+    actions: ["invoke"],
+    frame: { x: 233, y: 89, w: 43, h: 43 },
+  };
+  const page = {
+    role: "Document",
+    depth: 7,
+    label: "Fixture",
+    value: url,
+    frame: { x: 0, y: 152, w: 2881, h: 1647 },
+  };
+  const popup = { role: "Document", depth: 6, value: "chrome://omnibox-popup.top-chrome/" };
+  const read = (extra: Record<string, unknown>, open = true, editing = false) =>
+    currentDocumentUrl(
+      {
+        window_title: "Fixture - Google Chrome",
+        elements: [{ ...icon, ...extra }, page, ...(open ? [popup] : [])],
+      },
+      editing,
+    );
+  expect(read({}, false, true)).toBe(url);
+  expect(read({})).toBe(url);
+  expect(read({}, false)).toBeUndefined();
+  for (const extra of [
+    { in_web_content: true },
+    { label: "Unknown" },
+    { value: url },
+    { actions: ["text"] },
+    { frame: { ...icon.frame, y: 151 } },
+  ])
+    expect(read(extra)).toBeUndefined();
+});

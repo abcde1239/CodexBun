@@ -161,15 +161,18 @@ export function readChildEffects(
       changesBudget -= item.changes.length;
       const changed = new Set<string>();
       let unmapped = 0;
+      let malformed = false;
       for (const rawChange of item.changes as unknown[]) {
         const change = asRecord(rawChange);
         const kind = asRecord(change?.kind);
         if (
-          typeof change?.diff !== "string" ||
-          (kind?.type !== "add" && kind?.type !== "delete" && kind?.type !== "update")
+          typeof change?.path !== "string" ||
+          typeof change.diff !== "string" ||
+          (kind?.type !== "add" && kind?.type !== "delete" && kind?.type !== "update") ||
+          (kind.type === "update" && kind.move_path !== null && typeof kind.move_path !== "string")
         ) {
-          coverage = "partial";
-          continue;
+          malformed = true;
+          break;
         }
         const from = fileKey(workspace, change.path);
         const move = kind.type === "update" ? kind.move_path : null;
@@ -180,6 +183,12 @@ export function readChildEffects(
         }
         if (from) changed.add(from);
         if (to) changed.add(to);
+      }
+      // Changes are one complete snapshot. A malformed row invalidates its receipt;
+      // unlike a well-formed path outside the workspace, it is not an unmapped path.
+      if (malformed) {
+        coverage = "partial";
+        continue;
       }
       if (changed.size || unmapped) {
         records.push({ ...origin, kind: "file", paths: [...changed], unmapped });
@@ -204,15 +213,22 @@ export function readChildEffects(
 
 export function readChildResult(turn: Record<string, unknown> | undefined): ChildTask["result"] {
   const items = fullItems(turn);
-  if (!items) return;
+  if (!items || items.length > maxIdentityItems) return;
   for (const raw of items.slice(-maxItems).reverse()) {
     const item = asRecord(raw);
     if (item?.type !== "agentMessage" || item.phase !== "final_answer") continue;
     const moderation = asRecord(item.moderation);
     const display = asRecord(moderation?.display);
     if (moderation?.moderated === true || (display && display.mode !== "show")) return;
-    const text = item.text;
-    if (!stableId(item.id) || typeof text !== "string") return;
+    const { id, text } = item;
+    if (!stableId(id) || typeof text !== "string") return;
+    // The candidate is recent, but conflicting IDs may appear anywhere in the turn.
+    let seen = false;
+    for (const rawItem of items) {
+      if (asRecord(rawItem)?.id !== id) continue;
+      if (seen) return;
+      seen = true;
+    }
     const preview = text
       .slice(0, maxResult)
       .replace(/[\p{Cf}\p{Cc}]/gu, " ")

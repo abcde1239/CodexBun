@@ -31,7 +31,8 @@ export function observeExecutionEvent(
     case "message": {
       if (submission.turnId !== event.turnId || submission.terminal !== undefined) return;
       const elapsed = firstTextElapsed(submission.firstTextStart, event);
-      if (event.itemId && !submission.references?.items?.has(event.itemId))
+      const existing = event.itemId ? submission.references?.items?.get(event.itemId) : undefined;
+      if (event.itemId && (!existing || existing.type === "subAgentActivity"))
         submission.references = observeExecutionReference(submission.references, event);
       if (elapsed === undefined) return;
       submission.firstTextMs = elapsed;

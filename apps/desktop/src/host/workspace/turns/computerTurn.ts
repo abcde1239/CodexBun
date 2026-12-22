@@ -44,6 +44,22 @@ type Hooks = {
   direct: (request: DesktopToolRequest, signal: AbortSignal, execute: Execute) => Promise<void>;
 };
 
+// Only these native actions have complete coverage of their requested effects at
+// the driver write boundary. A compound/drag route can enter an opaque backend.
+const trackedNativeActions = new Set<unknown>([
+  "wait",
+  "capture",
+  "launch_app",
+  "click",
+  "double_click",
+  "right_click",
+  "middle_click",
+  "scroll",
+  "type",
+  "key",
+  "set_value",
+]);
+
 function shortLabel(value: string) {
   return value.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, "").slice(0, 512);
 }
@@ -87,7 +103,7 @@ export function createComputerTurn(hooks: Hooks) {
       if (usesNative) {
         if (!userCapture && (request.name !== "computer_use" || !Object.hasOwn(args, "action")))
           throw new DesktopToolError("not_allowed");
-        validateNativeArguments(args);
+        validateNativeArguments(args, "initial");
         native ??= createNativeSession({
           resolveDriver: hooks.runtime.resolveDriver,
           waitForForegroundIdle: hooks.runtime.waitForForegroundIdle,
@@ -101,7 +117,21 @@ export function createComputerTurn(hooks: Hooks) {
       if (command.length > 8192 || /[\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(command))
         throw new DesktopToolError("invalid_arguments");
       running = true;
+      // A batch can dispatch several components. Record the first without treating it as success.
+      const reportDispatch = request.markDispatched;
+      let reported = false;
+      const markDispatched =
+        reportDispatch &&
+        (() => {
+          if (reported) return;
+          reported = true;
+          reportDispatch();
+        });
       try {
+        // Scheduling, preflight and approval cannot dispatch the requested effect. Release this
+        // evidence window before handing a request to any route we cannot track completely.
+        const tracking = markDispatched && request.enableDispatchTracking?.();
+        const releaseDispatchTracking = typeof tracking === "function" ? tracking : undefined;
         let result: ComputerObservation | undefined;
         const lifetime = AbortSignal.any([
           signal,
@@ -160,6 +190,8 @@ export function createComputerTurn(hooks: Hooks) {
                     return hooks.confirmHandoff!(handoffStop);
                   }),
                 hooks.confirmExtensionShare,
+                markDispatched,
+                releaseDispatchTracking,
               );
             } else {
               if (!session) throw new DesktopToolError("unavailable");
@@ -251,12 +283,18 @@ export function createComputerTurn(hooks: Hooks) {
               };
               stop.throwIfAborted();
               stillSelected();
+              if (
+                !trackedNativeActions.has(args.action) &&
+                !(args.action === "focus_app" && args.raise_window === true)
+              )
+                releaseDispatchTracking?.();
               result = await session.call(
                 nativeArgs,
                 stop,
                 binding,
                 userCapture ? stillSelected : (guard ?? undefined),
                 browser.dailyVisualPage,
+                markDispatched,
               );
               guard?.();
               if (userCapture) {

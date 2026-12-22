@@ -327,6 +327,7 @@ try {
     allowFull: false,
     otherModes: false,
     attachments: true,
+    attachmentChunks: true,
   });
   const elevated = {
     type: "send",

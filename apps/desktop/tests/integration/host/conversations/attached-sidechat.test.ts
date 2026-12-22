@@ -15,19 +15,51 @@ const input = {
   parentThreadId: parent,
   expectedThreadId: null,
 };
+const row = (threadId: string) => ({
+  ...readOnlyReceipt(threadId, cwd).thread,
+  historyMode: "paginated",
+  ephemeral: false,
+  source: "vscode",
+  parentThreadId: null,
+  attachedToThreadId: threadId === parent ? null : parent,
+  turns: [],
+});
+test("an attached turn with a lost receipt publishes an unknown error for its parent", async () => {
+  const publish = vi.fn();
+  const side = createSideChat({ publish });
+  vi.mocked(openAppServer).mockImplementation(async ({ onNotification }) => ({
+    close: async () => {},
+    async request(method) {
+      if (method === "thread/read") return { thread: row(parent) };
+      if (method === "thread/list") return { data: [row(parent)], nextCursor: null };
+      if (method === "thread/fork") return { ...readOnlyReceipt(id, cwd), thread: row(id) };
+      if (method === "thread/name/set") return {};
+      if (method !== "turn/start") throw Error(method);
+      const turn = { id: "lost", status: "unknown" };
+      onNotification({ method: "turn/completed", params: { threadId: id, turn } });
+      return { turn };
+    },
+  }));
+  try {
+    await expect(side.send(input, undefined, vi.fn())).rejects.toThrow("无法核实原回合");
+    expect(publish.mock.calls.map(([message]) => message)).toMatchObject([
+      { event: { type: "turn", threadId: id, turnId: "lost" } },
+      {
+        requestId: input.requestId,
+        sideChat: true,
+        sideParent: parent,
+        event: { type: "error", recoveryStatus: "unknown" },
+      },
+    ]);
+  } finally {
+    await side.close();
+  }
+});
+
 test("a fresh side chat forks exactly once and another tab can resume it after closing", async () => {
   const methods: string[] = [];
   const authorize = vi.fn();
   let visible = true;
-  const row = (threadId: string) => ({
-    ...readOnlyReceipt(threadId, cwd).thread,
-    historyMode: "paginated",
-    ephemeral: false,
-    source: "vscode",
-    parentThreadId: null,
-    attachedToThreadId: threadId === parent ? null : parent,
-    turns: [],
-  });
   vi.mocked(openAppServer).mockImplementation(async ({ onNotification }) => ({
     close: async () => {},
     async request(method, params) {

@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import { isCodexThreadId } from "@shared/conversation/codexThreadId.ts";
-import type { ThreadStore } from "./store/threadStore.ts";
+import { MigrationForkBlocked, type ThreadStore } from "./store/threadStore.ts";
 import { openAppServer } from "../../codex/client/appServer.ts";
-import { DesktopToolError } from "../../platform/toolContract.ts";
+import { DesktopToolError, type DesktopToolRequest } from "../../platform/toolContract.ts";
 import { listCodexProjects } from "./projectExchange.ts";
 import { readValidatedThread } from "../../codex/threads/projectThreads.ts";
 import {
@@ -23,7 +23,9 @@ export async function transferProjectThread(
   signal: AbortSignal,
   assertIdle: (path: string, id: string) => void,
   changed: (path: string) => void,
+  dispatch?: Pick<DesktopToolRequest, "enableDispatchTracking" | "markDispatched">,
 ) {
+  const releaseTracking = dispatch?.enableDispatchTracking?.();
   if (!isCodexThreadId(id)) throw new DesktopToolError("invalid_arguments");
   function source() {
     signal.throwIfAborted();
@@ -73,11 +75,20 @@ export async function transferProjectThread(
       if (!isDeepStrictEqual(store.savedProjectSettings(path)?.codexLink, link))
         throw new DesktopToolError("changed");
     };
+    const markDispatched = () => {
+      current();
+      dispatch?.markDispatched?.();
+    };
+    const importDispatch = {
+      enableDispatchTracking: dispatch?.enableDispatchTracking,
+      markDispatched,
+    };
     current();
     if (operation === "from_codex") {
       if (link && thread.projectId != null && thread.projectId !== link.projectId)
         throw new DesktopToolError("changed");
-      await store.importThread(path, title, async () => id, undefined, true);
+      releaseTracking?.();
+      await store.importThread(path, title, async () => id, undefined, true, importDispatch);
       changed(path);
       return { workspacePath: path, threadId: id, imported: true };
     }
@@ -88,6 +99,7 @@ export async function transferProjectThread(
       current();
       if (store.savedProjectSettings(projectPath)?.codexLink?.projectId !== projectId)
         throw new DesktopToolError("changed");
+      dispatch?.markDispatched?.();
       const receipt = await server.request("thread/metadata/update", { threadId, projectId });
       if (receipt?.thread?.id !== threadId || receipt.thread.projectId !== projectId)
         throw new DesktopToolError("changed");
@@ -100,14 +112,17 @@ export async function transferProjectThread(
         thread.turns.some((t: { status?: string }) => t.status === "inProgress")
       )
         throw new DesktopToolError("busy");
+      releaseTracking?.();
       targetId = await store.importThread(
         destination,
         title,
-        async (existing, rememberFork) => {
+        async (existing, rememberFork, beginFork) => {
           current();
-          const fork =
-            existing ??
-            (await verifyThreadPolicy(
+          let fork = existing;
+          if (!fork) {
+            store.projectThreads(destination, { forNavigation: true });
+            beginFork();
+            fork = await verifyThreadPolicy(
               await server.request("thread/fork", {
                 threadId: id,
                 cwd: destination,
@@ -115,7 +130,8 @@ export async function transferProjectThread(
               }),
               destination,
               "read-only",
-            ));
+            );
+          }
           if (!isCodexThreadId(fork) || fork === id) throw new DesktopToolError("changed");
           if (!existing) rememberFork(fork);
           const copy = await readValidatedThread(server, destination, signal, fork);
@@ -133,7 +149,7 @@ export async function transferProjectThread(
               throw new DesktopToolError("changed");
             if (desired) await assign(destination, fork, desired);
             else {
-              current();
+              markDispatched();
               const receipt = await server.request("thread/metadata/update", {
                 threadId: fork,
                 projectId: "",
@@ -145,6 +161,8 @@ export async function transferProjectThread(
           return fork;
         },
         id,
+        false,
+        importDispatch,
       );
       changed(destination);
       const latest = await readValidatedThread(server, path, signal, id);
@@ -164,7 +182,7 @@ export async function transferProjectThread(
       if (operation === "share")
         return { workspacePath: path, threadId: id, projectId: link.projectId, shared: true };
     }
-    current();
+    markDispatched();
     const result = store.archiveThreads(path, [{ id, title }]);
     const sourceArchived =
       result.overrides?.some((r) => r.id === id && r.archivedTitle !== undefined) ?? false;
@@ -175,6 +193,12 @@ export async function transferProjectThread(
       sourceThreadId: id,
       sourceArchived,
     };
+  } catch (error) {
+    if (error instanceof MigrationForkBlocked)
+      throw new DesktopToolError(
+        error.reason === "unconfirmed" ? "migration_fork_unconfirmed" : "busy",
+      );
+    throw error;
   } finally {
     await server.close();
   }

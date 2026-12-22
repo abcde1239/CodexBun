@@ -45,18 +45,23 @@ test("an identity collision cannot be relinked by a loaded page or third receipt
     host: { origin: "mobile", requestId: "a" },
     turn: { durationMs: 16 },
   });
-  cache.remember(live("b", { origin: "desktop" }));
   const unlinked = {
     threadId: scope.threadId,
     turn: { id: scope.turnId, durationMs: null, items: [] },
     host: { workspacePath, unconfirmed: "conflict" },
   };
+  const contradictory = live("b", { origin: "desktop" });
+  expect(cache.read(workspacePath, scope.threadId, scope.turnId, contradictory)).toStrictEqual(
+    unlinked,
+  );
+  cache.remember(contradictory);
   expect(read()).toStrictEqual(unlinked);
   expect(cache.read(workspacePath, scope.threadId, scope.turnId, live("c"))).toStrictEqual(
     unlinked,
   );
   const raw = [loaded({ status: "interrupted" })];
-  expect(cache.project(workspacePath, scope.threadId, raw)).toBe(raw);
+  expect(cache.project(workspacePath, scope.threadId, raw)).toEqual([loaded()]);
+  expect(raw[0].status).toBe("interrupted");
   for (const requestId of ["a", "b", "c"]) {
     cache.remember(live(requestId, { recoveredTerminal: "completed" }));
     expect(read()).toStrictEqual(unlinked);
@@ -192,11 +197,85 @@ test("does not promote a recovered outcome into wire status or use it to repair 
   cache.project(workspacePath, scope.threadId, [loaded()]);
   expect(read()?.turn).toStrictEqual({ id: scope.turnId, durationMs: null, items: [] });
   expect(read()?.host).toMatchObject({ recoveredTerminal: "completed", unconfirmed: "unknown" });
-  cache.project(workspacePath, scope.threadId, [loaded({ status: "interrupted", durationMs: 20 })]);
+  const conflicting = [loaded({ status: "interrupted", durationMs: 20 })];
+  expect(cache.project(workspacePath, scope.threadId, conflicting)).toEqual([loaded()]);
+  expect(conflicting[0]).toMatchObject({ status: "interrupted", durationMs: 20 });
   const later = [loaded({ status: "completed" })];
-  expect(cache.project(workspacePath, scope.threadId, later)).toBe(later);
+  const unrelated = loaded({ turnId: "unrelated", status: "completed", durationMs: 30 });
+  const projected = cache.project(workspacePath, scope.threadId, [...later, unrelated]);
+  expect(projected[0]).toEqual(loaded());
+  expect(projected[1]).toBe(unrelated);
   expect(read()?.turn).toStrictEqual({ id: scope.turnId, durationMs: null, items: [] });
   expect(read()?.host.unconfirmed).toBe("conflict");
+});
+
+test("a first projection cannot confirm timing or status from contradictory live and recovered evidence", () => {
+  const cache = createExecutionHistory(readHistoryChildCompletion);
+  const source = live("owned", { recoveredTerminal: "interrupted" });
+  for (const recorded of [false, true]) {
+    if (recorded) cache.remember(source);
+    const record = cache.read(
+      workspacePath,
+      scope.threadId,
+      scope.turnId,
+      recorded ? undefined : source,
+    );
+    expect(record?.turn).toStrictEqual({ id: scope.turnId, durationMs: null, items: [] });
+    expect(record?.host).toMatchObject({ requestId: "owned", unconfirmed: "conflict" });
+  }
+});
+
+test.each([true, false])(
+  "active reads reconcile live and recovered evidence (recovered in cache: %s)",
+  (recoveredInCache) => {
+    const cache = createExecutionHistory(readHistoryChildCompletion);
+    const receipt = live("owned");
+    const recovery = live("owned", { terminal: undefined, recoveredTerminal: "interrupted" });
+    cache.remember(recoveredInCache ? recovery : receipt);
+    const active = recoveredInCache ? receipt : recovery;
+    const read = () => cache.read(workspacePath, scope.threadId, scope.turnId, active);
+    expect(read()?.turn).toStrictEqual({ id: scope.turnId, durationMs: null, items: [] });
+    expect(read()?.host).toMatchObject({ requestId: "owned", unconfirmed: "conflict" });
+    cache.remember(active);
+    expect(cache.read(workspacePath, scope.threadId, scope.turnId, receipt)?.host.unconfirmed).toBe(
+      "conflict",
+    );
+  },
+);
+
+test.each(["terminal", "owner"] as const)(
+  "the %s conflict observed while live stays suppressed after reconnect",
+  (kind) => {
+    const cache = createExecutionHistory(readHistoryChildCompletion);
+    const read = (source?: ExecutionRecordSource) =>
+      cache.read(workspacePath, scope.threadId, scope.turnId, source);
+    const receipt = live("owned");
+    cache.remember(receipt);
+    cache.remember(live("next", { turnId: "next-turn" }));
+    const contradiction =
+      kind === "terminal"
+        ? live("owned", { terminal: undefined, recoveredTerminal: "interrupted" })
+        : live("another-owner");
+    expect(read(contradiction)?.host.unconfirmed).toBe("conflict");
+    // A live observation is not guaranteed a subsequent remember call (e.g. the
+    // connection is replaced). A matching historical reload must not restore it.
+    expect(cache.project(workspacePath, scope.threadId, [loaded({ status: "completed" })])).toEqual(
+      [loaded()],
+    );
+    expect(read()?.host).toMatchObject({ unconfirmed: "conflict" });
+    expect(read()?.host.requestId).toBe(kind === "owner" ? undefined : "owned");
+    expect(read(receipt)?.turn?.durationMs).toBeNull();
+    expect(cache.read(workspacePath, scope.threadId, "next-turn")?.turn?.status).toBe("completed");
+  },
+);
+
+test("an active read never borrows terminal status or timing just because history has it", () => {
+  const cache = createExecutionHistory(readHistoryChildCompletion);
+  cache.project(workspacePath, scope.threadId, [loaded({ status: "completed", durationMs: 22 })]);
+  const active = live("owned", { terminal: undefined, recoveredTerminal: "completed" });
+  const record = cache.read(workspacePath, scope.threadId, scope.turnId, active);
+  expect(record?.turn).toStrictEqual({ id: scope.turnId, durationMs: null, items: [] });
+  expect(record?.host).toMatchObject({ requestId: "owned", unconfirmed: "unknown" });
 });
 
 test("a completion item can only close its original child, even across cached pages", () => {

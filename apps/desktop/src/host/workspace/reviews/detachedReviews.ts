@@ -1,3 +1,4 @@
+import { conversationInstructions } from "../turns/conversationInstructions.ts";
 import { randomUUID } from "node:crypto";
 import { isCodexThreadId } from "@shared/conversation/codexThreadId.ts";
 import type {
@@ -80,6 +81,7 @@ export function createDetachedReviews(
           }
           const link = store.savedProjectSettings?.(workspacePath)?.codexLink;
           session = await openConversation({
+            instructions: conversationInstructions,
             binary: options.binary,
             onUsage: options.onUsage,
             ...(link?.shareThreads ? { projectId: link.projectId } : {}),

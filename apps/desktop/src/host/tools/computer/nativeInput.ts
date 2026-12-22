@@ -76,14 +76,19 @@ export function offScreenRecovery(
     },
   };
 }
-export function staleAddressRecovery(code: string, window?: WindowIdentity, delivery?: unknown) {
+export function staleAddressRecovery(
+  code: string,
+  window: WindowIdentity | undefined,
+  delivery: unknown,
+  mode: unknown,
+) {
   if (code !== "stale_element" && code !== "stale_frame") return;
   return {
     dispatched: false,
     committed: "not_committed",
     recovery: {
       action: "capture",
-      mode: "som",
+      mode: code === "stale_element" && mode === "ax" ? "ax" : "som",
       ...(window && nativeIds(window)),
       ...(delivery === "background" && { delivery_mode: "background" }),
     },

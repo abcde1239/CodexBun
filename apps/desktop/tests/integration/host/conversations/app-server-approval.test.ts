@@ -10,6 +10,7 @@ import {
 } from "@host/codex/client/appServer.ts";
 import { requestReceipt } from "@host/codex/client/requestReceipt.ts";
 import { openConversation } from "@host/codex/client/conversation.ts";
+import { conversationInstructions } from "@host/workspace/turns/conversationInstructions.ts";
 import { readOnlyReceipt } from "../../../fixtures/readOnlyReceipt.ts";
 import {
   unavailableDesktopTool,
@@ -135,12 +136,12 @@ test("a timed-out receipt detaches on a live connection and a late error cannot 
 });
 
 test.each([
-  { name: "new project chat", override: true, instructed: true },
-  { name: "resumed project chat", resume: true, override: true, instructed: true },
-  { name: "new local chat", local: true, override: true, instructed: true },
-  { name: "resumed local chat", local: true, resume: true, override: true, instructed: true },
+  { name: "new project chat", override: true },
+  { name: "resumed project chat", resume: true, override: true },
+  { name: "new local chat", local: true, override: true },
+  { name: "resumed local chat", local: true, resume: true, override: true },
   { name: "user disabled", resume: true, choice: false },
-  { name: "user enabled", choice: true, instructed: true },
+  { name: "user enabled", choice: true },
   { name: "managed disable", managed: false },
   { name: "tool explicitly disabled", toolEnabled: false },
   { name: "tool disabled in a layer omitted from effective tools", layeredToolEnabled: false },
@@ -148,9 +149,9 @@ test.each([
     name: "tool enabled in a layer omitted from effective tools",
     layeredToolEnabled: true,
     override: true,
-    instructed: true,
   },
   { name: "no consumer with user enabled", noConsumer: true, choice: true },
+  { name: "unreadable configuration", unreadableConfig: true },
 ])(
   "scopes ordinary question defaults: $name",
   async ({
@@ -158,13 +159,14 @@ test.each([
     local,
     noConsumer,
     override,
-    instructed = false,
+    unreadableConfig,
     choice,
     managed,
     toolEnabled,
     layeredToolEnabled,
   }) => {
     const feature = "default_mode_request_user_input";
+    const userInstructions = "Existing user guidance.\n\n  Keep indentation and spacing. ";
     const stdin = new PassThrough();
     const stdout = new PassThrough();
     const child = Object.assign(new EventEmitter(), { stdin, stdout });
@@ -177,10 +179,10 @@ test.each([
       requests(method, params);
       if (id === undefined) return;
       let result: Packet["result"] = {};
-      if (method === "config/read") {
+      if (method === "config/read" && !unreadableConfig) {
         result = {
           config: {
-            developer_instructions: "Existing user guidance.",
+            developer_instructions: userInstructions,
             features: choice === undefined ? {} : { [feature]: choice },
             ...(toolEnabled !== undefined && {
               tools: { experimental_request_user_input: { enabled: toolEnabled } },
@@ -225,6 +227,7 @@ test.each([
     const conversation = await openConversation({
       workspace,
       onEvent: vi.fn(),
+      instructions: conversationInstructions,
       ...(!noConsumer && { enableDefaultQuestions: turnOwner }),
       ...(local && { localChat: true }),
       ...(resume && { resumeThreadId: "thread" }),
@@ -243,11 +246,16 @@ test.each([
       expect(turnOwner).not.toHaveBeenCalled();
       const threadParams = requests.mock.calls.find(([rpc]) => rpc === method)?.[1];
       expect(threadParams.config?.[`features.${feature}`]).toBe(override);
-      expect(threadParams.developerInstructions).toContain("Existing user guidance.");
-      expect(threadParams.developerInstructions.includes("request_user_input")).toBe(instructed);
-      expect(
-        threadParams.developerInstructions.includes("if the host clarify tool is available"),
-      ).toBe(instructed);
+      if (unreadableConfig) expect(threadParams).not.toHaveProperty("developerInstructions");
+      else {
+        expect(threadParams.developerInstructions).toBe(
+          `${userInstructions}\n\n${conversationInstructions.protectedWrites}`,
+        );
+        expect(threadParams.developerInstructions).toContain("Never edit the theme files directly");
+        expect(threadParams.developerInstructions).not.toMatch(
+          /request_user_input|ordinary commands/,
+        );
+      }
     } finally {
       await conversation.close();
     }

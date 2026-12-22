@@ -2,6 +2,7 @@ import type { AgentsConcurrencyLimit } from "@shared/settings/agentsConcurrency.
 import type { observeRecoverySource } from "../../codex/turns/continuationRecovery.ts";
 import type { DurableQueueRow } from "@shared/conversation/queueRecovery.ts";
 import type {
+  ConversationEvent,
   DesktopConversationEvent,
   InterruptTurn,
   SubmitMessage,
@@ -39,7 +40,10 @@ export type Submission = {
   conversation?: Conversation;
   turnId?: string;
   terminal?: ExecutionTerminal;
-  takeSupplementalTerminal?: TakeSupplementalTurnTerminal;
+  pendingTerminal?: {
+    event: Extract<ConversationEvent, { type: "completed" | "interrupted" }>;
+    take: TakeSupplementalTurnTerminal;
+  };
   durationMs?: number;
   dispatch?: { row: DurableQueueRow; after?: InterruptTurn };
   resume?: { id: string };

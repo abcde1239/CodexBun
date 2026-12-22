@@ -336,6 +336,43 @@ export function createWorkspaceNavigation({
     return done;
   }
 
+  function ownedInertInterruption(workspace: Workspace, threadId: string | null) {
+    const known = state.latestTurn;
+    const recovery = known?.recovery;
+    // A refresh temporarily clears `interrupted`; the live proof is independent of that flag.
+    return known?.workspace === workspace &&
+      known.threadId === threadId &&
+      recovery?.isInertInterrupted(known.turnId)
+      ? ({ workspace, threadId: known.threadId, turnId: known.turnId, recovery } as const)
+      : undefined;
+  }
+
+  function revokeContradictedInterruption(
+    proof: ReturnType<typeof ownedInertInterruption>,
+    turns: Conversation["history"],
+  ) {
+    const current = state.latestTurn;
+    // The head may have rebuilt latestTurn while this page was in flight.
+    // Revoke only the same live proof, not a new owner even if it reuses the ID.
+    if (
+      proof &&
+      current?.workspace === proof.workspace &&
+      current.threadId === proof.threadId &&
+      current.turnId === proof.turnId &&
+      current.recovery === proof.recovery &&
+      turns.some(
+        (turn) =>
+          turn.threadId === proof.threadId &&
+          turn.turnId === proof.turnId &&
+          (turn.status === "completed" || turn.status === "failed"),
+      )
+    ) {
+      current.interrupted = false;
+      current.terminalConflict = true;
+      delete current.recovery;
+    }
+  }
+
   function getConversationHistory({ workspacePath }: { workspacePath: string }) {
     const selected = state.current;
     if (
@@ -387,6 +424,8 @@ export function createWorkspaceNavigation({
                   options.historyConnections ? { limit: 1, fresh: true } : undefined,
                 );
           assertSelected();
+          if (ownedThreadId(selected) !== id) throw new Error("Workspace selection has changed");
+          revokeContradictedInterruption(ownedInertInterruption(selected, id), turns);
           state.viewedThread = { workspace: selected, id, modelDisplay };
           state.hydrated = true;
           return executionHistory.project(selected.path, id, turns);
@@ -484,6 +523,7 @@ export function createWorkspaceNavigation({
       if (state.viewedThread && childRoute) viewedChildren.set(state.viewedThread, childRoute);
       const last = result.at(-1);
       const known = state.latestTurn;
+      revokeContradictedInterruption(ownedInertInterruption(selected, id), result);
       // History must not revive an older turn if it omits a newer turn already seen locally.
       if (
         last &&
@@ -493,15 +533,17 @@ export function createWorkspaceNavigation({
           known.threadId !== id ||
           result.some((turn) => turn.threadId === id && turn.turnId === known.turnId))
       ) {
+        const sameTurn =
+          known?.workspace === selected && known.threadId === id && known.turnId === last.turnId
+            ? known
+            : undefined;
         state.latestTurn = {
           workspace: selected,
           threadId: last.threadId,
           turnId: last.turnId,
-          interrupted: last.status === "interrupted",
-          recovery:
-            known?.workspace === selected && known.threadId === id && known.turnId === last.turnId
-              ? known.recovery
-              : undefined,
+          interrupted: last.status === "interrupted" && !sameTurn?.terminalConflict,
+          terminalConflict: sameTurn?.terminalConflict,
+          recovery: sameTurn?.recovery,
         };
       } else if (known) {
         known.interrupted = false;
@@ -889,6 +931,7 @@ export function createWorkspaceNavigation({
           throw Error("Invalid history page");
         const check = historyAccess(selected, threadId);
         const ids = check();
+        const proof = ownedInertInterruption(selected, threadId);
         earlierRead?.abort();
         const controller = new AbortController();
         earlierRead = controller;
@@ -904,10 +947,11 @@ export function createWorkspaceNavigation({
             options.artifactReceipts,
             undefined,
             options.historyConnections,
-            { before, limit },
+            { before, limit, ...(proof && { fresh: true }) },
           );
           controller.signal.throwIfAborted();
           check();
+          revokeContradictedInterruption(proof, turns);
           return executionHistory.project(selected.path, threadId, turns);
         } finally {
           if (earlierRead === controller) earlierRead = undefined;

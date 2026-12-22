@@ -57,7 +57,7 @@ test("opens a new attached conversation with the fork schema and existing execut
   vi.mocked(openAppServer).mockResolvedValue({
     ...f.server,
     guiPlugins: ["excluded-plugin"],
-    toolRoutingInstructions: "Use the host tool policy.",
+    configuredDeveloperInstructions: "Existing user guidance.",
     defaultQuestionTool: true,
     privateProvider: {
       profileId: "profile",
@@ -79,6 +79,10 @@ test("opens a new attached conversation with the fork schema and existing execut
     requireCanonicalWorkspace: true,
     onRecoveryPacket: vi.fn(),
     enableDefaultQuestions: () => true,
+    instructions: {
+      protectedWrites: "Use the host tool for protected writes.",
+      selectedComputer: "Use verified, authorized targets.",
+    },
   });
   expect(f.request.mock.calls).toEqual([
     [
@@ -95,7 +99,7 @@ test("opens a new attached conversation with the fork schema and existing execut
         runtimeWorkspaceRoots: [workspace],
         model: "selected-model",
         modelProvider: "selected-provider",
-        developerInstructions: "Use the host tool policy.",
+        developerInstructions: "Existing user guidance.\n\nUse the host tool for protected writes.",
         config: {
           "plugins.excluded-plugin.enabled": false,
           "features.default_mode_request_user_input": true,

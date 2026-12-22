@@ -3,6 +3,7 @@ import {
   ComputerObservation,
   DesktopToolError,
   desktopToolErrorMessage,
+  type DesktopToolRequest,
   type DesktopToolSpec,
   type DesktopTools,
 } from "../../platform/toolContract.ts";
@@ -16,10 +17,22 @@ export type DesktopToolResult = {
   contentItems: ObservationContentItems;
 };
 
-export const unavailableDesktopTool: DesktopToolResult = {
-  success: false,
-  contentItems: [{ type: "inputText", text: "Desktop tool unavailable." }],
-};
+function failure(text: string): DesktopToolResult {
+  return { success: false, contentItems: [{ type: "inputText", text }] };
+}
+
+export const unavailableDesktopTool = failure("Desktop tool unavailable.");
+const pendingCapacityExceeded = failure(
+  "The desktop tool call was not dispatched: the pending-call limit was reached.",
+);
+const turnCapacityExceeded = failure(
+  "The desktop tool call was not dispatched: this turn reached its desktop tool call limit.",
+);
+const stoppedBeforeDispatch = failure("The desktop tool call stopped before dispatch.");
+const stoppedAfterDispatch = failure(
+  "The desktop tool call stopped after dispatch; its effect is unknown.",
+);
+const abortedWork = Symbol("aborted desktop tool work");
 
 const MAX_ARGUMENT_BYTES = 16_384;
 // Clarify allows five questions with long prompts and choices. Its receipt echoes those
@@ -99,16 +112,22 @@ function validId(value: unknown): value is string {
   );
 }
 
-function untilAborted<T>(promise: Promise<T>, signal: AbortSignal, fallback: T): Promise<T> {
-  return new Promise((resolve) => {
-    if (signal.aborted) return resolve(fallback);
+function untilAborted<T, F>(promise: Promise<T>, signal: AbortSignal, fallback: F): Promise<T | F> {
+  return new Promise((resolve, reject) => {
     const abort = () => resolve(fallback);
-    const finish = (value: T) => {
-      signal.removeEventListener("abort", abort);
-      resolve(value);
-    };
-    signal.addEventListener("abort", abort, { once: true });
-    void promise.then(finish, () => finish(fallback));
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+    // Observe late rejections even when the signal won the race.
+    void promise.then(
+      (value) => {
+        signal.removeEventListener("abort", abort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", abort);
+        reject(error);
+      },
+    );
   });
 }
 
@@ -155,6 +174,7 @@ export function createDesktopToolTurn(
     }
   >();
   let boundTurn: string | undefined;
+  let overflow: { callId: string; fingerprint: string } | undefined;
   let pending = 0;
   let waiting = 0;
 
@@ -196,6 +216,7 @@ export function createDesktopToolTurn(
       lifetime.abort();
       receipt.resolve(null);
       calls.clear();
+      overflow = undefined;
       observations.clear();
     },
     async request(params: unknown, signal: AbortSignal): Promise<DesktopToolResult> {
@@ -218,7 +239,8 @@ export function createDesktopToolTurn(
         !names.has(tool) ||
         !validId(turnId) ||
         !validId(callId) ||
-        waiting >= MAX_PENDING_CALLS
+        waiting >= MAX_PENDING_CALLS ||
+        (boundTurn !== undefined && turnId !== boundTurn)
       )
         return unavailableDesktopTool;
       const clarify = tool === "clarify";
@@ -229,20 +251,34 @@ export function createDesktopToolTurn(
       } catch {
         return unavailableDesktopTool;
       }
-      waiting++;
-      const ownedTurn = await untilAborted(receipt.promise, signal, null);
-      waiting--;
-      if (ownedTurn !== turnId || lifetime.signal.aborted || signal.aborted)
-        return unavailableDesktopTool;
-      const computer = isComputerToolName(tool);
+      // Do not let requests received at bind overtake the existing receipt queue.
+      if (boundTurn === undefined || waiting > 0) {
+        waiting++;
+        const ownedTurn = await untilAborted(receipt.promise, signal, null);
+        waiting--;
+        if (ownedTurn !== turnId || lifetime.signal.aborted || signal.aborted)
+          return unavailableDesktopTool;
+      }
       const previous = calls.get(callId);
       if (previous) {
         if (previous.fingerprint !== fingerprint) return unavailableDesktopTool;
         previous.timing?.duplicate(receivedAt);
         return untilAborted(previous.result, signal, unavailableDesktopTool);
       }
-      if (calls.size >= MAX_TURN_CALLS || pending >= MAX_PENDING_CALLS)
-        return unavailableDesktopTool;
+      if (calls.size >= MAX_TURN_CALLS) {
+        // Remember one refusal without growing the execution registry. Further untracked
+        // IDs cannot be distinguished from conflicting retries, so keep them opaque.
+        overflow ??= { callId, fingerprint };
+        return overflow.callId === callId && overflow.fingerprint === fingerprint
+          ? turnCapacityExceeded
+          : unavailableDesktopTool;
+      }
+      if (pending >= MAX_PENDING_CALLS) {
+        // A capacity rejection is final for this identity, within the existing turn budget.
+        calls.set(callId, { fingerprint, result: Promise.resolve(pendingCapacityExceeded) });
+        return pendingCapacityExceeded;
+      }
+      const computer = isComputerToolName(tool);
       const deadline = computer ? computerExecutionDeadline(TOOL_TIMEOUT_MS) : undefined;
       const workSignal = AbortSignal.any([
         signal,
@@ -252,61 +288,83 @@ export function createDesktopToolTurn(
       ]);
       const timing = computer || clarify ? timings?.request(tool, receivedAt) : undefined;
       let omittedImage = false;
-      pending++;
-      const work = Promise.resolve()
-        .then(async (): Promise<DesktopToolResult> => {
-          workSignal.throwIfAborted();
-          const request = {
-            name: tool,
-            arguments: args,
-            threadId,
-            turnId,
-            callId,
+      let aborted = false;
+      let entered = false;
+      let dispatched = false;
+      let releaseTracking: (() => void) | undefined;
+      const request: DesktopToolRequest = {
+        name: tool,
+        arguments: args,
+        threadId,
+        turnId,
+        callId,
+        enableDispatchTracking: () => {
+          if (workSignal.aborted || dispatched || releaseTracking) return;
+          const release = () => {
+            if (!workSignal.aborted && releaseTracking === release) releaseTracking = undefined;
           };
-          const invoke = () => call(request, workSignal);
-          const execute = () => (timing ? timing.run(invoke) : invoke());
-          const result = await (deadline ? deadline.run(execute) : execute());
+          releaseTracking = release;
+          return release;
+        },
+        markDispatched: () => {
+          if (!workSignal.aborted) dispatched = true;
+        },
+      };
+      pending++;
+      const work = Promise.resolve().then(() => {
+        workSignal.throwIfAborted();
+        entered = true;
+        const invoke = () => call(request, workSignal);
+        const execute = () => (timing ? timing.run(invoke) : invoke());
+        return deadline ? deadline.run(execute) : execute();
+      });
+      // Keep the slot until even an uncooperative handler actually returns.
+      const release = () => pending--;
+      void work.then(release, release);
+      const result = untilAborted(work, workSignal, abortedWork)
+        .then((value): DesktopToolResult => {
           workSignal.throwIfAborted();
-          if (computer && result instanceof ComputerObservation) {
-            const { result: output, confirm, omitted } = screenDelivery(result, request);
+          if (computer && value instanceof ComputerObservation) {
+            const { result: output, confirm, omitted } = screenDelivery(value, request);
+            // Publish evidence only for the live result, not for a late handler return.
+            workSignal.throwIfAborted();
             omittedImage = omitted;
             if (confirm) observations.set(callId, { tool, result: output, confirm });
             return output;
           }
           if (clarify) {
-            if (typeof result !== "string" || Buffer.byteLength(result) > MAX_CLARIFY_RESULT_BYTES)
+            if (typeof value !== "string" || Buffer.byteLength(value) > MAX_CLARIFY_RESULT_BYTES)
               return unavailableDesktopTool;
-            const text = boundedJson(JSON.parse(result), MAX_CLARIFY_RESULT_BYTES);
+            const text = boundedJson(JSON.parse(value), MAX_CLARIFY_RESULT_BYTES);
             return { success: true, contentItems: [{ type: "inputText", text }] };
           }
           return {
             success: true,
-            contentItems: [{ type: "inputText", text: boundedJson(result, MAX_RESULT_BYTES) }],
+            contentItems: [{ type: "inputText", text: boundedJson(value, MAX_RESULT_BYTES) }],
           };
         })
         .catch((error: unknown): DesktopToolResult => {
-          if (workSignal.aborted || !(error instanceof DesktopToolError))
+          if (workSignal.aborted) {
+            aborted = true;
+            if (dispatched) return stoppedAfterDispatch;
+            if (!entered || releaseTracking) return stoppedBeforeDispatch;
             return unavailableDesktopTool;
-          const text = desktopToolErrorMessage(error.code);
-          if (text === undefined) return unavailableDesktopTool;
-          return {
-            success: false,
-            contentItems: [{ type: "inputText", text }],
-          };
+          }
+          if (!(error instanceof DesktopToolError)) return unavailableDesktopTool;
+          // Argument details can assert that the action was not dispatched.
+          const text = desktopToolErrorMessage(error.code, dispatched ? undefined : error.detail);
+          return text === undefined ? unavailableDesktopTool : failure(text);
         });
-      // Keep the slot until even an uncooperative handler actually returns.
-      void work.then(() => pending--);
-      const result = untilAborted(work, workSignal, unavailableDesktopTool);
-      if (deadline) void result.then(() => deadline.dispose());
-      if (timing)
-        void result.then((output) =>
-          timing.result(
-            workSignal.aborted ? "aborted" : output.success ? "returned" : "failed",
+      if (deadline || timing)
+        void result.then((output) => {
+          deadline?.dispose();
+          timing?.result(
+            aborted ? "aborted" : output.success ? "returned" : "failed",
             Buffer.byteLength(output.contentItems[0].text),
             output.contentItems[1] ? 1 : 0,
             output.success && omittedImage,
-          ),
-        );
+          );
+        });
       calls.set(callId, { fingerprint, result, timing });
       return result;
     },

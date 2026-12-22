@@ -43,6 +43,19 @@ function valid(id: string | undefined): id is string {
   return typeof id === "string" && id.length <= 512 && !!id.trim();
 }
 
+// A direct parent item/reference outranks a child completion claim, even if it arrived later.
+function releaseChildClaim(refs: ExecutionReferences | undefined, id: string) {
+  const items = refs?.items;
+  const host = refs?.host;
+  if (!host || items?.get(id)?.type !== "subAgentActivity") return;
+  for (const [key, ref] of host) {
+    if (ref.kind !== "child" || ref.itemId !== id || ref.status !== "closed") continue;
+    host.set(key, { kind: "child", id: ref.id, status: "unknown" });
+    items.delete(id);
+    return;
+  }
+}
+
 function item(
   refs: ExecutionReferences | undefined,
   type: ExecutionItem["type"],
@@ -51,6 +64,7 @@ function item(
 ) {
   // Key by the actual item id. Repeated text deltas need neither a new key nor a new row.
   if (!id) return refs;
+  if (type !== "subAgentActivity") releaseChildClaim(refs, id);
   const old = refs?.items?.get(id);
   if (old) {
     if (
@@ -78,7 +92,10 @@ function remember(
   if (old) {
     if (old.itemId !== itemId || (old.status !== "open" && old.status !== "unknown")) return refs;
     if (status === "open" || status === "unknown") return refs;
-  } else if (full(refs)) return refs;
+  }
+  const claimedItem = kind === "tool" ? id : itemId;
+  if (kind !== "child" && claimedItem !== undefined) releaseChildClaim(refs, claimedItem);
+  if (!old && full(refs)) return refs;
   ((refs ??= {}).host ??= new Map()).set(key, {
     kind,
     id,
@@ -191,7 +208,7 @@ export function mergeExecutionReferences(
   let refs: ExecutionReferences | undefined;
   function add(items: readonly ExecutionItem[], host?: readonly ExecutionReference[]) {
     // Reapply the same one-to-one claim when combining independently loaded pages.
-    let owners: Map<string, string> | undefined;
+    let owners: Map<string, string | null> | undefined;
     if (host)
       for (const ref of host) {
         if (ref.kind !== "child") {
@@ -199,7 +216,10 @@ export function mergeExecutionReferences(
           continue;
         }
         refs = remember(refs, "child", ref.id, "unknown");
-        if (ref.status === "closed" && ref.itemId) (owners ??= new Map()).set(ref.itemId, ref.id);
+        if (ref.status === "closed" && ref.itemId) {
+          const owner = (owners ??= new Map()).get(ref.itemId);
+          owners.set(ref.itemId, owner === undefined || owner === ref.id ? ref.id : null);
+        }
       }
     for (const entry of items) {
       if (entry.type !== "subAgentActivity") {

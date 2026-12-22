@@ -78,6 +78,7 @@ import {
   recentText,
   timelinePage,
 } from "./historyTimeline.ts";
+import { terminalConflict } from "../../orchestration/execution/mobileReplay.ts";
 import type { ReadLoadedExecution } from "../../orchestration/execution/executionRecord.ts";
 import { mobileAttachmentPreviews } from "./attachmentPreviews.ts";
 
@@ -253,6 +254,7 @@ export function chatBridge(
     transcript?: MobileTranscript;
     value: Progress;
     turn?: string;
+    conflict?: true;
     executionTrace?: { traceKey: number; observe: ExecutionObserver };
     mode: NonNullable<ChatOptions["permissionMode"]>;
     controls?: Map<string, { signature: string; result: Promise<{ accepted: true }> }>;
@@ -264,7 +266,7 @@ export function chatBridge(
     delete item.value.controlMode;
     delete item.controls;
     delete item.transcript;
-    if (!item.turn || item.value.status !== "unknown") delete item.executionTrace;
+    if (item.conflict || !item.turn || item.value.status !== "unknown") delete item.executionTrace;
     operations.delete(requestId);
     if (owner.signal.aborted) return;
     terminal.set(requestId, item);
@@ -275,7 +277,7 @@ export function chatBridge(
   ): (Pick<Operation, "route" | "signature" | "value"> & { recoverTurn?: string }) | undefined {
     const cached = operations.get(op) ?? terminal.get(op);
     // An engine disconnect ends live delivery, not necessarily the accepted turn.
-    if (cached?.value.status === "unknown" && cached.turn)
+    if (cached?.value.status === "unknown" && cached.turn && !cached.conflict)
       return { ...cached, recoverTurn: cached.turn };
     if (cached) return cached;
     const saved = receipts.get(op);
@@ -294,7 +296,9 @@ export function chatBridge(
       route: saved.route,
       signature: saved.signature,
       value,
-      ...(value.status === "unknown" && saved.turnId && { recoverTurn: saved.turnId }),
+      ...(value.status === "unknown" &&
+        saved.turnId &&
+        saved.result !== "terminal-conflict" && { recoverTurn: saved.turnId }),
     };
   }
   const recovering = new Map<string, Promise<Progress>>();
@@ -1134,6 +1138,7 @@ export function chatBridge(
 
     if (e.type === "interrupted" || e.type === "completed") item.value.status = e.type;
     else if (e.type === "error") {
+      if (terminalConflict in e) item.conflict = true;
       if (e.submissionRejected && !item.turn) {
         item.value.status = "failed";
         item.value.submissionRejected = true;
@@ -1166,7 +1171,11 @@ export function chatBridge(
         receipts.update(
           requestId,
           item.value.status,
-          item.value.submissionRejected ? "submission-rejected" : null,
+          item.conflict
+            ? "terminal-conflict"
+            : item.value.submissionRejected
+              ? "submission-rejected"
+              : null,
         );
       } catch {
         // The pre-submit receipt still prevents replay after a restart.

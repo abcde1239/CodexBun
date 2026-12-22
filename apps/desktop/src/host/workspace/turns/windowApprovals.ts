@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ApprovalRoute, HostApproval, HostChoice } from "@shared/conversation/hostApproval.ts";
+import { desktopApprovalPreviewError } from "./desktopApprovalPreview.ts";
 
 export function windowApprovals(
   present: (request: HostApproval) => Promise<HostChoice>,
@@ -55,7 +56,7 @@ export function windowApprovals(
       { title, message }: { title: string; message: string },
       signal: AbortSignal,
     ) {
-      if (message.length > 1000 || message.split(/\r?\n/).length > 16) return false;
+      if (desktopApprovalPreviewError(message)) return false;
       return (await ask(title, message, signal)) === "once";
     },
     async confirmGitUnstage(this: void, root: string, path: string, signal: AbortSignal) {

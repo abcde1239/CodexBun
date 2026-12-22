@@ -139,7 +139,16 @@ test("exposes only curated failure details and never returns oversized or invali
   busy.message = "private busy detail";
   const call = vi.fn<DesktopTools["call"]>();
   call.mockRejectedValueOnce(busy);
-  call.mockRejectedValueOnce(new Error("private exception"));
+  call.mockRejectedValueOnce(
+    Object.assign(new DesktopToolError("invalid_arguments"), {
+      detail: "private diagnostic",
+      message: "private argument value",
+    }),
+  );
+  call.mockImplementationOnce(async (request) => {
+    request.markDispatched?.();
+    throw new Error("private exception");
+  });
   call.mockResolvedValueOnce({ long: "a".repeat(16_385) });
   call.mockResolvedValueOnce({ invalid: Infinity });
   const session = createDesktopToolTurn(route.threadId, new Set([spec.name]), call);
@@ -152,17 +161,256 @@ test("exposes only curated failure details and never returns oversized or invali
       contentItems: [
         {
           type: "inputText",
-          text: "The target is busy. Ask the user to wait for it to become idle.",
+          text: "The target is busy.",
         },
       ],
     };
     await expect(run("busy")).resolves.toEqual(response);
     await expect(run("busy")).resolves.toEqual(response);
+    await expect(run("unknown-detail")).resolves.toEqual({
+      success: false,
+      contentItems: [{ type: "inputText", text: "Desktop tool arguments are invalid." }],
+    });
     await expect(run("error")).resolves.toBe(unavailableDesktopTool);
     await expect(run("large")).resolves.toBe(unavailableDesktopTool);
     await expect(run("invalid")).resolves.toBe(unavailableDesktopTool);
-    expect(call).toHaveBeenCalledTimes(4);
+    expect(call).toHaveBeenCalledTimes(5);
   } finally {
+    session.close();
+  }
+});
+
+test("an allowlisted argument detail cannot claim no dispatch after a browser action was dispatched", async () => {
+  const session = createDesktopToolTurn(
+    route.threadId,
+    new Set(["browser_exec"]),
+    async (request) => {
+      request.markDispatched?.();
+      throw new DesktopToolError("invalid_arguments", "extension_browser_binding");
+    },
+  );
+  session.bind(route.turnId);
+  try {
+    await expect(
+      session.request(
+        { ...route, tool: "browser_exec", callId: "dispatched-argument-error" },
+        new AbortController().signal,
+      ),
+    ).resolves.toEqual({
+      success: false,
+      contentItems: [{ type: "inputText", text: "Desktop tool arguments are invalid." }],
+    });
+  } finally {
+    session.close();
+  }
+});
+
+const notDispatched = {
+  success: false,
+  contentItems: [{ type: "inputText", text: "The desktop tool call stopped before dispatch." }],
+};
+const effectUnknown = {
+  success: false,
+  contentItems: [
+    {
+      type: "inputText",
+      text: "The desktop tool call stopped after dispatch; its effect is unknown.",
+    },
+  ],
+};
+
+test("reports pending capacity only after ownership and call identity checks, without replay", async () => {
+  const release = Promise.withResolvers<object>();
+  const call = vi.fn<DesktopTools["call"]>(() => release.promise);
+  const session = createDesktopToolTurn(route.threadId, new Set([spec.name]), call);
+  const signal = new AbortController().signal;
+  const held = Array.from({ length: 8 }, (_, n) => ({ ...route, callId: `held-${n}` }));
+  const rejected = { ...route, callId: "rejected" };
+  const cancelledPending = new AbortController();
+  const pending = held.map((request, n) =>
+    session.request(request, n === held.length - 1 ? cancelledPending.signal : signal),
+  );
+  try {
+    // The pre-bind queue is bounded, but has not established ownership.
+    await expect(session.request(rejected, signal)).resolves.toBe(unavailableDesktopTool);
+    expect(call).not.toHaveBeenCalled();
+    session.bind(route.turnId);
+    await vi.waitFor(() => expect(call).toHaveBeenCalledTimes(held.length));
+    cancelledPending.abort();
+    // The cancelled handler has not settled and still occupies its execution slot.
+    await expect(pending.at(-1)).resolves.toBe(unavailableDesktopTool);
+    for (const patch of [{ threadId: "foreign" }, { turnId: "foreign" }])
+      await expect(session.request({ ...rejected, ...patch }, signal)).resolves.toBe(
+        unavailableDesktopTool,
+      );
+    await expect(session.request({ ...held[0], arguments: { other: true } }, signal)).resolves.toBe(
+      unavailableDesktopTool,
+    );
+    const refusal = await session.request(rejected, signal);
+    expect(refusal).toEqual({
+      success: false,
+      contentItems: [
+        {
+          type: "inputText",
+          text: "The desktop tool call was not dispatched: the pending-call limit was reached.",
+        },
+      ],
+    });
+    const duplicate = session.request(held[0], signal);
+    release.resolve({ ok: true });
+    const results = await Promise.all(pending);
+    await expect(duplicate).resolves.toBe(results[0]);
+    await expect(session.request(rejected, signal)).resolves.toBe(refusal);
+    await expect(
+      session.request({ ...rejected, arguments: { other: true } }, signal),
+    ).resolves.toBe(unavailableDesktopTool);
+    expect(call).toHaveBeenCalledTimes(held.length);
+  } finally {
+    release.resolve({});
+    session.close();
+  }
+});
+
+test("a newly bound request cannot overtake a queued call with the same ID", async () => {
+  const call = vi.fn<DesktopTools["call"]>(async ({ arguments: args }) => args);
+  const session = createDesktopToolTurn(route.threadId, new Set([spec.name]), call);
+  const signal = new AbortController().signal;
+  const request = { ...route, callId: "early" };
+  try {
+    const queued = session.request(request, signal);
+    session.bind(route.turnId);
+    const later = session.request({ ...request, arguments: { conflict: true } }, signal);
+    await expect(queued).resolves.toMatchObject({ success: true });
+    await expect(later).resolves.toBe(unavailableDesktopTool);
+    expect(call).toHaveBeenCalledTimes(1);
+  } finally {
+    session.close();
+  }
+});
+
+test("reports capacity for only one overflow identity and keeps conflicts opaque", async () => {
+  const call = vi.fn<DesktopTools["call"]>(async () => ({ ok: true }));
+  const session = createDesktopToolTurn(route.threadId, new Set([spec.name]), call);
+  const signal = new AbortController().signal;
+  session.bind(route.turnId);
+  try {
+    for (let n = 0; n < 64; n++)
+      expect((await session.request({ ...route, callId: `call-${n}` }, signal)).success).toBe(true);
+    const overflow = { ...route, callId: "over-limit" };
+    const refusal = await session.request(overflow, signal);
+    expect(refusal).toEqual({
+      success: false,
+      contentItems: [
+        {
+          type: "inputText",
+          text: "The desktop tool call was not dispatched: this turn reached its desktop tool call limit.",
+        },
+      ],
+    });
+    await expect(
+      session.request({ ...overflow, arguments: { conflict: true } }, signal),
+    ).resolves.toBe(unavailableDesktopTool);
+    for (const callId of ["unknown-1", "unknown-2", "unknown-1"]) {
+      await expect(session.request({ ...route, callId }, signal)).resolves.toBe(
+        unavailableDesktopTool,
+      );
+    }
+    await expect(session.request(overflow, signal)).resolves.toBe(refusal);
+    await expect(session.request({ ...route, callId: "call-0" }, signal)).resolves.toMatchObject({
+      success: true,
+    });
+    await expect(
+      session.request({ ...route, callId: "call-0", arguments: { other: true } }, signal),
+    ).resolves.toBe(unavailableDesktopTool);
+    expect(call).toHaveBeenCalledTimes(64);
+  } finally {
+    session.close();
+  }
+});
+
+test("cancellation during approval reports no dispatch, stays final, and cannot replay", async () => {
+  const waiting = Promise.withResolvers<void>();
+  const requestLifetime = new AbortController();
+  const call = vi.fn<DesktopTools["call"]>(async (request, signal) => {
+    request.enableDispatchTracking?.();
+    const approval = Promise.withResolvers<void>();
+    signal.addEventListener("abort", () => approval.resolve(), { once: true });
+    waiting.resolve();
+    await approval.promise;
+    // An abort listener may resume the handler before the caller receives its result.
+    request.markDispatched?.();
+    throw new DesktopToolError("declined");
+  });
+  const session = createDesktopToolTurn(route.threadId, new Set(["browser_exec"]), call);
+  const request = { ...route, tool: "browser_exec", callId: "approval" };
+  session.bind(route.turnId);
+  try {
+    const result = session.request(request, requestLifetime.signal);
+    await waiting.promise;
+    requestLifetime.abort();
+    const cancelled = await result;
+    expect(cancelled).toEqual(notDispatched);
+    await expect(session.request(request, new AbortController().signal)).resolves.toBe(cancelled);
+    expect(call).toHaveBeenCalledTimes(1);
+  } finally {
+    requestLifetime.abort();
+    session.close();
+  }
+});
+
+test.each([
+  ["approval", notDispatched],
+  ["opaque handoff", unavailableDesktopTool],
+  ["tracked handoff", notDispatched],
+  ["after dispatch", effectUnknown],
+] as const)("uses only current dispatch evidence at %s", async (phase, expected) => {
+  const reached = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<object>();
+  const signal = new AbortController();
+  const session = createDesktopToolTurn(route.threadId, new Set([spec.name]), async (request) => {
+    const release = request.enableDispatchTracking?.();
+    if (phase === "after dispatch") request.markDispatched?.();
+    if (phase !== "approval" && release) release();
+    if (phase === "tracked handoff") {
+      request.enableDispatchTracking?.();
+      // The old owner cannot release the replacement owner's tracking window.
+      if (release) release();
+    }
+    reached.resolve();
+    return finish.promise;
+  });
+  session.bind(route.turnId);
+  try {
+    const result = session.request({ ...route, callId: "tracking-scope" }, signal.signal);
+    await reached.promise;
+    signal.abort();
+    await expect(result).resolves.toEqual(expected);
+  } finally {
+    finish.resolve({});
+    session.close();
+  }
+});
+
+test("an entered handler without tracking does not prove that dispatch never happened", async () => {
+  const entered = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<object>();
+  const requestLifetime = new AbortController();
+  const session = createDesktopToolTurn(route.threadId, new Set(["computer_use"]), async () => {
+    entered.resolve();
+    return finish.promise;
+  });
+  session.bind(route.turnId);
+  const request = { ...route, tool: "computer_use", callId: "opaque" };
+  try {
+    const result = session.request(request, requestLifetime.signal);
+    await entered.promise;
+    requestLifetime.abort("private reason");
+    await expect(result).resolves.toBe(unavailableDesktopTool);
+    await expect(session.request(request, new AbortController().signal)).resolves.toBe(
+      unavailableDesktopTool,
+    );
+  } finally {
+    finish.resolve({});
     session.close();
   }
 });
@@ -224,6 +472,7 @@ function screenFixture() {
   let revision = 0;
   let serial = 0;
   const handler: DesktopTools["call"] = async (request, signal) => {
+    request.enableDispatchTracking?.();
     request.computerRecipient = args.recipient;
     request.computerRecipientSignal = args.recipientSignal;
     const text = JSON.stringify(
@@ -381,7 +630,7 @@ test("an unacknowledged, failed, or aborted result cannot establish a frame refe
   const unfinished = read({ signal: aborted.signal });
   await vi.waitFor(() => expect(args.startedWaiting).toBe(true));
   aborted.abort();
-  expect(await unfinished).toBe(unavailableDesktopTool);
+  expect(await unfinished).toEqual(notDispatched);
   args.abandon = false;
   args.key = "native:window:vision";
   expect((await read()).contentItems).toHaveLength(1);
@@ -390,6 +639,58 @@ test("an unacknowledged, failed, or aborted result cannot establish a frame refe
   expect((await read()).success).toBe(false);
   args.fail = false;
   expect((await read()).contentItems[1]?.imageUrl).toBe(imageUrl);
+});
+
+test("a late success and even its exact image echo cannot replace a dispatched abort receipt", async () => {
+  const started = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<ComputerObservation>();
+  const frame = new ComputerObservation("screen", imageUrl, { key: "window" });
+  const call = vi.fn<DesktopTools["call"]>(async (request) => {
+    request.computerRecipient = { id: "model", label: "Model", sessionId: "connection" };
+    request.markDispatched?.();
+    if (request.callId === "aborted") {
+      started.resolve();
+      return late.promise;
+    }
+    return frame;
+  });
+  const session = createDesktopToolTurn(route.threadId, new Set(["computer_use"]), call);
+  const request = { ...route, tool: "computer_use", callId: "aborted" };
+  const original = new AbortController();
+  const waiter = new AbortController();
+  const live = new AbortController().signal;
+  session.bind(route.turnId);
+  try {
+    const result = session.request(request, original.signal);
+    await started.promise;
+    const duplicate = session.request(request, waiter.signal);
+    waiter.abort();
+    await expect(duplicate).resolves.toBe(unavailableDesktopTool);
+    original.abort();
+    const receipt = await result;
+    expect(receipt).toEqual(effectUnknown);
+    late.resolve(frame);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    session.complete(route.threadId, route.turnId, {
+      type: "dynamicToolCall",
+      id: request.callId,
+      tool: request.tool,
+      status: "completed",
+      success: true,
+      contentItems: [
+        { type: "inputText", text: frame.text },
+        { type: "inputImage", imageUrl },
+      ],
+    });
+    await expect(session.request(request, live)).resolves.toBe(receipt);
+    expect(
+      (await session.request({ ...request, callId: "fresh" }, live)).contentItems[1]?.imageUrl,
+    ).toBe(imageUrl);
+    expect(call).toHaveBeenCalledTimes(2);
+  } finally {
+    late.resolve(frame);
+    session.close();
+  }
 });
 
 test("a normal response ends the request signal before its exact echo confirms the frame", async () => {
@@ -564,13 +865,15 @@ test("computer execution budget excludes human approval but resumes with only un
   const session = createDesktopToolTurn(
     route.threadId,
     new Set(["browser_exec"]),
-    async (_, signal) => {
+    async (request, signal) => {
+      request.enableDispatchTracking?.();
       await new Promise((resolve) => setTimeout(resolve, 30000));
       const end = beginComputerApprovalTiming();
       waiting.resolve();
       await resume.promise;
       end?.();
       end?.();
+      request.markDispatched?.();
       await new Promise<void>((resolve) =>
         signal.addEventListener("abort", () => resolve(), { once: true }),
       );
@@ -594,7 +897,7 @@ test("computer execution budget excludes human approval but resumes with only un
     await vi.advanceTimersByTimeAsync(89999);
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
-    await expect(result).resolves.toBe(unavailableDesktopTool);
+    await expect(result).resolves.toEqual(effectUnknown);
   } finally {
     session.close();
     vi.useRealTimers();

@@ -1,11 +1,17 @@
 import { createComputerTurn } from "@host/workspace/turns/computerTurn.ts";
 import { createComputerApprovalGate } from "@host/workspace/turns/computerApprovalGate.ts";
-import { describe, expect, test } from "vite-plus/test";
+import { describe, expect, test, vi } from "vite-plus/test";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { ConfirmExtensionShare } from "@host/tools/browser/extension/session.ts";
-import type { ExtensionRelay } from "@host/tools/browser/extension/relay.ts";
+import { desktopToolErrorMessage } from "@host/platform/toolContract.ts";
+import {
+  ExtensionRelayDisconnected,
+  ExtensionRelayUnavailable,
+  type ExtensionRelay,
+} from "@host/tools/browser/extension/relay.ts";
+import { readComputerStepOutcome } from "@shared/computer/computerStepOutcome.ts";
 import {
   browserSpec,
   createBrowserRouter,
@@ -76,9 +82,10 @@ describe("explicit user Chrome extension route", () => {
       },
     );
     const page = await browser.page();
-    await expect(browser.call("capture_screenshot", page)).rejects.toThrow(
-      "No approved screenshot",
-    );
+    await expect(browser.call("capture_screenshot", page)).rejects.toMatchObject({
+      code: "extension_capture_not_allowed",
+      message: expect.stringContaining("CodexBun Chrome popup"),
+    });
     expect(JSON.parse((await browser.call("list_controls", page)).text).controls).toEqual([
       control,
     ]);
@@ -127,9 +134,15 @@ describe("explicit user Chrome extension route", () => {
       },
     );
     let page = await browser.page();
-    await expect(browser.call("drag", { ...page, viewport_id: viewport.id, path })).rejects.toThrow(
-      "No current screenshot",
-    );
+    await expect(
+      browser.call("drag", { ...page, viewport_id: viewport.id, path }),
+    ).rejects.toMatchObject({
+      code: "extension_viewport_changed",
+      message: expect.stringMatching(
+        /fresh page_info.*authorized screenshot of the same tab.*No input was dispatched/,
+      ),
+    });
+    expect({ effects, approvals }).toEqual({ effects: 0, approvals: 0 });
     page = await browser.page();
     expect(JSON.parse((await browser.call("capture_screenshot", page)).text).viewport).toEqual(
       viewport,
@@ -677,6 +690,112 @@ describe("explicit user Chrome extension route", () => {
     expect(events).toEqual(["share", "read"]);
   });
 
+  test.each([ExtensionRelayUnavailable, ExtensionRelayDisconnected])(
+    "reports an unverified share on %s without a daily Chrome outcome",
+    async (RelayError) => {
+      const permission = vi.fn<ComputerPermission>();
+      const confirm = vi.fn<ConfirmExtensionShare>(async () => false);
+      const browser = client(
+        async () => {
+          throw new RelayError();
+        },
+        permission,
+        undefined,
+        confirm,
+      );
+      try {
+        const { text } = await browser.call("page_info");
+        expect(text).toMatch(/could not verify an active Chrome extension share/i);
+        expect(text).toContain("the intended tab");
+        expect(text).toContain("Do not replay input or switch profiles, routes, or tabs.");
+        expect(
+          readComputerStepOutcome([{ type: "inputText", text }], "browser_exec", false),
+        ).toBeUndefined();
+        expect(confirm).toHaveBeenCalledExactlyOnceWith("share", expect.any(AbortSignal));
+        expect(permission).not.toHaveBeenCalled();
+        expect(browser.native.calls).toBe(0);
+      } finally {
+        browser.close();
+      }
+    },
+  );
+
+  test("reports unconfirmed resumption when waiting for the user to resume times out", async () => {
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal);
+    const permission = vi.fn<ComputerPermission>();
+    const confirm = vi.fn<ConfirmExtensionShare>(async () => true);
+    let probes = 0;
+    const browser = client(
+      async () => {
+        if (++probes === 2) deadline.abort();
+        return { ok: false, error: "paused", shareId: lease.shareId };
+      },
+      permission,
+      undefined,
+      confirm,
+    );
+    try {
+      const { text } = await browser.call("page_info");
+      expect(text).toContain("reported paused");
+      expect(text).toContain("could not be confirmed");
+      expect(text).toContain("resume sharing on the original tab");
+      expect(text).toContain("fresh page_info");
+      expect(text).toContain("Do not replay input or switch profiles, routes, or tabs.");
+      expect(
+        readComputerStepOutcome([{ type: "inputText", text }], "browser_exec", false),
+      ).toBeUndefined();
+      expect(confirm).toHaveBeenCalledExactlyOnceWith("resume", expect.any(AbortSignal));
+      expect(probes).toBe(2);
+      expect(permission).not.toHaveBeenCalled();
+      expect(browser.native.calls).toBe(0);
+    } finally {
+      timeout.mockRestore();
+      browser.close();
+    }
+  });
+
+  test("a disconnected pinned share cannot authorize input or be recovered in the same turn", async () => {
+    let connected = true;
+    const relay = vi.fn<ExtensionRelay>(async ({ op }) => {
+      if (!connected) throw new ExtensionRelayDisconnected();
+      if (op === "identity") return ok(lease);
+      if (op === "controls") return ok({ controls: [control] });
+      throw new Error(`Unexpected relay request: ${op}`);
+    });
+    const permission = vi.fn<ComputerPermission>();
+    const confirm = vi.fn<ConfirmExtensionShare>();
+    const browser = client(relay, permission, undefined, confirm);
+    try {
+      const { page_id } = await browser.page();
+      await browser.call("list_controls", { page_id });
+      permission.mockClear();
+      connected = false;
+      const text = desktopToolErrorMessage("extension_share_lost");
+      await expect(browser.call("click", { page_id, selector: "#play" })).rejects.toMatchObject({
+        code: "extension_share_lost",
+        message: text,
+      });
+      expect(text).toContain("may be disconnected");
+      expect(text).toContain("the intended tab");
+      expect(text).toContain("new turn");
+      expect(text).toContain("Do not replay input or switch profiles, routes, or tabs.");
+      expect(
+        readComputerStepOutcome([{ type: "inputText", text }], "browser_exec", true),
+      ).toBeUndefined();
+      const observed = relay.mock.calls.length;
+      connected = true;
+      await expect(browser.page()).rejects.toMatchObject({ code: "extension_share_lost" });
+      expect(relay).toHaveBeenCalledTimes(observed);
+      expect(relay.mock.calls.map(([{ op }]) => op)).not.toContain("click");
+      expect(confirm).not.toHaveBeenCalled();
+      expect(permission).not.toHaveBeenCalled();
+      expect(browser.native.calls).toBe(0);
+    } finally {
+      browser.close();
+    }
+  });
+
   test("refuses to resume a different share without requesting document authorization", async () => {
     let state: "active" | "paused" | "replacement" = "active";
     const replaced = { ...lease, shareId: "61ae3760-438e-4d17-998d-ef83cfaa4596" };
@@ -814,9 +933,7 @@ describe("explicit user Chrome extension route", () => {
       await desktop.call("list_controls", { page_id });
       await expect(desktop.call("click", { page_id, selector: "#play" })).rejects.toMatchObject({
         code: "extension_share_lost",
-        message: expect.stringMatching(
-          /share the intended tab again and start a new turn.*Do not replay/,
-        ),
+        message: expect.stringMatching(/sharing on the intended tab.*new turn.*Do not replay/),
       });
       const observed = identities;
       current = lease;

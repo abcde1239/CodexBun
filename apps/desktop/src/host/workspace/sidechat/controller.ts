@@ -1,3 +1,4 @@
+import { conversationInstructions } from "../turns/conversationInstructions.ts";
 import { shortTitle } from "../threads/store/catalog.ts";
 import {
   assertAttachableParent,
@@ -11,7 +12,10 @@ import {
   type ConversationOptions,
   type TakeSupplementalTurnTerminal,
 } from "../../codex/client/conversation.ts";
-import { ConfirmedTurnFailure } from "../../codex/turns/turnFailure.ts";
+import {
+  ComputerSelectionUnavailable,
+  ConfirmedTurnFailure,
+} from "../../codex/turns/turnFailure.ts";
 import { DesktopToolError } from "../../platform/toolContract.ts";
 import { engineOverrideArgs } from "../../codex/runtime/engineOverrides.ts";
 import { validateFileAttachments } from "@shared/composer/attachmentInput.ts";
@@ -40,6 +44,7 @@ import {
   type SendPolicy,
 } from "../../codex/turns/permissionAdapter.ts";
 import {
+  hasExecutionTerminalConflict,
   observeExecutionTerminal,
   readExecutionRecord,
   type ExecutionRecordSource,
@@ -59,6 +64,10 @@ import {
 import { collectReply, collectSideChatSummary } from "./reply.ts";
 
 type SideTools = Pick<ConversationOptions, "desktopConsent" | "desktopTools" | "computerTool"> & {
+  selectedComputerContext?: NonNullable<
+    ConversationOptions["instructions"]
+  >["selectedComputerContext"];
+  computerEligible?: () => boolean;
   decideComputer?: (answer: DecideCommandApproval) => boolean;
   closeComputer?: () => void;
 };
@@ -98,6 +107,7 @@ function createSession(
             recoveredTerminal?: ExecutionRecordSource["recoveredTerminal"];
           };
         takeSupplementalTerminal?: TakeSupplementalTurnTerminal;
+        terminalEvent?: Extract<ConversationEvent, { type: "completed" | "interrupted" }>;
         connection?: import("@shared/conversation/conversation.ts").TurnConnection;
         reply: ReturnType<typeof collectReply>;
         generatedArtifacts: GeneratedArtifactEvent[];
@@ -158,6 +168,13 @@ function createSession(
     const currentTools = () =>
       session?.controller === controller && !controller.signal.aborted ? active?.tools : undefined;
     const tools = bindTools(request, initialTurn, configure);
+    function computerSelected() {
+      if (!active?.computerSelected) return false;
+      const bound = currentTools();
+      if (!tools?.computerTool || !bound?.computerTool || !bound.computerEligible?.())
+        throw new ComputerSelectionUnavailable();
+      return true;
+    }
     function forwardTool(kind: "desktopTools" | "computerTool") {
       const registration = tools?.[kind];
       if (!registration) return;
@@ -182,6 +199,11 @@ function createSession(
     const opening: ReturnType<typeof openConversation> = Promise.race([
       expired.promise,
       openConversation({
+        instructions: {
+          ...conversationInstructions,
+          selectedComputerContext: (boundTools) =>
+            currentTools()?.selectedComputerContext?.(boundTools),
+        },
         workspace: workspacePath,
         binary,
         onUsage,
@@ -212,10 +234,7 @@ function createSession(
           desktopConsent: (...args) =>
             currentTools()?.desktopConsent?.(...args) ?? Promise.resolve(false),
         }),
-        computerSelected: () =>
-          session?.controller === controller &&
-          !controller.signal.aborted &&
-          Boolean(active?.computerSelected && active.conversation),
+        computerSelected,
         supplementalTurnTerminalEvidence: true,
         onEvent: (event, takeSupplementalTerminal) =>
           onEvent(event, "conversation", takeSupplementalTerminal),
@@ -247,12 +266,13 @@ function createSession(
         !("threadId" in event) ||
         event.threadId !== threadId ||
         !("turnId" in event) ||
+        (source === "tool" && (!turn.execution.turnId || turn.execution.turnId !== event.turnId)) ||
         (turn.turnId && turn.turnId !== event.turnId)
       ) {
         takeSupplementalTerminal?.();
         return;
       }
-      turn.turnId = event.turnId;
+      if (source === "conversation") turn.turnId = event.turnId;
       const observed =
         source === "conversation" ||
         event.type === "commandApprovalRequested" ||
@@ -332,12 +352,13 @@ function createSession(
           const { id: turnId, status, durationMs } = receipt;
           if (event.type === "turn") publishApproval({ ...event, threadId, turnId });
           else if (status === event.type)
-            publishApproval({
+            // Keep the first wire event, but publish it only after sealing supplemental evidence.
+            turn.terminalEvent = {
               type: status,
               threadId,
               turnId,
               ...(durationMs === null ? {} : { durationMs }),
-            });
+            };
         }
       }
       if (
@@ -374,6 +395,7 @@ function createSession(
       computerUsed: false,
       engineOverridesKey,
       bindTools,
+      computerSelected,
     };
   }
 
@@ -556,10 +578,11 @@ function createSession(
       threadId ??= conversation.threadId;
       turn.conversation = conversation;
       turn.execution.conversation = { threadId: conversation.threadId };
-      if (turn.computerSelected) owner.computerUsed = true;
       if (newlyBound && conversationId && requestId)
         onProgress?.({ workspacePath, requestId, conversationId, threadId, text: "" });
       assertFullAccessAvailable(mode, fullAccessAvailable);
+      // Live eligibility needs the bound thread, which is not available at bindTools time.
+      if (owner.computerSelected()) owner.computerUsed = true;
       try {
         if (attachments.length)
           await conversation.sendMessage(text, images, options, undefined, undefined, attachments);
@@ -577,6 +600,7 @@ function createSession(
           observeExecutionTerminal(turn.execution, supplemental);
       }
       if (owner !== session) throw new Error("侧聊已重置。");
+      if (turn.execution.terminal === "conflict") throw new Error(recoveryNotice.unknown);
       if (turn.interrupted) throw new Error("侧聊回复已中断。");
       const modelDisplay = conversation.readModelDisplay?.();
       succeeded = true;
@@ -608,20 +632,26 @@ function createSession(
         observeExecutionTerminal(turn.execution, { type: "failed", durationMs: error.durationMs });
       if (error instanceof LostTurnReceipt && active === turn && session) {
         lostReceipt = true;
-        const status = error.observed;
-        if (
-          turn.execution.turnId !== undefined &&
-          (status === "completed" || status === "interrupted" || status === "failed")
-        )
+        const status =
+          turn.execution.turnId === undefined ? "unknown" : (error.observed ?? "unknown");
+        if (status === "completed" || status === "interrupted" || status === "failed")
           turn.execution.recoveredTerminal = status;
+        const conflict = hasExecutionTerminalConflict(
+          turn.execution.terminal,
+          turn.execution.recoveredTerminal,
+        );
+        if (conflict) {
+          turn.execution.terminal = "conflict";
+          turn.execution.durationMs = undefined;
+        }
         emitExecutionObservation(
           readExecutionObserver,
           turn.execution,
           "reconciled",
           undefined,
-          turn.execution.recoveredTerminal ?? "unknown",
+          conflict ? "unknown" : (turn.execution.recoveredTerminal ?? "unknown"),
         );
-        throw new Error(recoveryNotice[status ?? "unknown"]);
+        throw new Error(recoveryNotice[conflict ? "unknown" : status]);
       }
       if (active === turn && turn.execution.terminal === undefined)
         emitExecutionObservation(
@@ -645,16 +675,26 @@ function createSession(
             turn.execution.durationMs,
             turn.execution.terminal,
           );
-        if (!succeeded && turn.conversation && session && (lostReceipt || session.computerUsed))
+        const conflict = turn.execution.terminal === "conflict";
+        if (
+          !succeeded &&
+          turn.conversation &&
+          session &&
+          (conflict || lostReceipt || session.computerUsed)
+        )
           drain = retire(session).catch(() => {});
         clearQuestions(turn);
-        if (parentThreadId && requestId && threadId && turn.turnId && !succeeded)
-          publish?.({
-            workspacePath,
-            requestId,
-            sideChat: true,
-            sideParent: parentThreadId,
-            event: turn.interrupted
+        if (requestId && threadId && turn.turnId && (conversationId || parentThreadId)) {
+          let event: DesktopConversationEvent["event"] | undefined;
+          if (conflict) event = { type: "error", message: "", recoveryStatus: "unknown" };
+          else if (
+            conversationId &&
+            turn.terminalEvent &&
+            turn.terminalEvent.type === turn.execution.terminal
+          )
+            event = turn.terminalEvent;
+          else if (parentThreadId && !succeeded)
+            event = turn.interrupted
               ? { type: "interrupted", threadId, turnId: turn.turnId }
               : {
                   type: "error",
@@ -662,9 +702,17 @@ function createSession(
                   recoveryStatus:
                     turn.execution.recoveredTerminal ??
                     (turn.execution.terminal === "failed" ? "failed" : "unknown"),
-                },
-          });
-        if (requestId && threadId && turn.turnId && approvals.size)
+                };
+          if (event)
+            publish?.({
+              workspacePath,
+              requestId,
+              sideChat: true,
+              ...(parentThreadId && { sideParent: parentThreadId }),
+              event,
+            });
+        }
+        if (!conflict && requestId && threadId && turn.turnId && approvals.size)
           publish?.({
             workspacePath,
             requestId,

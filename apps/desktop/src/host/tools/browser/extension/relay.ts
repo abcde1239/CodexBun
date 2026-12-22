@@ -35,6 +35,7 @@ export type ExtensionReply =
 export type ExtensionRelay = (
   request: ExtensionRelayRequest,
   signal: AbortSignal,
+  onDispatch?: () => void,
 ) => Promise<ExtensionReply>;
 
 // Distinguish absence before connecting from loss of a reply after connecting.
@@ -42,7 +43,7 @@ export class ExtensionRelayUnavailable extends Error {}
 export class ExtensionRelayDisconnected extends Error {}
 
 export function createExtensionRelay(address = pipeName(), timeout = 8_000): ExtensionRelay {
-  return async (request, signal) => {
+  return async (request, signal, onDispatch) => {
     signal.throwIfAborted();
     if (process.platform !== "win32") throw new ExtensionRelayUnavailable();
     return new Promise((resolve, reject) => {
@@ -65,7 +66,14 @@ export function createExtensionRelay(address = pipeName(), timeout = 8_000): Ext
       const timer = setTimeout(() => finish(new Error("Shared Chrome relay timed out")), timeout);
       socket.once("connect", () => {
         connected = true;
-        if (!signal.aborted) socket.write(JSON.stringify({ id, ...request }) + "\n");
+        if (signal.aborted || settled) return;
+        try {
+          socket.write(JSON.stringify({ id, ...request }) + "\n");
+        } catch (error) {
+          finish(error);
+          return;
+        }
+        onDispatch?.();
       });
       socket.once("error", (error: NodeJS.ErrnoException) => {
         finish(

@@ -23,6 +23,14 @@ import { createConcurrentWindowWorkspace } from "@host/workspace/lanes/concurren
 import type { ComputerRuntime } from "@host/workspace/turns/computerTurn.ts";
 import type { DesktopConversationEvent } from "@shared/conversation/conversation.ts";
 
+const browserFacts =
+  "When navigation is permitted, open ordinary user-supplied URLs with browser_exec profile=fresh without probing the extension first. Navigation can be batched with same-page reads. If the task relies on an existing sign-in, a specific tab, or established sharing, keep that context rather than switching to fresh. " +
+  "New isolated browser sessions default to a fresh, headless profile without existing browser data. At turn start, no extension tab has been verified for this turn. Users can share an existing signed-in tab via Share tab in the CodexBun Chrome extension. Sharing does not replace approval. " +
+  "At turn start, daily Chrome has no verified candidates; if no candidates have been observed this turn, discover takes no IDs, even if the user supplied them." +
+  " computer_use handles desktop app windows; browser_exec handles browser pages. An app name or background window alone does not identify a web page. Nor does it establish sharing. Without evidence of a web page, computer_use list_windows supports read-only discovery by app name.";
+const promptUnavailable =
+  "Interactive extension sharing and resume prompts are unavailable in this turn.";
+
 const nativeCall = vi.hoisted(() =>
   vi.fn<(action: Record<string, unknown>, signal: AbortSignal) => Promise<ComputerObservation>>(),
 );
@@ -353,6 +361,7 @@ test.runIf(process.platform === "win32").each(["main", "side"])(
       close: () => Promise<void>;
       signal: AbortSignal;
     }> = [];
+    const observedContext: Array<string | undefined> = [];
     let sequence = 0;
     let changedEnginePolicy = false;
     let offerMemory = false;
@@ -367,6 +376,8 @@ test.runIf(process.platform === "win32").each(["main", "side"])(
         session.close.mockImplementation(async () => connection.abort());
         session.sendMessage.mockImplementation(async () => {
           connection.signal.throwIfAborted();
+          const tools = new Set(options.computerTool!.specs.map(({ name }) => name));
+          observedContext.push(options.instructions?.selectedComputerContext?.(tools));
           const turnId = `engine-turn-${++sequence}`;
           const ids = { threadId: id, turnId };
           options.onEvent({ type: "turn", ...ids });
@@ -389,11 +400,13 @@ test.runIf(process.platform === "win32").each(["main", "side"])(
       });
     const grants = createComputerSessionGrants();
     const published = vi.fn<(event: DesktopConversationEvent) => void>();
+    const desktopPrompt = vi.fn(async () => false);
     const host = createWindowWorkspace(
       async () => [],
       {
         onEvent: vi.fn(),
         computerWindowEnabled: () => true,
+        confirmDesktopAction: desktopPrompt,
         readEngineOverrides: () => ({
           ...(changedEnginePolicy ? { web_search: "disabled" as const } : {}),
           ...(offerMemory ? { native_memory: "offer" as const } : {}),
@@ -448,6 +461,10 @@ test.runIf(process.platform === "win32").each(["main", "side"])(
     try {
       await host.getConversationHistory({ workspacePath: project });
       const first = send("discover-1", null);
+      await vi.waitFor(() => expect(pending("discover-1")).toBeDefined());
+      expect(nativeCall).not.toHaveBeenCalled();
+      expect(grants.list()).toEqual([]);
+      expect(store.computerTaskGrants.list().rows).toEqual([]);
       await approve("discover-1", "session");
       await first;
       const [grant] = grants.list();
@@ -479,6 +496,16 @@ test.runIf(process.platform === "win32").each(["main", "side"])(
       const fourth = send("discover-4");
       await approve("discover-4", "session");
       await fourth;
+      const expectedContext =
+        lane === "side" ? `${browserFacts} ${promptUnavailable}` : browserFacts;
+      expect(observedContext).toEqual([
+        expectedContext,
+        undefined,
+        expectedContext,
+        expectedContext,
+        expectedContext,
+      ]);
+      expect(desktopPrompt).not.toHaveBeenCalled();
       expect(nativeCall).toHaveBeenCalledTimes(4);
       expect(open).toHaveBeenCalledTimes(2);
       expect(open.mock.lastCall?.[0].resumeThreadId).toBe(id);
@@ -528,6 +555,7 @@ test.runIf(process.platform === "win32")(
     const inbox = mobileApprovals({});
     const review = vi.fn(async () => "allow" as const);
     const desktopPrompt = vi.fn(async () => false);
+    const observedContext = vi.fn<(value: string | undefined) => void>();
     const grants = createComputerSessionGrants();
     const events: DesktopConversationEvent[] = [];
     vi.mocked(openConversation)
@@ -539,6 +567,8 @@ test.runIf(process.platform === "win32")(
         const owner = new AbortController();
         session.close.mockImplementation(async () => owner.abort());
         session.sendMessage.mockImplementation(async () => {
+          const tools = new Set(options.computerTool!.specs.map(({ name }) => name));
+          observedContext(options.instructions?.selectedComputerContext?.(tools));
           const ref = { threadId: id, turnId: "mobile-auto-review-turn" };
           options.onEvent({ type: "turn", ...ref });
           await options.computerTool!.call(
@@ -601,6 +631,9 @@ test.runIf(process.platform === "win32")(
         "mobile",
       );
       await vi.waitFor(() => expect(inbox.list(project, phone)).toHaveLength(1));
+      expect(observedContext).toHaveBeenCalledExactlyOnceWith(
+        `${browserFacts} ${promptUnavailable}`,
+      );
       expect(inbox.list(project, visible)).toEqual([]);
       expect(review).not.toHaveBeenCalled();
       expect(nativeCall).not.toHaveBeenCalled();

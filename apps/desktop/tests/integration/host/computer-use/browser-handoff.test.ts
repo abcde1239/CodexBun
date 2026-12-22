@@ -1,7 +1,10 @@
 import { runInNewContext } from "node:vm";
+import { readComputerStepOutcome } from "@shared/computer/computerStepOutcome.ts";
 import { beforeEach, expect, test, vi } from "vite-plus/test";
-import { DesktopToolError } from "@host/platform/toolContract.ts";
+import { DesktopToolError, type DesktopToolRequest } from "@host/platform/toolContract.ts";
+import type { ExtensionRelay } from "@host/tools/browser/extension/relay.ts";
 import { MissingExecutionContext } from "@host/tools/browser/cdp.ts";
+import { createDesktopToolTurn } from "@host/codex/turns/desktopToolProtocol.ts";
 import { createComputerApprovalGate } from "@host/workspace/turns/computerApprovalGate.ts";
 import type { AuthorizeComputerAction } from "@host/tools/computer/windowRequest.ts";
 import { createComputerTurn } from "@host/workspace/turns/computerTurn.ts";
@@ -61,10 +64,16 @@ beforeEach(() => {
     signal.addEventListener("abort", close, { once: true });
     return { send: pipe.send, exited: exit.promise, close, interruptTab: vi.fn() };
   });
-  pipe.send.mockImplementation(async (method: string, params) => {
+  async function send(
+    method: string,
+    params: Record<string, unknown>,
+    _session?: string,
+    onDispatch?: () => void,
+  ) {
+    onDispatch?.();
     switch (method) {
       case "Target.getTargets":
-        return { targetInfos: [{ targetId: tabId, type: "page", url }] };
+        return { targetInfos: [{ targetId: tabId, type: "page", url, title: "Fixture" }] };
       case "Target.getTargetInfo":
         return { targetInfo: { targetId: tabId, type: "page", url } };
       case "Target.attachToTarget":
@@ -74,7 +83,7 @@ beforeEach(() => {
       case "Browser.getWindowForTarget":
         return { windowId, bounds: { windowState, width: 800, height: 600 } };
       case "Page.navigate":
-        url = params.url;
+        url = String(params.url);
         return { frameId: tabId, loaderId };
       case "Page.createIsolatedWorld":
         return { executionContextId: 1 };
@@ -111,7 +120,7 @@ beforeEach(() => {
                 : params.expression === "document.readyState"
                   ? "complete"
                   : waitFixture
-                    ? waitFixture(params.expression)
+                    ? waitFixture(expression)
                     : { title: "page" },
           },
         };
@@ -119,17 +128,20 @@ beforeEach(() => {
       default:
         return {};
     }
-  });
+  }
+  pipe.send.mockImplementation(send);
 });
 
 function fixture(
   confirmHandoff?: (signal: AbortSignal) => Promise<boolean>,
   authorizeAction: AuthorizeComputerAction = async () => {},
+  extensionRelay?: ExtensionRelay,
 ) {
   const authorize = vi.fn(authorizeAction);
   let locked = false;
   let callId = 0;
   const runtime = {
+    extensionRelay,
     async exclusive(signal: AbortSignal, work: (signal: AbortSignal) => Promise<void>) {
       if (locked) throw new Error("fixture desktop lock busy");
       locked = true;
@@ -151,9 +163,22 @@ function fixture(
     });
     return {
       close: turn.close,
-      exec: (args: unknown, name = "browser_exec", signal = new AbortController().signal) =>
+      step: (request: DesktopToolRequest, signal: AbortSignal) => turn.step(request, signal),
+      exec: (
+        args: unknown,
+        name = "browser_exec",
+        signal = new AbortController().signal,
+        evidence?: Pick<DesktopToolRequest, "enableDispatchTracking" | "markDispatched">,
+      ) =>
         turn.step(
-          { name, arguments: args, threadId: "thread", turnId: "turn", callId: `call-${++callId}` },
+          {
+            name,
+            arguments: args,
+            threadId: "thread",
+            turnId: "turn",
+            callId: `call-${++callId}`,
+            ...evidence,
+          },
           signal,
         ),
     };
@@ -165,6 +190,270 @@ const handoff = { actions: [{ action: "handoff", tab_id: tabId }] };
 const observe = { actions: [{ action: "page_info", tab_id: tabId }] };
 const wait = (timeout_ms = 1000) => ({
   actions: [{ action: "wait_for_element", selector: "#submit", tab_id: tabId, timeout_ms }],
+});
+
+function browserProtocol(turn: ReturnType<typeof fixture>["turn"]) {
+  const step = vi.fn(turn.step);
+  const session = createDesktopToolTurn("thread", new Set(["browser_exec"]), step);
+  session.bind("turn");
+  const signal = new AbortController().signal;
+  return {
+    step,
+    call: (callId: string, args: unknown) =>
+      session.request(
+        { threadId: "thread", turnId: "turn", callId, tool: "browser_exec", arguments: args },
+        signal,
+      ),
+    close() {
+      session.close();
+      turn.close();
+    },
+  };
+}
+
+test("browser protocol: an empty page read does not launch; only a new request can navigate", async () => {
+  const { turn, authorize } = fixture();
+  const protocol = browserProtocol(turn);
+  const info = { actions: [{ action: "page_info" }] };
+  try {
+    const empty = await protocol.call("empty", info);
+    expect(empty).toMatchObject({
+      success: false,
+      contentItems: [{ text: expect.stringContaining("no selected page") }],
+    });
+    expect(authorize).not.toHaveBeenCalled();
+    expect(pipe.open).not.toHaveBeenCalled();
+    expect((await protocol.call("navigate", open())).success).toBe(true);
+    expect((await protocol.call("read", info)).success).toBe(true);
+    expect(await protocol.call("empty", info)).toEqual(empty);
+    expect(protocol.step).toHaveBeenCalledTimes(3);
+    expect(pipe.send.mock.calls.filter(([method]) => method === "Page.navigate")).toHaveLength(1);
+  } finally {
+    protocol.close();
+  }
+});
+
+test("browser protocol: list_tabs leaves selection empty and select_tab can select without navigation", async () => {
+  const { turn, authorize } = fixture();
+  const protocol = browserProtocol(turn);
+  const call = (id: string, action: object) => protocol.call(id, { actions: [action] });
+  try {
+    const listed = await call("list", { action: "list_tabs" });
+    expect(JSON.parse(listed.contentItems[0].text)).toMatchObject({
+      results: [{ value: [{ tab_id: tabId, selected: false }] }],
+    });
+    authorize.mockClear();
+    const stale = await call("stale", { action: "page_info", tab_id: tabId });
+    expect(stale).toMatchObject({
+      success: false,
+      contentItems: [{ text: "The target changed." }],
+    });
+    const empty = await call("empty", { action: "page_info" });
+    expect(empty).toMatchObject({
+      success: false,
+      contentItems: [{ text: "This running dedicated browser session has no selected page." }],
+    });
+    expect(authorize).not.toHaveBeenCalled();
+    expect(pipe.open).toHaveBeenCalledOnce();
+    expect(pipe.send.mock.calls.some(([method]) => method === "Target.attachToTarget")).toBe(false);
+    expect((await call("select", { action: "select_tab", tab_id: tabId })).success).toBe(true);
+    expect((await call("read", { action: "page_info" })).success).toBe(true);
+    expect(pipe.send.mock.calls.some(([method]) => method === "Page.navigate")).toBe(false);
+  } finally {
+    protocol.close();
+  }
+});
+
+test("browser protocol: a missing extension route never reads or rebinds a call ID", async () => {
+  const ops: string[] = [];
+  const { turn, authorize } = fixture(undefined, undefined, async ({ op }) => {
+    ops.push(op);
+    if (op === "identity")
+      return {
+        ok: true,
+        value: {
+          shareId: "43ef72e1-d94b-4bd9-bd04-d5ef555ca348",
+          tabId: 7,
+          generation: 0,
+          documentId: "99821ADB6BF459FAA21913789F530855",
+          url: origin,
+          title: "Fixture",
+        },
+      };
+    if (op === "read") return { ok: true, value: { text: "fixture text", truncated: false } };
+    throw new Error("Unexpected relay call");
+  });
+  const protocol = browserProtocol(turn);
+  const route = { profile: "user", target: "extension" };
+  try {
+    const page = await protocol.call("page", { ...route, actions: [{ action: "page_info" }] });
+    expect(page.success).toBe(true);
+    const { page_id } = JSON.parse(page.contentItems[0].text);
+    const missing = { actions: [{ action: "extract", page_id }] };
+    const valid = { ...route, ...missing };
+    const before = ops.slice();
+    const approvals = authorize.mock.calls.length;
+    const failure = await protocol.call("missing", missing);
+    expect(failure).toMatchObject({
+      success: false,
+      contentItems: [{ text: expect.stringContaining('profile="user" and target="extension"') }],
+    });
+    expect(await protocol.call("missing", valid)).toMatchObject({
+      success: false,
+      contentItems: [{ text: "Desktop tool unavailable." }],
+    });
+    expect(ops).toEqual(before);
+    expect(authorize).toHaveBeenCalledTimes(approvals);
+    const read = await protocol.call("corrected", valid);
+    expect(read.success).toBe(true);
+    expect(JSON.parse(read.contentItems[0].text)).toMatchObject({ page_id, text: "fixture text" });
+    expect(await protocol.call("corrected", valid)).toEqual(read);
+    expect(await protocol.call("missing", missing)).toEqual(failure);
+    expect(protocol.step).toHaveBeenCalledTimes(3);
+    expect(ops.filter((op) => op === "read")).toHaveLength(1);
+    expect(pipe.open).not.toHaveBeenCalled();
+    expect(native.create).not.toHaveBeenCalled();
+  } finally {
+    protocol.close();
+  }
+});
+
+test("browser protocol: a stale read after navigation does not mark the whole batch refused", async () => {
+  const { turn, authorize } = fixture();
+  const protocol = browserProtocol(turn);
+  const batch = {
+    actions: [
+      { action: "goto_url", url: `${origin}/first` },
+      { action: "page_info", tab_id: "B".repeat(32) },
+      { action: "goto_url", url: `${origin}/never` },
+    ],
+  };
+  try {
+    const result = await protocol.call("batch", batch);
+    const receipt = JSON.parse(result.contentItems[0].text);
+    expect(receipt).toMatchObject({
+      success: false,
+      results: [{ action: "goto_url", value: { tab_id: tabId, url: `${origin}/first` } }],
+      error: "The target changed.",
+      do_not_replay: true,
+    });
+    expect(receipt).not.toHaveProperty("verdict");
+    expect(receipt).toMatchObject({
+      interrupted_action: "page_info",
+      skipped_actions: ["goto_url"],
+    });
+    expect(readComputerStepOutcome(result.contentItems, "browser_exec", !result.success)).toBe(
+      "browserFailed",
+    );
+    expect(await protocol.call("batch", batch)).toEqual(result);
+    expect(protocol.step).toHaveBeenCalledOnce();
+    expect(authorize).toHaveBeenCalledOnce();
+    expect(
+      pipe.send.mock.calls
+        .filter(([method]) => method === "Page.navigate")
+        .map(([, args]) => args.url),
+    ).toEqual([`${origin}/first`]);
+  } finally {
+    protocol.close();
+  }
+});
+
+test("browser protocol: a stale extract blocks the whole read group before any read runs", async () => {
+  const { turn, authorize } = fixture();
+  const protocol = browserProtocol(turn);
+  const batch = {
+    actions: [
+      ...open().actions,
+      { action: "page_info", tab_id: tabId },
+      { action: "extract", tab_id: "B".repeat(32) },
+      { action: "goto_url", url: `${origin}/never` },
+    ],
+  };
+  try {
+    const result = await protocol.call("group", batch);
+    const receipt = JSON.parse(result.contentItems[0].text);
+    expect(receipt).not.toHaveProperty("interrupted_action");
+    expect(receipt).toMatchObject({
+      success: false,
+      results: [{ action: "goto_url", value: { tab_id: tabId } }],
+      error: "The target changed.",
+      skipped_actions: ["page_info", "extract", "goto_url"],
+      do_not_replay: true,
+    });
+    expect(await protocol.call("group", batch)).toEqual(result);
+    expect(authorize).toHaveBeenCalledOnce();
+    expect(pipe.send.mock.calls.filter(([method]) => method === "Page.navigate")).toHaveLength(1);
+    expect(pipe.send.mock.calls.some(([method]) => method === "Runtime.evaluate")).toBe(false);
+  } finally {
+    protocol.close();
+  }
+});
+
+test("browser protocol: partial failure publishes only the fixed error for the code", async () => {
+  const { turn, authorize } = fixture();
+  const protocol = browserProtocol(turn);
+  const failure = new DesktopToolError("changed");
+  failure.message = "private target details";
+  authorize.mockResolvedValueOnce(undefined).mockRejectedValueOnce(failure);
+  try {
+    const result = await protocol.call("private", {
+      actions: [...open().actions, { action: "goto_url", url: `${origin}/never` }],
+    });
+    expect(JSON.parse(result.contentItems[0].text)).toMatchObject({
+      success: false,
+      results: [{ action: "goto_url" }],
+      interrupted_action: "goto_url",
+      error: "The target changed.",
+    });
+    expect(result.contentItems[0].text).not.toContain(failure.message);
+  } finally {
+    protocol.close();
+  }
+});
+
+test("browser protocol: declining a later navigation still blocks subsequent actions", async () => {
+  const { turn, authorize } = fixture();
+  const protocol = browserProtocol(turn);
+  authorize
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new DesktopToolError("declined"));
+  const batch = { actions: [...open().actions, { action: "goto_url", url: `${origin}/never` }] };
+  try {
+    const denied = await protocol.call("batch", batch);
+    expect(denied).toMatchObject({
+      success: false,
+      contentItems: [{ text: expect.stringContaining("declined") }],
+    });
+    expect(await protocol.call("batch", batch)).toEqual(denied);
+    expect((await protocol.call("later", open())).success).toBe(false);
+    expect(authorize).toHaveBeenCalledTimes(2);
+    expect(pipe.send.mock.calls.filter(([method]) => method === "Page.navigate")).toHaveLength(1);
+  } finally {
+    protocol.close();
+  }
+});
+
+test("browser protocol: concurrent and settled duplicates do not replay a refused launch", async () => {
+  const { turn, authorize } = fixture(undefined, async () => {
+    throw new DesktopToolError("declined");
+  });
+  const protocol = browserProtocol(turn);
+  try {
+    const call = () => protocol.call("refused", open());
+    const [first, concurrent] = await Promise.all([call(), call()]);
+    expect(first).toMatchObject({
+      success: false,
+      contentItems: [{ text: expect.stringContaining("declined") }],
+    });
+    expect(concurrent).toEqual(first);
+    expect(await call()).toEqual(first);
+    expect(protocol.step).toHaveBeenCalledOnce();
+    expect(authorize).toHaveBeenCalledOnce();
+    expect(pipe.open).not.toHaveBeenCalled();
+    expect(native.create).not.toHaveBeenCalled();
+  } finally {
+    protocol.close();
+  }
 });
 
 test("mouse dispatch does not prove effect, and a lost release reply stops subsequent writes", async () => {
@@ -188,7 +477,17 @@ test("mouse dispatch does not prove effect, and a lost release reply stops subse
     await turn.exec(observe);
     pipe.send.mockClear();
     loseMouseRelease = true;
-    const interrupted = await turn.exec({ actions: [click] });
+    const markDispatched = vi.fn();
+    const releaseDispatchTracking = vi.fn();
+    const enableDispatchTracking = vi.fn(() => releaseDispatchTracking);
+    const interrupted = await turn.exec({ actions: [click] }, undefined, undefined, {
+      enableDispatchTracking,
+      markDispatched,
+    });
+    expect(enableDispatchTracking).toHaveBeenCalledOnce();
+    expect(releaseDispatchTracking).toHaveBeenCalledOnce();
+    expect(markDispatched).toHaveBeenCalledOnce();
+    expect(releaseDispatchTracking).toHaveBeenCalledBefore(markDispatched);
     expect(JSON.parse(interrupted.text)).toMatchObject({
       success: false,
       interrupted_action: "click_at_xy",
@@ -212,6 +511,173 @@ test("mouse dispatch does not prove effect, and a lost release reply stops subse
     turn.close();
   }
 });
+
+test.each([
+  ["approval", "The desktop tool call stopped before dispatch."],
+  ["opaque startup", "Desktop tool unavailable."],
+  ["CDP write", "The desktop tool call stopped after dispatch; its effect is unknown."],
+] as const)(
+  "the protocol reports current Computer dispatch evidence at %s",
+  async (phase, text) => {
+    const reached = Promise.withResolvers<void>();
+    const unblock = Promise.withResolvers<void>();
+    const { turn } = fixture(undefined, async () => {
+      if (phase === "approval") {
+        reached.resolve();
+        await unblock.promise;
+      }
+    });
+    const session = createDesktopToolTurn("thread", new Set(["browser_exec"]), turn.step);
+    const control = new AbortController();
+    session.bind("turn");
+    const args =
+      phase === "CDP write"
+        ? { actions: [{ action: "click_at_xy", tab_id: tabId, x: 40, y: 30 }] }
+        : open();
+    try {
+      if (phase === "opaque startup") {
+        pipe.open.mockImplementationOnce(async () => {
+          reached.resolve();
+          await unblock.promise;
+          throw new DesktopToolError("computer_stopped");
+        });
+      } else if (phase === "CDP write") {
+        await turn.exec(open());
+        const send = pipe.send.getMockImplementation()!;
+        pipe.send.mockImplementation(async (method, params, attachment, onDispatch) => {
+          if (method !== "Input.dispatchMouseEvent")
+            return send(method, params, attachment, onDispatch);
+          onDispatch?.();
+          reached.resolve();
+          await unblock.promise;
+          throw new DesktopToolError("computer_stopped");
+        });
+      }
+      const pending = session.request(
+        {
+          threadId: "thread",
+          turnId: "turn",
+          callId: "dispatch",
+          namespace: null,
+          tool: "browser_exec",
+          arguments: args,
+        },
+        control.signal,
+      );
+      await reached.promise;
+      control.abort();
+      await expect(pending).resolves.toEqual({
+        success: false,
+        contentItems: [{ type: "inputText", text }],
+      });
+    } finally {
+      unblock.resolve();
+      session.close();
+      turn.close();
+    }
+  },
+);
+
+const preparedInputs = [
+  { action: "click", selector: "#submit" },
+  { action: "fill_input", selector: "#query", text: "fixture" },
+] as const;
+
+test.each(preparedInputs)(
+  "$action checks approval again before DOM preparation and records only the sent evaluation",
+  async (entry) => {
+    let revoked = false;
+    const { turn } = fixture(undefined, async () => () => {
+      if (revoked) throw new DesktopToolError("computer_authorization_expired");
+    });
+    const markDispatched = vi.fn();
+    try {
+      await turn.exec(open());
+      pipe.send.mockClear();
+      const send = pipe.send.getMockImplementation()!;
+      pipe.send.mockImplementation(async (method, ...args) => {
+        const result = await send(method, ...args);
+        if (method === "Page.createIsolatedWorld") revoked = true;
+        return result;
+      });
+      await expect(
+        turn.exec({ actions: [entry] }, undefined, undefined, { markDispatched }),
+      ).rejects.toMatchObject({ code: "computer_authorization_expired" });
+      expect(pipe.send.mock.calls.some(([method]) => method === "Runtime.evaluate")).toBe(false);
+      expect(markDispatched).not.toHaveBeenCalled();
+    } finally {
+      turn.close();
+    }
+  },
+);
+
+test.each(preparedInputs)(
+  "$action preparation refusal is not a final input dispatch",
+  async (entry) => {
+    const { turn } = fixture();
+    const markDispatched = vi.fn();
+    try {
+      await turn.exec(open());
+      pipe.send.mockClear();
+      waitFixture = () => false;
+      await expect(
+        turn.exec({ actions: [entry] }, undefined, undefined, { markDispatched }),
+      ).rejects.toMatchObject({ code: "not_allowed" });
+      expect(markDispatched).toHaveBeenCalledOnce();
+      expect(pipe.send.mock.calls.some(([method]) => method.startsWith("Input."))).toBe(false);
+    } finally {
+      turn.close();
+    }
+  },
+);
+
+test.each(preparedInputs)(
+  "$action interrupted at DOM preparation records a possible effect without sending final input",
+  async (entry) => {
+    const { turn } = fixture();
+    const control = new AbortController();
+    const session = createDesktopToolTurn("thread", new Set(["browser_exec"]), turn.step);
+    session.bind("turn");
+    try {
+      await turn.exec(open());
+      pipe.send.mockClear();
+      const send = pipe.send.getMockImplementation()!;
+      pipe.send.mockImplementation(async (method, params, attachment, onDispatch) => {
+        if (method !== "Runtime.evaluate") return send(method, params, attachment, onDispatch);
+        onDispatch?.();
+        control.abort();
+        throw new DesktopToolError("computer_stopped");
+      });
+      const result = await session.request(
+        {
+          threadId: "thread",
+          turnId: "turn",
+          callId: "prepare",
+          namespace: null,
+          tool: "browser_exec",
+          arguments: { actions: [entry] },
+        },
+        control.signal,
+      );
+      expect(result).toEqual({
+        success: false,
+        contentItems: [
+          {
+            type: "inputText",
+            text: "The desktop tool call stopped after dispatch; its effect is unknown.",
+          },
+        ],
+      });
+      expect(pipe.send.mock.calls.filter(([method]) => method === "Runtime.evaluate")).toHaveLength(
+        1,
+      );
+      expect(pipe.send.mock.calls.some(([method]) => method.startsWith("Input."))).toBe(false);
+    } finally {
+      session.close();
+      turn.close();
+    }
+  },
+);
 
 test("a read before a navigation cannot verify a different committed document", async () => {
   const { turn, authorize } = fixture();
@@ -335,6 +801,9 @@ test("a closed tab requires listing, a separately approved selection, and readba
       results: [{ value: [{ tab_id: nextId, selected: false }] }],
     });
     authorize.mockClear();
+    await expect(turn.exec({ actions: [{ action: "page_info" }] })).rejects.toMatchObject({
+      code: "not_allowed",
+    });
     await expect(turn.exec({ actions: [select, read] })).rejects.toMatchObject({
       code: "not_allowed",
     });
@@ -841,7 +1310,12 @@ test.each(["replacement", "dialog", "unknown", "cold", "script", "expired"] as c
         });
       } else {
         await expect(turn.exec(observe)).rejects.toMatchObject({
-          code: failure === "expired" ? "not_allowed" : "computer_stopped",
+          code:
+            failure === "expired"
+              ? "not_allowed"
+              : failure === "replacement"
+                ? "changed"
+                : "computer_stopped",
         });
       }
       expect(pipe.send.mock.calls.filter(([method]) => method === "Runtime.evaluate")).toHaveLength(
@@ -1187,6 +1661,29 @@ test("read-only workflow validates its program and reauthorizes each slice befor
       1,
     );
     expect(pipe.send.mock.calls.filter(([method]) => method.startsWith("Input."))).toEqual([]);
+  } finally {
+    turn.close();
+  }
+});
+
+test("a document change during page_info approval keeps Chrome for a fresh authorized read", async () => {
+  const { turn, authorize } = fixture();
+  try {
+    await turn.exec(open());
+    authorize.mockClear();
+    pipe.send.mockClear();
+    authorize.mockImplementationOnce(async () => {
+      loaderId = "new-document";
+    });
+    await expect(turn.exec(observe)).rejects.toMatchObject({ code: "changed" });
+    expect(pipe.send.mock.calls.some(([method]) => method === "Runtime.evaluate")).toBe(false);
+    await expect(
+      turn.exec({ actions: [{ action: "click", selector: "#submit" }] }),
+    ).rejects.toMatchObject({ code: "not_allowed" });
+    expect(authorize).toHaveBeenCalledOnce();
+    expect(JSON.parse((await turn.exec(observe)).text).success).toBe(true);
+    expect(authorize).toHaveBeenCalledTimes(2);
+    expect(pipe.send.mock.calls.some(([method]) => method.startsWith("Input."))).toBe(false);
   } finally {
     turn.close();
   }

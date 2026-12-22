@@ -23,6 +23,17 @@ export function readDesktopQueueOrigin(parent: OriginFacts | undefined): Executi
 /** Conflicting receipts confirm no outcome and cannot grant continuation. */
 export type ExecutionTerminal = TerminalStatus | "conflict";
 
+/** Compare evidence without treating recovered status as a live terminal receipt. */
+export function hasExecutionTerminalConflict(...evidence: (ExecutionTerminal | undefined)[]) {
+  let observed: TerminalStatus | undefined;
+  for (const status of evidence) {
+    if (status === undefined) continue;
+    if (status === "conflict" || (observed !== undefined && observed !== status)) return true;
+    observed = status;
+  }
+  return false;
+}
+
 export type MutableExecutionTerminalFacts = {
   terminal?: ExecutionTerminal;
   durationMs?: number;
@@ -140,7 +151,10 @@ export function projectExecutionTurn(
   host: ExecutionMetadata,
   refs?: ExecutionReferences,
 ): TurnExecutionView {
-  const status = facts.terminal === "conflict" ? undefined : facts.terminal;
+  const terminal = hasExecutionTerminalConflict(facts.terminal, host.recoveredTerminal)
+    ? "conflict"
+    : facts.terminal;
+  const status = terminal === "conflict" ? undefined : terminal;
   return {
     threadId,
     turn: {
@@ -157,7 +171,7 @@ export function projectExecutionTurn(
     },
     host: {
       ...host,
-      ...(!status && { unconfirmed: facts.terminal === "conflict" ? "conflict" : "unknown" }),
+      ...(!status && { unconfirmed: terminal === "conflict" ? "conflict" : "unknown" }),
       ...(refs?.host && {
         references: Array.from(refs.host.values(), ({ kind, id, status, itemId }) => ({
           kind,

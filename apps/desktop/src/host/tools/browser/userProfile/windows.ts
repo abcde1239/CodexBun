@@ -1,5 +1,8 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { readChromePageIdentity } from "../../../platform/windows/browser/chromePageIdentity.ts";
+import {
+  readChromePageIdentity,
+  type ChromePageIdentity,
+} from "../../../platform/windows/browser/chromePageIdentity.ts";
 import {
   dailyChromeList,
   dailyChromeReadbackSnapshot,
@@ -95,6 +98,8 @@ export async function visibleChromeInstance(window: Window, guard: ComputerAppro
   if (window.visibility === "on_screen") return chromeInstance(window, guard);
 }
 
+export type WindowPageIdentity = ChromePageIdentity & DailyWindowId;
+
 export async function pageIdentity(
   window: Window,
   guard: ComputerApprovalGuard,
@@ -102,14 +107,17 @@ export async function pageIdentity(
   retryDocument = false,
 ) {
   guard();
-  const identity = await readChromePageIdentity(window.window_id, signal);
+  const owner = ids(window);
+  const identity = await readChromePageIdentity(owner.window_id, signal);
   guard();
-  if (!retryDocument || !identity || identity.document) return identity;
+  if (!identity) return;
+  if (!retryDocument || identity.document) return { ...identity, ...owner };
   await delay(120, undefined, { signal });
   guard();
-  const next = await readChromePageIdentity(window.window_id, signal);
+  const next = await readChromePageIdentity(owner.window_id, signal);
   guard();
-  if (next?.tab === identity.tab && next.contentHost === identity.contentHost) return next;
+  if (next?.tab === identity.tab && next.contentHost === identity.contentHost)
+    return { ...next, ...owner };
 }
 
 /** A projected read proves the shell only when its underlying walk covered the window. */

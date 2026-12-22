@@ -1,3 +1,4 @@
+import type { DesktopToolRequest } from "../../../platform/toolContract.ts";
 import { createPluginGrantStore } from "./pluginGrants.ts";
 import { createComputerTaskGrantStore } from "./computerTaskGrants.ts";
 import { managedBudgetStore } from "./managedBudgetStore.ts";
@@ -34,6 +35,20 @@ import {
   type ThreadCatalog,
 } from "./catalog.ts";
 import { captureSidebarSnapshot, previewFromCatalog, readSidebarIds } from "./sidebarSnapshot.ts";
+
+// A reserved non-thread ID keeps uncertain forks in the existing migration ledger.
+// Older readers also refuse it as a fork target rather than issuing another fork.
+const unconfirmedMigrationFork = "unconfirmed-migration-fork";
+const maxUnconfirmedMigrationForks = 64;
+
+export class MigrationForkBlocked extends Error {
+  readonly reason: "unconfirmed" | "capacity";
+
+  constructor(reason: "unconfirmed" | "capacity") {
+    super(`Migration fork blocked: ${reason}`);
+    this.reason = reason;
+  }
+}
 
 type Selection = { revision: string | null; id: string | null; discovered?: true };
 type SavedProject = {
@@ -633,10 +648,15 @@ export function createThreadStore(root: string) {
       resolveId: (
         existing: string | undefined,
         rememberFork: (id: string) => void,
+        beginFork: () => void,
       ) => Promise<string>,
       sourceId?: string,
       restoreArchived = false,
+      dispatch?: Pick<DesktopToolRequest, "enableDispatchTracking" | "markDispatched">,
     ) {
+      // Only callers with an audited resolver supply evidence. Fork receipts are bookkeeping
+      // for already-dispatched work and must still be recorded if cancellation arrives late.
+      dispatch?.enableDispatchTracking?.();
       const file = fileFor(path);
       const release = acquireCatalogLock(file);
       try {
@@ -645,14 +665,41 @@ export function createThreadStore(root: string) {
         const { catalog, revision, storedActiveThreadId } = snapshot(path, project.selection);
         const existing =
           sourceId && catalog.migratedFrom?.find((row) => row.sourceId === sourceId)?.id;
+        if (existing === unconfirmedMigrationFork) throw new MigrationForkBlocked("unconfirmed");
         const save = () =>
           write(file, { path, ...catalog, activeThreadId: storedActiveThreadId, revision });
-        const id = await resolveId(existing, (fork) => {
-          if (!sourceId || existing || !isId(fork)) throw new Error("Invalid migration receipt");
-          // Persist the acknowledged fork before any subsequent engine read or metadata change.
-          (catalog.migratedFrom ??= []).push({ sourceId, id: fork });
-          save();
-        });
+        let pendingFork: { sourceId: string; id: string } | undefined;
+        const id = await resolveId(
+          existing,
+          (fork) => {
+            if (
+              pendingFork?.id !== unconfirmedMigrationFork ||
+              !isId(fork) ||
+              fork === unconfirmedMigrationFork ||
+              fork === sourceId
+            )
+              throw new Error("Invalid migration receipt");
+            // Upgrade acknowledged work even after cancellation; do not start new effects here.
+            pendingFork.id = fork;
+            save();
+          },
+          () => {
+            if (!sourceId || existing || pendingFork) throw new Error("Invalid migration fork");
+            if (
+              (catalog.migratedFrom?.filter((row) => row.id === unconfirmedMigrationFork).length ??
+                0) >= maxUnconfirmedMigrationForks
+            )
+              throw new MigrationForkBlocked("capacity");
+            dispatch?.markDispatched?.();
+            pendingFork = { sourceId, id: unconfirmedMigrationFork };
+            (catalog.migratedFrom ??= []).push(pendingFork);
+            // Record the attempt before sending the RPC. A lost or invalid receipt cannot
+            // prove that Core did not fork. Never clear or evict this record to allow retry.
+            save();
+          },
+        );
+        if (pendingFork?.id === unconfirmedMigrationFork)
+          throw new Error("Missing migration receipt");
         assertProjectOpenable(registered(registry(), path));
         if (!isId(id)) throw new Error("Target thread unavailable");
         const archived = isArchived(catalog, id);
@@ -663,6 +710,7 @@ export function createThreadStore(root: string) {
           catalog.threads.push({ id, title: shortTitle(catalog.threads.length + 1, title) });
         }
         if (adding || archived) {
+          dispatch?.markDispatched?.();
           save();
         }
         return id;

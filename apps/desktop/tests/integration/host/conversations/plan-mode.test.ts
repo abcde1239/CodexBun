@@ -13,6 +13,7 @@ import { createArtifactReceipts } from "@host/codex/turns/artifactReceipts.ts";
 import { readProjectThreadHistory } from "@host/codex/threads/projectThreads.ts";
 import { readHistory } from "@host/codex/threads/history.ts";
 import type { SendPolicy } from "@host/codex/threads/threadPolicy.ts";
+import { conversationInstructions } from "@host/workspace/turns/conversationInstructions.ts";
 import { readOnlyReceipt } from "../../../fixtures/readOnlyReceipt.ts";
 
 vi.mock("@host/codex/client/appServer.ts", () => ({ openAppServer: vi.fn() }));
@@ -82,6 +83,7 @@ async function openFixture({
     mode,
     onEvent,
     artifactReceipts,
+    instructions: conversationInstructions,
     ...(computer && {
       computerSelected: () => true,
       computerTool: { specs: computerToolSpecs, call: computerCall },
@@ -515,6 +517,52 @@ test("unsupported Plan or missing concrete model does not send; resume from Plan
   await resumed.conversation.close();
 });
 
+test.each([
+  { resume: true, defaultQuestions: true, plan: false, fallback: true },
+  { resume: true, defaultQuestions: false, plan: false, fallback: false },
+  { resume: true, defaultQuestions: true, plan: true, fallback: false },
+  { resume: false, defaultQuestions: true, plan: false, fallback: false },
+])(
+  "only an interactive ordinary resumed turn gets the chat-question fallback (%o)",
+  async (row) => {
+    const f = await openFixture(row);
+    try {
+      f.startWith(async () => {
+        finish(f.callbacks);
+        return { turn: { id: turnId } };
+      });
+      await f.conversation.sendMessage(
+        "Check the scope",
+        [],
+        row.plan ? { collaborationMode: "plan" } : undefined,
+      );
+      const start = f.request.mock.calls.find(([method]) => method === "turn/start")?.[1];
+      expect(start).toBeDefined();
+      if (row.fallback) {
+        expect(f.request.mock.calls[0]).toMatchObject(["thread/resume", { threadId }]);
+        expect(f.request.mock.calls[0]?.[1]).not.toHaveProperty("dynamicTools");
+        expect(start).toMatchObject({
+          additionalContext: {
+            "codexbun-clarify": {
+              kind: "application",
+              value: expect.stringContaining(
+                "ask in chat only when no question interface is available",
+              ),
+            },
+          },
+        });
+        expect(JSON.stringify(start)).toContain(
+          "If the user cancels or skips, do not ask again through another channel",
+        );
+      } else {
+        expect(JSON.stringify(start)).not.toContain("ask in chat");
+      }
+    } finally {
+      await f.conversation.close();
+    }
+  },
+);
+
 test("interruption closes a blocking question and history only restores plan text", async () => {
   const f = await openFixture();
   const send = f.conversation.sendMessage("plan", undefined, { collaborationMode: "plan" });
@@ -573,6 +621,7 @@ test.each(["plan", "review"])(
       });
       const params = f.request.mock.calls.find(([method]) => method === "turn/start")![1];
       expect(JSON.stringify(params)).toContain("inspect @Computer now");
+      expect(JSON.stringify(params)).toContain("Plan and review may only observe.");
       expect(JSON.stringify(params)).toContain(
         kind === "review" ? "uncommittedChanges" : "collaborationMode",
       );

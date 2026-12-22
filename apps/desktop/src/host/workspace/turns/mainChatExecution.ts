@@ -39,9 +39,11 @@ import {
   observeExecutionQueue,
 } from "../../orchestration/execution/observation.ts";
 import {
+  hasExecutionTerminalConflict,
   observeExecutionTerminal,
   readDesktopQueueOrigin,
 } from "../../orchestration/execution/executionRecord.ts";
+import { terminalConflict } from "../../orchestration/execution/mobileReplay.ts";
 import type { TurnTerminalEvidence } from "../../codex/client/conversation.ts";
 import { editingProjects, liveWorkspaceScopes } from "../lanes/workspaceScopes.ts";
 type SubmittedScope = Pick<SubmitMessage, "expectedThreadId" | "permissionMode">;
@@ -66,6 +68,7 @@ type TurnInput = Pick<
   recoveredQueueId?: string;
   selectedComputerInstruction?: string;
   onExecutionTrace?: (traceKey: number) => void;
+  beforeDispatch?: () => void;
 };
 
 export function createMainChatExecution({
@@ -93,6 +96,7 @@ export function createMainChatExecution({
   connect,
   liveWorkspaceScope,
   publishTurnEvent,
+  deliverTurnEvent,
   assertReviewEnabled,
 }: WorkspaceRuntime) {
   const continuationClaims = new WeakMap<Workspace, Map<string, Set<string>>>();
@@ -121,6 +125,7 @@ export function createMainChatExecution({
     resourceOffsets,
     selectedComputerInstruction,
     onExecutionTrace,
+    beforeDispatch,
   }: TurnInput) {
     if (state.windowClosed || state.closing || state.changing || state.loading)
       throw new Error("Workspace is busy or closing");
@@ -240,6 +245,7 @@ export function createMainChatExecution({
       submission.dispatch = { row };
       submission.links = { queueId: row.id };
     }
+    beforeDispatch?.();
     if (editFrom) editingProjects.add(workspace.path);
     state.active = submission;
     emitExecutionObservation(
@@ -261,27 +267,63 @@ export function createMainChatExecution({
       !ownsSubmission(submission) ||
       submission.conversation !== state.session ||
       evidence.threadId !== submission.conversation?.threadId ||
-      evidence.turnId !== submission.turnId ||
-      !observeExecutionTerminal(submission, evidence)
+      evidence.turnId !== submission.turnId
     )
       return;
+    observeExecutionTerminal(submission, evidence);
+  }
+
+  function revokeContinuation(source: NonNullable<typeof state.latestTurn>) {
+    source.interrupted = false;
+    source.terminalConflict = true;
+    delete source.recovery;
+  }
+
+  function revokeConflictingTerminal(submission: Submission) {
+    submission.terminal = "conflict";
+    submission.durationMs = undefined;
+    // The raw recovery observer stops with the first receipt and can miss a conflict.
+    delete submission.recovery;
     const latest = state.latestTurn;
     if (
       latest?.workspace === submission.workspace &&
-      latest.threadId === evidence.threadId &&
-      latest.turnId === evidence.turnId
+      latest.threadId === submission.conversation?.threadId &&
+      latest.turnId === submission.turnId
+    )
+      revokeContinuation(latest);
+  }
+
+  function sealTerminal(submission: Submission, deliver = true) {
+    const pending = submission.pendingTerminal;
+    if (!pending) return;
+    delete submission.pendingTerminal;
+    const evidence = pending.take();
+    if (!ownsSubmission(submission) || submission.conversation !== state.session) return;
+    if (evidence) recordOwnedTerminal(submission, evidence);
+    if (submission.terminal === "conflict") {
+      revokeConflictingTerminal(submission);
+      if (deliver) throw new Error(recoveryNotice.unknown);
+      return;
+    }
+    // A failed send may still have terminal evidence. Keep it for reconciliation,
+    // but do not publish it as a confirmed turn or grant Continue.
+    if (!deliver) return;
+    const latest = state.latestTurn;
+    const { event } = pending;
+    if (
+      latest?.workspace === submission.workspace &&
+      latest.threadId === event.threadId &&
+      latest.turnId === event.turnId
     )
       latest.interrupted = submission.terminal === "interrupted";
+    if (submission.terminal === event.type) deliverTurnEvent(submission, event);
   }
 
   function finishSubmission(submission: Submission, succeeded: boolean) {
     submission.computerTurn?.close();
-    // Seal the live engine receipt before deciding whether to transfer the reservation.
-    const takeSupplement = submission.takeSupplementalTerminal;
-    const evidence = takeSupplement?.();
-    if (takeSupplement) delete submission.takeSupplementalTerminal;
+    submission.pendingTerminal?.take();
+    delete submission.pendingTerminal;
     if (state.active !== submission) return;
-    if (evidence) recordOwnedTerminal(submission, evidence);
     if (ownsSubmission(submission)) {
       executionHistory.remember(submission);
       if (submission.terminal !== undefined)
@@ -517,17 +559,17 @@ export function createMainChatExecution({
           throw new Error(unsafeContinuation);
         // Persisted history can omit transient tool starts. A clean snapshot can
         // corroborate, but cannot replace, an observation of the original live turn.
-        const historyIsInert =
-          workspace.kind === "projectless" ||
-          (await readRecoveryTail(
-            engineCwd(workspace),
-            options.binary,
-            historyOwner.signal,
-            id,
-            continueFromTurnId,
-          ));
+        const history =
+          workspace.kind === "projectless"
+            ? "inert"
+            : await readRecoveryTail(
+                engineCwd(workspace),
+                options.binary,
+                historyOwner.signal,
+                id,
+                continueFromTurnId,
+              );
         if (
-          !historyIsInert ||
           !source.recovery?.isInertInterrupted(continueFromTurnId) ||
           !ownsSubmission(submission) ||
           state.session !== existing ||
@@ -537,6 +579,8 @@ export function createMainChatExecution({
           ownedThreadId(workspace) !== id
         )
           throw new Error(unsafeContinuation);
+        if (history === "conflict") revokeContinuation(source);
+        if (history !== "inert") throw new Error(unsafeContinuation);
       }
       if (renew) {
         if (
@@ -676,9 +720,40 @@ export function createMainChatExecution({
         verifyOwner();
       }
       if (openingConnection && continueFromTurnId !== undefined) {
+        const source = state.latestTurn;
+        if (
+          !source ||
+          source.workspace !== workspace ||
+          source.threadId !== conversation.threadId ||
+          source.turnId !== continueFromTurnId
+        )
+          throw new Error(unsafeContinuation);
+        if (
+          conversation.history.some(
+            (turn) =>
+              turn.threadId === source.threadId &&
+              turn.turnId === source.turnId &&
+              (turn.status === "completed" || turn.status === "failed"),
+          )
+        )
+          revokeContinuation(source);
         const last = conversation.history.at(-1);
-        if (last?.turnId !== continueFromTurnId || last?.status !== "interrupted") {
-          if (state.latestTurn) state.latestTurn.interrupted = false;
+        if (
+          workspace.kind !== "projectless" &&
+          source.interrupted &&
+          (!last || (last.turnId === source.turnId && last.status === "unknown"))
+        ) {
+          // Missing evidence cannot authorize this send or be reused on manual retry.
+          retired.add(conversation);
+          throw new Error(unsafeContinuation);
+        }
+        if (
+          !source.interrupted ||
+          last?.threadId !== source.threadId ||
+          last.turnId !== continueFromTurnId ||
+          last.status !== "interrupted"
+        ) {
+          source.interrupted = false;
           throw new Error("只能继续当前会话最近一次中断的回合。");
         }
       }
@@ -784,6 +859,7 @@ export function createMainChatExecution({
         else if (images.length) await conversation.sendMessage(text, images);
         else await conversation.sendMessage(text);
       }
+      sealTerminal(submission);
       succeeded = true;
     } catch (error) {
       if (
@@ -799,7 +875,10 @@ export function createMainChatExecution({
         });
       let recoveryStatus: RecoveryStatus | undefined;
       if (error instanceof LostTurnReceipt) {
-        recoveryStatus = error.observed ?? "unknown";
+        sealTerminal(submission, false);
+        // Without a bound start, an observation cannot identify this submission.
+        recoveryStatus =
+          (submission.turnId === undefined ? undefined : error.observed) ?? "unknown";
         const connection = submission.conversation;
         const tid = connection?.threadId;
         if (connection) {
@@ -811,6 +890,7 @@ export function createMainChatExecution({
         // this send, even if its text, timestamp or tool invocation matches.
         if (
           !error.observed &&
+          submission.terminal !== "conflict" &&
           submission.turnId &&
           tid &&
           isCodexThreadId(tid) &&
@@ -845,12 +925,16 @@ export function createMainChatExecution({
             recoveryStatus === "failed")
         )
           submission.recoveredTerminal = recoveryStatus;
+        if (hasExecutionTerminalConflict(submission.terminal, submission.recoveredTerminal)) {
+          revokeConflictingTerminal(submission);
+          recoveryStatus = "unknown";
+        }
         emitExecutionObservation(
           options.readExecutionObserver,
           submission,
           "reconciled",
           undefined,
-          submission.recoveredTerminal ?? "unknown",
+          recoveryStatus === "unknown" ? "unknown" : (submission.recoveredTerminal ?? "unknown"),
         );
       } else if (submission.terminal === undefined && ownsSubmission(submission)) {
         emitExecutionObservation(
@@ -861,6 +945,8 @@ export function createMainChatExecution({
           startAttempted ? "unknown" : "rejected",
         );
       }
+      // Conflicting live evidence is not an invitation to reconcile through history.
+      if (submission.terminal === "conflict") recoveryStatus = "unknown";
       if (
         (continueFromTurnId !== undefined || recoveryStatus !== undefined) &&
         startAttempted &&
@@ -919,6 +1005,7 @@ export function createMainChatExecution({
               ...(failure.failureKind && { failureKind: failure.failureKind }),
             }),
             ...(recoveryStatus !== undefined ? { recoveryStatus } : {}),
+            ...(submission.terminal === "conflict" && { [terminalConflict]: true }),
             message:
               (editReverted
                 ? `历史已回退。替换消息${startAttempted ? "未确认完成" : "未发送"}，请重新加载会话。 `

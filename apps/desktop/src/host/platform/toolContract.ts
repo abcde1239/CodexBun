@@ -50,6 +50,14 @@ export type DesktopToolRequest = {
   threadId: string;
   turnId: string;
   callId: string;
+  /**
+   * In-process only. Opt in before preflight only while every external dispatch path is tracked.
+   * The returned function releases this tracking window before an opaque handoff, without
+   * clearing any positive dispatch evidence.
+   */
+  enableDispatchTracking?: () => void | (() => void);
+  /** In-process only. Record dispatch at the last point before a validated action may take effect. */
+  markDispatched?: () => void;
   /** Host-provided attachment data, never part of model arguments or the response. */
   themeImages?: readonly string[];
 };
@@ -84,57 +92,66 @@ export class ComputerObservation {
 }
 
 const desktopToolErrors = {
-  computer_stopped:
-    "Computer operation stopped. Delivery may be uncertain. Do not replay it or switch tools. Tell the user what remains unverified.",
+  computer_stopped: "Computer operation stopped. Delivery may be uncertain.",
   extension_viewport_changed:
-    "No current screenshot matches this viewport. Request fresh page_info and an authorized screenshot of the same tab before coordinate input. No input was dispatched.",
+    "Coordinate input requires fresh page_info and an authorized screenshot of the same tab, with a matching viewport ID and coordinates inside that viewport. No input was dispatched.",
   extension_capture_not_allowed:
-    "No approved screenshot is ready for this tab. The user can capture one in the CodexBun Chrome popup. Do not switch tools or tabs to obtain the image.",
+    "No approved screenshot is ready for this tab. The user can capture one in the CodexBun Chrome popup. Do not switch tools or tabs to obtain it.",
   computer_screenshot_unavailable:
-    "The selected window could not provide a screenshot. This screenshot was not sent. Do not replay the capture or switch tools. Tell the user what could not be verified.",
+    "The selected window could not provide a screenshot. This screenshot was not sent.",
   computer_screenshot_window_unverified:
-    "The screenshot safety check could not verify this window or its controls. This screenshot was not sent. Do not replay the capture or switch tools. Tell the user the selected window could not be captured safely.",
+    "The screenshot safety check could not verify this window or its controls. This screenshot was not sent.",
   computer_screenshot_window_not_visible:
-    "The selected window was covered or not fully visible on a single display. This screenshot was not sent. Do not replay the capture or switch tools. Tell the user they can move or uncover the window before starting a new request.",
+    "The selected window was covered or not fully visible on a single display. This screenshot was not sent.",
   computer_screenshot_window_render:
-    "The selected window did not render a complete screenshot. This screenshot was not sent. Do not replay the capture or switch tools. Tell the user the window could not be captured.",
+    "The selected window did not render a complete screenshot. This screenshot was not sent.",
   computer_screenshot_window_changed:
-    "The selected window changed before the screenshot could be sent. This screenshot was not sent. Do not replay the capture or switch tools. Tell the user the window changed before its image could be sent.",
+    "The selected window changed before the screenshot could be sent. This screenshot was not sent.",
   computer_screenshot_invalid:
-    "The captured image did not pass validation. This screenshot was not sent. Do not replay the capture or switch tools. Tell the user the image could not be verified.",
+    "The captured image did not pass validation. This screenshot was not sent.",
   computer_stopped_before_action:
-    "The agent chose to stop before launching an app or sending any UI input. Do not retry automatically or switch tools. Tell the user what blocked the task and explain any manual step needed to continue.",
+    "The computer operation stopped before launching an app or sending UI input.",
   codex_project_required:
-    "Link this project to Codex first in Settings → Projects (import or export). Then retry the selected chat.",
-  invalid_arguments:
-    "Desktop tool arguments are invalid. Ask for the required project or chat details.",
+    "This operation requires a project linked to Codex in Settings → Projects.",
+  invalid_arguments: "Desktop tool arguments are invalid.",
+  daily_chrome_window_unverified:
+    "No daily Chrome window has been verified for this turn. This request was not dispatched. Discover without pid or window_id lists candidates; if there are multiple, recheck the intended pair with discover before page_info.",
   daily_chrome_profile_unavailable:
-    "The ordinary Chrome profile selected in Settings is unavailable. Chrome was not launched. Ask the user to check Settings → Browser before trying again.",
+    "The ordinary Chrome profile selected in Settings is unavailable. Chrome was not launched.",
   daily_chrome_profile_changed:
-    "The ordinary Chrome profile changed after the launch was prepared. Chrome was not launched. Do not switch profiles or retry automatically; tell the user what changed.",
+    "The ordinary Chrome profile changed after the launch was prepared. Chrome was not launched.",
   daily_chrome_picker_profile_conflict:
-    "Settings already select an ordinary Chrome profile. Omit profileSide and profileIndex unless Settings use Chrome’s normal startup and this turn has verified a picker.",
+    "Settings already select an ordinary Chrome profile. profileSide and profileIndex require Chrome’s normal startup and a picker verified in this turn.",
   invalid_theme:
-    "Invalid theme parameters. Use the theme_create schema; transparency is an integer from 0 (opaque) to 100 (clear).",
-  theme_image_required:
-    "No readable image at this index. Ask the user to attach a visible PNG or JPEG in this chat.",
-  theme_required: "This chat has no generated theme yet. Use create with a chat image first.",
-  project_not_found:
-    "The project is not registered or accessible. Ask for an exact registered project path.",
-  thread_not_found: "The chat is not available in the specified project. Ask which chat to use.",
-  busy: "The target is busy. Ask the user to wait for it to become idle.",
+    "Invalid theme parameters. Transparency is an integer from 0 (opaque) to 100 (clear).",
+  theme_image_required: "No readable PNG or JPEG attachment at this index in this chat.",
+  theme_required: "This chat has no generated theme yet.",
+  project_not_found: "The project is not registered or accessible.",
+  migration_fork_unconfirmed:
+    "The previous migration fork has no confirmed receipt. No new fork was requested.",
+  thread_not_found: "The chat is not available in the specified project.",
+  thread_catalog_incomplete:
+    "The project chat list is incomplete. The requested chat could not be verified.",
+  busy: "The target is busy.",
   confirmation_required: "The desktop window could not obtain the required confirmation.",
+  confirmation_preview_too_long:
+    "The confirmation preview exceeds 1000 UTF-16 code units. The action was not dispatched.",
+  confirmation_preview_too_many_lines:
+    "The confirmation preview exceeds 16 lines. The action was not dispatched.",
   declined: computerStepReceipts.declined,
   computer_authorization_expired: computerStepReceipts.authorizationExpired,
   computer_interrupted: computerStepReceipts.interrupted,
   extension_share_lost:
-    "The verified Chrome extension share ended or changed. Ask the user to share the intended tab again and start a new turn. Do not replay input or switch profiles, routes, or tabs.",
-  changed: "The target changed. Refresh its state before asking the user to confirm again.",
+    "The Chrome extension share for this turn could not be reverified. The share may have ended or changed, or the extension may be disconnected. The user can check sharing on the intended tab in the CodexBun extension. Further extension access requires a new turn. Do not replay input or switch profiles, routes, or tabs.",
+  changed: "The target changed.",
   not_allowed: "The desktop tool is not allowed to act on this target.",
+  browser_running_no_selected_page: "This running dedicated browser session has no selected page.",
+  browser_no_selected_page:
+    "This dedicated browser session has no selected page. No browser was launched. A page read requires a selected page.",
   extension_extract_limit:
-    "Browser extract limit must be an integer from 1 to 2000. Omit it to use 2000.",
+    "Browser extract limit must be an integer from 1 to 2000; the default is 2000.",
   extension_extract_offset:
-    "Browser extract offset must be an integer from 0 to 8191. Omit it to start at 0, or use the previous extract result’s next_offset when it is not null.",
+    "Browser extract offset must be an integer from 0 to 8191; the default is 0. Results include next_offset when another segment is available.",
   web_extract_target:
     "Web extraction requires a public HTTP(S) address without credentials or a custom port.",
   web_extract_unavailable:
@@ -144,17 +161,33 @@ const desktopToolErrors = {
 
 export type DesktopToolErrorCode = keyof typeof desktopToolErrors;
 
-export function desktopToolErrorMessage(code: DesktopToolErrorCode) {
+const invalidArgumentDetails = {
+  extension_browser_binding:
+    'Chrome extension requests require top-level profile="user" and target="extension". A page_id does not grant access. No browser action was dispatched. Do not switch profiles or routes after a refusal.',
+  native_capture_fields:
+    "Capture does not accept window_title or raise_window. Capture cannot bring a window to the front (bring_to_front=true). To find a specific window, list_windows can filter by title and return a matching pid and window_id. Only focus_app accepts raise_window. No capture was dispatched.",
+} as const;
+
+type InvalidArgumentDetail = keyof typeof invalidArgumentDetails;
+
+export function desktopToolErrorMessage(
+  code: DesktopToolErrorCode,
+  detail?: InvalidArgumentDetail,
+) {
+  if (code === "invalid_arguments" && detail && Object.hasOwn(invalidArgumentDetails, detail))
+    return invalidArgumentDetails[detail];
   return Object.hasOwn(desktopToolErrors, code) ? desktopToolErrors[code] : undefined;
 }
 
 export class DesktopToolError extends Error {
   readonly code: DesktopToolErrorCode;
+  declare readonly detail?: InvalidArgumentDetail;
 
-  constructor(code: DesktopToolErrorCode) {
-    super(desktopToolErrorMessage(code) ?? desktopToolErrors.unavailable);
+  constructor(code: DesktopToolErrorCode, detail?: InvalidArgumentDetail) {
+    super(desktopToolErrorMessage(code, detail) ?? desktopToolErrors.unavailable);
     this.name = "DesktopToolError";
     this.code = code;
+    if (detail !== undefined) this.detail = detail;
   }
 }
 

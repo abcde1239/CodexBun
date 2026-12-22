@@ -1,3 +1,4 @@
+import { DesktopToolError } from "../../platform/toolContract.ts";
 import type { ComputerTarget } from "../../platform/computer/target.ts";
 import type { ComputerActionGuard } from "../computer/windowRequest.ts";
 import {
@@ -91,6 +92,8 @@ export type ActionTarget = {
 export type ConfirmBrowserHandoff = (signal: AbortSignal) => Promise<boolean>;
 
 export type BrowserApprovals = {
+  markDispatched?: () => void;
+  releaseDispatchTracking?: () => void;
   confirmHandoff?: ConfirmBrowserHandoff;
   launch: (
     settings: Settings,
@@ -110,8 +113,8 @@ export const browserDefinition = {
   description:
     "Choose fresh (default, no data), saved (CodexBun data, only on request), or user (local Chrome). Never switch profiles or routes after refusal, failure, or uncertainty. " +
     "Shared Chrome: profile=user, target=extension. Start with page_info. Batch only extract/list_controls for one page_id. Use list_tabs/select_tab for shared tabs. New tabs need sharing. Paginate with next_offset. Use observed selectors. Screenshot needs popup capture. Click_at_xy, drag and move_path use its viewport ID and CSS pixels. Diagnostics and inspect_styles return limited summaries. Reobserve after input. " +
-    "Other user actions omit session, headed, target. Send one action, or goto_url then page_info with identical verified pid and window_id. Discover verifies windows. Use HTTPS, up to 500 characters. Page_info reads the selected page without navigating; it is skipped after unconfirmed navigation. Use capture_screenshot alone after verification. Shared_metadata reads the legacy connected tab's origin and title. Launch uses Settings or an inspected picker's verified profileIndex or profileSide. Chrome sign-in does not prove site sign-in. Use computer_use for native input. " +
-    "Fresh or saved: set headed=true to show Chrome. Reuse session profile and visibility. Use HTTP(S) or about:blank. If a tab closes, list_tabs and select_tab alone with the exact ID. Extract skips forms; paginate only on an unchanged page. One screenshot per batch. Batch navigation with same-page waits and reads. Clicks, fill_input and js run alone. Click confirms dispatch; verify effects separately. Resolve dialogs first. " +
+    "Daily Chrome: profile=user; omit target/session/headed. Discover without IDs lists windows; with multiple, recheck the intended pid and window_id with discover. Page_info reads a verified pair without navigating. One action or goto_url then page_info on that pair; unconfirmed navigation skips the read. HTTPS (max 500 chars). Capture_screenshot alone after verification. Shared_metadata reads the legacy tab's origin/title. Launch uses Settings or a verified picker profileIndex/profileSide. Chrome sign-in doesn't prove site sign-in. Native input: computer_use. " +
+    "Fresh or saved: no page selected initially. headed=true shows Chrome. Keep profile/visibility. HTTP(S) or about:blank. If a tab closes, list_tabs and select_tab alone with the exact ID. Extract skips forms; paginate only on an unchanged page. One screenshot per batch. Batch navigation with same-page waits and reads. Clicks, fill_input and js run alone. Click confirms dispatch; verify effects separately. Resolve dialogs first. " +
     "Wait_for_element requires a CSS selector and exact tab_id unless after leading navigation. It waits for one visible enabled match. Run dialog_info and handle_dialog alone; handling needs exact IDs, accept and text for an accepted prompt. Run read-only workflow alone on a verified fresh or saved tab. Only the user types secrets. Run handoff alone with exact tab_id in a headed session without prior js. Observe after handback. Never replay interrupted input.",
   inputSchema: {
     type: "object",
@@ -415,8 +418,9 @@ export type BrowserRequest =
 
 export function parseBrowserToolArguments(args: Record<string, unknown>): BrowserRequest {
   if (args.target === "extension") {
-    if (args.profile !== "user" || !allowedKeys(args, ["profile", "target", "actions"]))
-      throw invalid();
+    if (args.profile !== "user")
+      throw new DesktopToolError("invalid_arguments", "extension_browser_binding");
+    if (!allowedKeys(args, ["profile", "target", "actions"])) throw invalid();
     const actions = actionBatch(args.actions, extensionBatchLimit).map(parseExtensionAction);
     const [first] = actions;
     if (actions.length === 1) return { kind: "extension", action: first };
@@ -434,6 +438,18 @@ export function parseBrowserToolArguments(args: Record<string, unknown>): Browse
     });
     return { kind: "extension", action: { action: "batch", page_id, reads } };
   }
+  // A page-bound read is not a dedicated or daily Chrome request. Never infer its route.
+  if (
+    Array.isArray(args.actions) &&
+    args.actions.length <= maxActions &&
+    args.actions.some(
+      (action: unknown) =>
+        record(action) &&
+        (action.action === "extract" || action.action === "list_controls") &&
+        Object.hasOwn(action, "page_id"),
+    )
+  )
+    throw new DesktopToolError("invalid_arguments", "extension_browser_binding");
   if (args.profile === "user") {
     if (!allowedKeys(args, ["profile", "actions"])) throw invalid();
     const batch = actionBatch(args.actions, 2);

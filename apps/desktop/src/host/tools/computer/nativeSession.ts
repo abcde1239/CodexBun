@@ -374,7 +374,7 @@ export function createNativeSession(options: NativeOptions) {
             : undefined,
         ),
       });
-    const recovery = staleAddressRecovery(failure.code, active, args.delivery_mode);
+    const recovery = staleAddressRecovery(failure.code, active, args.delivery_mode, args.mode);
     return recovery
       ? json({
           ok: false,
@@ -612,6 +612,7 @@ export function createNativeSession(options: NativeOptions) {
     signal: AbortSignal,
     approval?: () => void,
     dailyLookup?: DailyVisualLookup,
+    markDispatched?: () => void,
   ) {
     const app = String(args.app);
     const selected = text(args.app_id, 64) || undefined;
@@ -731,6 +732,7 @@ export function createNativeSession(options: NativeOptions) {
         reply = await transport!.tool("launch_app", verified.route, signal, () => {
           dispatched = true;
           possiblyStarted.add(verified.app_id);
+          markDispatched?.();
         });
         approval?.();
       } catch (error) {
@@ -883,12 +885,14 @@ export function createNativeSession(options: NativeOptions) {
     signal: AbortSignal,
     approval?: () => void,
     originalDelivery?: unknown,
+    markDispatched?: () => void,
   ) {
     signal.throwIfAborted();
     let dispatched = false;
     try {
       const reply = await transport!.tool(tool, args, signal, () => {
         dispatched = true;
+        markDispatched?.();
       });
       approval?.();
       return actionReceipt(action, reply, args.delivery_mode, originalDelivery);
@@ -971,6 +975,7 @@ export function createNativeSession(options: NativeOptions) {
     baseline?: BoundWindow,
     selection?: { key: string; dispatchedAt: number },
     receiveAx?: (frame: BoundWindow) => void,
+    markDispatched?: () => void,
   ) {
     const previous = active;
     active = undefined;
@@ -1024,6 +1029,7 @@ export function createNativeSession(options: NativeOptions) {
         "get_desktop_state",
         { max_image_dimension: 1280 },
         signal,
+        markDispatched,
       );
       if (reply.failed) return rejectedCapture(reply.state);
       const png = rawImage(reply);
@@ -1100,15 +1106,21 @@ export function createNativeSession(options: NativeOptions) {
     if (window.is_on_screen === false)
       offScreen = {
         visibility: "off_screen",
-        ...offScreenRecovery(window, args.delivery_mode, dailyLookup),
+        ...(mode !== "ax" && offScreenRecovery(window, args.delivery_mode, dailyLookup)),
       };
+    if (offScreen && mode === "vision")
+      return captureFailure(
+        "capture_failed",
+        "The selected window is off screen. No screenshot was captured.",
+      );
+    const includeScreenshot = mode !== "ax" && !offScreen;
     const geometryBefore = approved?.geometry() ?? identityBefore?.geometry;
     const readGeometry = options.readPointerGeometry;
     // Chrome remains outside the new pointer routes even when no browser tool has
     // bound it, or when a previous browser binding was cleared.
     const nativeChrome = approved?.nativeChrome ?? chromeExecutable(identityBefore?.label);
     const pointerBefore =
-      mode !== "ax" && geometryBefore && !approved?.daily && !nativeChrome
+      includeScreenshot && geometryBefore && !approved?.daily && !nativeChrome
         ? await readGeometry?.(window.pid, window.window_id)
         : undefined;
     const readWindow = (readSignal: AbortSignal) => {
@@ -1118,12 +1130,13 @@ export function createNativeSession(options: NativeOptions) {
         "get_window_state",
         {
           ...nativeIds(window),
-          include_screenshot: mode !== "ax",
+          include_screenshot: includeScreenshot,
           include_accessibility_tree: mode !== "vision",
           ...(mode !== "vision" && { tree_format: "elements", max_elements: maxAxElements }),
-          ...(mode !== "ax" && { max_image_dimension: 1280 }),
+          ...(includeScreenshot && { max_image_dimension: 1280 }),
         },
         readSignal,
+        ...(markDispatched ? ([markDispatched] as const) : []),
       );
     };
     const verifyReply = ({ state, failed }: NativeToolReply) => {
@@ -1208,7 +1221,13 @@ export function createNativeSession(options: NativeOptions) {
     }
     const { state } = reply;
     const elements = mode === "vision" ? new Map<number, Element>() : nativeElements(state);
-    const png = mode !== "ax" && !offScreen ? rawImage(reply) : undefined;
+    const png = includeScreenshot ? rawImage(reply) : undefined;
+    const observations =
+      mode === "vision"
+        ? []
+        : rows(state.observations)
+            .slice(0, 25)
+            .map((entry) => ({ role: text(entry.role, 70), label: text(entry.label, 240) }));
     const indexed = [...elements.values()];
     const entries = Array.isArray(state.elements) ? state.elements : undefined;
     const supportsAx = mode !== "vision" && entries !== undefined;
@@ -1217,6 +1236,22 @@ export function createNativeSession(options: NativeOptions) {
       (incompleteAx(state, entries ?? []) ||
         (entries !== undefined && entries.length !== indexed.length));
     const completeAx = supportsAx && !truncated;
+    const hasAx =
+      (supportsAx && (entries.length === 0 || indexed.length > 0)) ||
+      observations.some(({ role, label }) => role || label);
+    if (!png && !hasAx) {
+      const blocked = await checkCapture();
+      if (blocked) return blocked;
+      return mode === "ax"
+        ? captureFailure(
+            "no_accessibility_tree",
+            "The driver did not return accessibility data for this window.",
+          )
+        : captureFailure(
+            "capture_failed",
+            "The driver did not return a usable observation in the requested mode.",
+          );
+    }
     // The same approval is rechecked after capture; never compare across instances or browser bindings.
     let comparison: AxComparison | undefined;
     if (baseline) {
@@ -1250,10 +1285,9 @@ export function createNativeSession(options: NativeOptions) {
         }),
         ...(png && { width: png.readUInt32BE(16), height: png.readUInt32BE(20) }),
         elements: indexed.map(axElementRow),
-        observations: rows(state.observations)
-          .slice(0, 25)
-          .map((entry) => ({ role: text(entry.role, 70), label: text(entry.label, 240) })),
+        observations,
         ...(mode !== "ax" && !png && { screenshot_unavailable: true }),
+        ...(mode === "som" && !hasAx && { ax_unavailable: true }),
         ...(truncated && { truncated: true }),
       },
       Boolean(png),
@@ -1364,10 +1398,19 @@ export function createNativeSession(options: NativeOptions) {
     approved?: NativeApprovalBinding,
     approval?: () => void,
     deadline?: { signal: AbortSignal; requested: AbortSignal },
+    markDispatched?: () => void,
   ) {
     const delivery = args.delivery_mode;
     if (!isDrag(args.action))
-      return mutationReceipt(args.action, plan.tool, plan.args, signal, approval, delivery);
+      return mutationReceipt(
+        args.action,
+        plan.tool,
+        plan.args,
+        signal,
+        approval,
+        delivery,
+        markDispatched,
+      );
     if (!approved || !approval || !window.geometry || !idMatches(window, approved.pin))
       throw new DesktopToolError("not_allowed");
     // Both callers verify the target and approval immediately before dispatch (after focus,
@@ -1387,7 +1430,15 @@ export function createNativeSession(options: NativeOptions) {
           committed: "not_committed",
           ...effectOutcome("refused"),
         };
-      return mutationReceipt(args.action, plan.tool, plan.args, signal, approval, delivery);
+      return mutationReceipt(
+        args.action,
+        plan.tool,
+        plan.args,
+        signal,
+        approval,
+        delivery,
+        markDispatched,
+      );
     }
     const foreground = delivery === "foreground";
     const dispatchPointer = foreground
@@ -1488,6 +1539,7 @@ export function createNativeSession(options: NativeOptions) {
             guard: approval,
             onPoint(point: Pixel) {
               acceptedPoint = true;
+              markDispatched?.();
               latest = point;
               sendOverlay();
             },
@@ -1510,7 +1562,10 @@ export function createNativeSession(options: NativeOptions) {
           if (signal.aborted) throw error;
           return summary("pointer_injection_failed");
         }
-        if (result.status !== "refused") attempted = true;
+        if (result.status !== "refused") {
+          attempted = true;
+          if (!acceptedPoint && result.status === "dispatched") markDispatched?.();
+        }
         if (result.status === "dispatched") completed++;
         const code = "code" in result ? result.code : undefined;
         segments.push({ index, ok: result.status === "dispatched", status: result.status, code });
@@ -1612,6 +1667,7 @@ export function createNativeSession(options: NativeOptions) {
     approved: NativeApprovalBinding,
     approval: () => void,
     dailyLookup?: DailyVisualLookup,
+    markDispatched?: () => void,
   ): Promise<ComputerObservation> {
     const planId = typeof args.plan_id === "string" ? args.plan_id : undefined;
     const saved = planId ? cachedPlans.get(planId) : undefined;
@@ -1863,7 +1919,7 @@ export function createNativeSession(options: NativeOptions) {
             action: step.action,
             ok: false,
             code: plan.code,
-            ...staleAddressRecovery(plan.code, window, args.delivery_mode),
+            ...staleAddressRecovery(plan.code, window, args.delivery_mode, args.mode),
             ...effectOutcome("refused"),
           });
           return finishStopped();
@@ -1873,10 +1929,16 @@ export function createNativeSession(options: NativeOptions) {
         mutating = true;
         freshReadback = undefined;
         lastCaptureFailed = false;
-        const result = await dispatchInput(input, window, plan, signal, approved, approval, {
-          signal: deadline,
-          requested,
-        });
+        const result = await dispatchInput(
+          input,
+          window,
+          plan,
+          signal,
+          approved,
+          approval,
+          { signal: deadline, requested },
+          markDispatched,
+        );
         mutating = false;
         if (transport && active) active = clearFrame(window);
         const confirmed = isConfirmedInput(result);
@@ -2005,6 +2067,7 @@ export function createNativeSession(options: NativeOptions) {
       approved?: NativeApprovalBinding,
       approval?: () => void,
       dailyLookup?: DailyVisualLookup,
+      markDispatched?: () => void,
     ): Promise<ComputerObservation> {
       validateNativeArguments(args);
       if (lifetime.signal.aborted || requested.aborted) throw stopped();
@@ -2040,13 +2103,33 @@ export function createNativeSession(options: NativeOptions) {
           if (!active || !approved || !approval || !idMatches(active, approved.pin))
             throw new DesktopToolError("not_allowed");
           if (args.action === "sequence")
-            return await runSequence(args, active, signal, approved, approval, dailyLookup);
+            return await runSequence(
+              args,
+              active,
+              signal,
+              approved,
+              approval,
+              dailyLookup,
+              markDispatched,
+            );
           const result = await waitUntil(args, active, signal, approved, approval);
           return json({ action: "wait_until", ...result }, true);
         }
         if (args.action === "capture")
-          return await capture(args, signal, undefined, approved, approval, dailyLookup);
-        if (args.action === "launch_app") return await launch(args, signal, approval, dailyLookup);
+          return await capture(
+            args,
+            signal,
+            undefined,
+            approved,
+            approval,
+            dailyLookup,
+            undefined,
+            undefined,
+            undefined,
+            markDispatched,
+          );
+        if (args.action === "launch_app")
+          return await launch(args, signal, approval, dailyLookup, markDispatched);
         if (args.action === "list_windows") {
           const { reply, windows, issue } = await findWindows(args, signal);
           if (reply.failed) return json(actionReceipt(args.action, reply));
@@ -2167,6 +2250,7 @@ export function createNativeSession(options: NativeOptions) {
               signal,
               approval,
               args.delivery_mode,
+              markDispatched,
             );
             if (!receipt.ok) return json(receipt, true);
             active = {
@@ -2277,6 +2361,9 @@ export function createNativeSession(options: NativeOptions) {
             );
           }
         }
+        let preliminaryFocus:
+          | { status: ReturnType<typeof actionReceipt>["verdict"]["status"] }
+          | undefined;
         const checkDispatch = async () => {
           try {
             if (window.localized) await revalidateLocalized(window, window.localized, signal);
@@ -2291,6 +2378,12 @@ export function createNativeSession(options: NativeOptions) {
                 code: "daily_page_changed",
                 error: "The approved Chrome page could not be verified. No input was dispatched.",
                 verdict: { status: "refused" },
+                ...(preliminaryFocus && {
+                  preliminary_focus: preliminaryFocus,
+                  dispatched: false,
+                  committed: "not_committed",
+                  do_not_replay: true,
+                }),
               },
               true,
             );
@@ -2310,16 +2403,31 @@ export function createNativeSession(options: NativeOptions) {
             signal,
             approval,
             args.delivery_mode,
+            markDispatched,
           );
           if (!focused.ok) {
             active = undefined;
             return json(focused, true);
           }
+          preliminaryFocus = { status: focused.verdict.status };
         }
         const checkBeforeInput = await checkDispatch();
         if (checkBeforeInput) return checkBeforeInput;
-        const receipt = await dispatchInput(args, window, plan, signal, approved, approval);
+        const input = await dispatchInput(
+          args,
+          window,
+          plan,
+          signal,
+          approved,
+          approval,
+          undefined,
+          markDispatched,
+        );
         const dispatchedAt = performance.now();
+        const receipt =
+          preliminaryFocus && !isConfirmedInput(input)
+            ? { ...input, preliminary_focus: preliminaryFocus, do_not_replay: true as const }
+            : input;
         if (!transport || !active) return json(receipt, true);
         // Input consumes the observation. A page-bound action needs a new verified capture;
         // a native window can still address non-positional input without element or pixel data.

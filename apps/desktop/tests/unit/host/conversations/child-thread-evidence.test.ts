@@ -74,6 +74,25 @@ test("an effect item duplicated before the scan window does not establish a writ
   expect(effects.records).toEqual([]);
 });
 
+test("a malformed patch receipt does not attribute even its valid-looking paths", () => {
+  const valid = write("valid", "independent.txt");
+  const malformed = write("malformed", "overlap.txt");
+  const { records, pathsByTurn, summary } = readChildEffects(
+    "child-id",
+    [
+      { id: "good", items: [valid] },
+      {
+        id: "bad",
+        items: [{ ...malformed, changes: [...malformed.changes, { path: "other.txt" }] }],
+      },
+    ],
+    workspace,
+  );
+  expect(summary).toEqual({ coverage: "partial", files: 1, tools: 0 });
+  expect(records.map(({ turnId, itemId }) => [turnId, itemId])).toEqual([["good", "valid"]]);
+  expect([...pathsByTurn.keys()]).toEqual(["good"]);
+});
+
 test("only an explicit visible final answer becomes a bounded child result", () => {
   const final = {
     id: "reply",
@@ -89,4 +108,27 @@ test("only an explicit visible final answer becomes a bounded child result", () 
       items: [final, { ...final, id: "moderated", moderation: { display: { mode: "hide" } } }],
     }),
   ).toBeUndefined();
+});
+
+test("the newest final answer with a duplicate ID is withheld without falling back", () => {
+  const older = { id: "older", type: "agentMessage", phase: "final_answer", text: "Older" };
+  const newest = { ...older, id: "reply", text: "Newest" };
+  expect(readChildResult({ items: [older, newest, newest] })).toBeUndefined();
+});
+
+test("a final answer ID also conflicts with items outside the result scan window", () => {
+  const final = { id: "reply", type: "agentMessage", phase: "final_answer", text: "Newest" };
+  const recent = Array.from({ length: 255 }, (_, i) => ({ id: `message-${i}` }));
+  const items = [{ id: "reply", type: "userMessage" }, ...recent, final];
+  expect(readChildResult({ items })).toBeUndefined();
+});
+
+test("a child result requires a turn within the item identity budget", () => {
+  const final = { id: "reply", type: "agentMessage", phase: "final_answer", text: "Newest" };
+  const older = Array.from({ length: 4095 }, (_, i) => ({ id: `message-${i}` }));
+  expect(readChildResult({ items: [...older, final] })).toEqual({
+    text: "Newest",
+    truncated: false,
+  });
+  expect(readChildResult({ items: [{ id: "overflow" }, ...older, final] })).toBeUndefined();
 });

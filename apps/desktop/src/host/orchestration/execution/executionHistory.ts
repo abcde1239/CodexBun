@@ -5,6 +5,7 @@ import type {
 } from "@shared/conversation/conversation.ts";
 
 import {
+  hasExecutionTerminalConflict,
   observeExecutionTerminal,
   projectExecutionTurn,
   readExecutionDisplayDuration,
@@ -64,30 +65,51 @@ export function readHistoryExecution(
   );
 }
 
+function hasTerminalConflict(previous: TurnExecutionView, incoming: TurnExecutionView) {
+  return (
+    previous.host.unconfirmed === "conflict" ||
+    incoming.host.unconfirmed === "conflict" ||
+    hasExecutionTerminalConflict(
+      previous.turn.status,
+      incoming.turn.status,
+      previous.host.recoveredTerminal,
+      incoming.host.recoveredTerminal,
+    )
+  );
+}
+
+function hasIdentityConflict(previous: TurnExecutionView | undefined, incoming: TurnExecutionView) {
+  return (
+    previous?.host.requestId !== undefined &&
+    incoming.host.requestId !== undefined &&
+    previous.host.requestId !== incoming.host.requestId
+  );
+}
+
+function unlinkedConflict({ threadId, turn, host }: TurnExecutionView): TurnExecutionView {
+  return projectExecutionTurn(
+    threadId,
+    turn.id,
+    { terminal: "conflict" },
+    { workspacePath: host.workspacePath },
+  );
+}
+
 function merge(previous: TurnExecutionView, incoming: TurnExecutionView): TurnExecutionView {
   const {
     unconfirmed: _state,
     references: _refs,
     ...identity
   } = previous.host.origin === undefined ? incoming.host : previous.host;
-  const facts: MutableExecutionTerminalFacts = {
-    terminal: previous.turn.status,
-    durationMs: previous.turn.durationMs ?? undefined,
-  };
+  const facts: MutableExecutionTerminalFacts = hasTerminalConflict(previous, incoming)
+    ? { terminal: "conflict" }
+    : { terminal: previous.turn.status, durationMs: previous.turn.durationMs ?? undefined };
   if (incoming.turn.status)
     observeExecutionTerminal(facts, {
       type: incoming.turn.status,
       durationMs: incoming.turn.durationMs ?? undefined,
     });
-  // Recovery can contradict a receipt, but is not itself a wire status.
   const recovered = previous.host.recoveredTerminal ?? incoming.host.recoveredTerminal;
-  if (
-    previous.host.unconfirmed === "conflict" ||
-    incoming.host.unconfirmed === "conflict" ||
-    (recovered && facts.terminal && facts.terminal !== recovered) ||
-    (incoming.host.recoveredTerminal && incoming.host.recoveredTerminal !== recovered)
-  )
-    facts.terminal = "conflict";
   return projectExecutionTurn(
     previous.threadId,
     previous.turn.id,
@@ -117,20 +139,8 @@ export function createExecutionHistory(readCompletion: ReadCompletion, limit = 9
       // Unlike history without lineage, this turn has contradictory owners. Never
       // let a replayed or third claim attach a request while this entry is retained.
       entry = old;
-    } else if (
-      old?.view.host.requestId !== undefined &&
-      record.host.requestId !== undefined &&
-      old.view.host.requestId !== record.host.requestId
-    ) {
-      entry = {
-        identityConflict: true,
-        view: projectExecutionTurn(
-          record.threadId,
-          record.turn.id,
-          { terminal: "conflict" },
-          { workspacePath: record.host.workspacePath },
-        ),
-      };
+    } else if (hasIdentityConflict(old?.view, record)) {
+      entry = { identityConflict: true, view: unlinkedConflict(record) };
     } else {
       entry = { view: old ? merge(old.view, record) : record };
     }
@@ -152,8 +162,26 @@ export function createExecutionHistory(readCompletion: ReadCompletion, limit = 9
         live?.workspace.path === workspacePath &&
         live.conversation?.threadId === threadId &&
         live.turnId === turnId
-      )
-        return readExecutionRecord(live);
+      ) {
+        const record = readExecutionRecord(live);
+        if (!record.turn) return record;
+        if (!entry) return record.host.unconfirmed === "conflict" ? store(record) : record;
+        if (hasIdentityConflict(entry.view, record)) return store(record);
+        if (hasTerminalConflict(entry.view, record)) {
+          // Preserve disqualifying evidence for this exact key after disconnect,
+          // without copying new live timing, status, or references into history.
+          if (entry.view.host.unconfirmed !== "conflict") store(unlinkedConflict(record));
+          return projectExecutionTurn(
+            threadId,
+            turnId,
+            { terminal: "conflict" },
+            record.host,
+            live.references,
+          );
+        }
+        // An active read may detect contradictions but cannot adopt cached status or timing.
+        return record;
+      }
       return entry?.view;
     },
     invalidate(workspacePath: string, threadId?: string) {
@@ -171,7 +199,16 @@ export function createExecutionHistory(readCompletion: ReadCompletion, limit = 9
         const turn = turns[index];
         if (turn.threadId !== threadId || !turn.turnId || turn.liveReviewRequestId) continue;
         const record = store(readHistoryExecution(workspacePath, turn, readCompletion));
-        // Preserve the history status and existing timing; neither is owned by this cache.
+        // Conflicting evidence is not a confirmed display status, even when the
+        // reloaded page carries a terminal value and timing of its own.
+        if (record.host.unconfirmed === "conflict") {
+          if (turn.status !== "unknown" || turn.durationMs !== undefined) {
+            const { durationMs: _duration, ...rest } = turn;
+            (result ??= turns.slice())[index] = { ...rest, status: "unknown" };
+          }
+          continue;
+        }
+        // Otherwise preserve history status and existing timing.
         if (turn.durationMs !== undefined) continue;
         const durationMs = readExecutionDisplayDuration(
           record,

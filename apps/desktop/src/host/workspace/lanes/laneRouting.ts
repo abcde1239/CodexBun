@@ -67,14 +67,19 @@ export function createLaneRouting(
         // run() verifies unbound threads through discovery and verifies the resume receipt.
         state.hydrated = true;
       },
-      startBackgroundChat(path: string, requestId: string, prompt: string) {
+      startBackgroundChat(
+        path: string,
+        requestId: string,
+        prompt: string,
+        beforeDispatch: () => void,
+      ) {
         if (state.current || navigationBusy() || !store) throw new Error("后台聊天通道不可用。");
         assertProjectRoot(path);
         store.projectThreads(path, { forNavigation: true });
         state.current = trackWorkspaceChange(savedWorkspace(path));
         state.hydrated = true;
         return requestIds.issue(requestId, () =>
-          start({ text: prompt, requestId, origin: "desktop-child" }),
+          start({ text: prompt, requestId, origin: "desktop-child", beforeDispatch }),
         );
       },
       watchComputerSessionGrant(path: string, threadId: string, onLost: () => void) {

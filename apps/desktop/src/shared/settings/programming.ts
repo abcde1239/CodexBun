@@ -43,6 +43,11 @@ export type EnvironmentConfig = {
   shell: EnvironmentAction["shell"];
 };
 export type EnvironmentDefaults = Pick<EnvironmentConfig, "revision" | "shell" | "editor">;
+// A created thread does not establish whether its first prompt was accepted.
+export type DesktopChildReceipt = { threadId: string } & (
+  | { started: boolean; delivery?: never }
+  | { started?: never; delivery: "unconfirmed" }
+);
 export type ProgrammingRequests = {
   getDefaultEnvironment: { params: undefined; response: EnvironmentDefaults };
   saveDefaultEnvironment: {
@@ -51,7 +56,7 @@ export type ProgrammingRequests = {
   };
   createGitHubChat: {
     params: ProjectScope & { kind: "issue" | "pr"; number: number; question: string };
-    response: { threadId: string; started: boolean };
+    response: DesktopChildReceipt;
   };
   saveProjectFile: { params: SaveProjectFile; response: { saved: true } };
   openProjectFileInEditor: { params: ProjectScope & { relativePath: string }; response: void };

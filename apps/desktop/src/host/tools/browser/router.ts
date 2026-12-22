@@ -13,6 +13,7 @@ import {
 } from "./protocol.ts";
 import { createBrowser } from "./session.ts";
 import { createExtensionBrowser, type ConfirmExtensionShare } from "./extension/session.ts";
+import { isExtensionInput } from "./extension/protocol.ts";
 import type { ExtensionRelay } from "./extension/relay.ts";
 
 export const browserSpec: DesktopToolSpec = {
@@ -98,6 +99,8 @@ export function createBrowserRouter(runtime: BrowserRuntime) {
       permission: ComputerPermission,
       confirmHandoff?: ConfirmBrowserHandoff,
       confirmExtensionShare?: ConfirmExtensionShare,
+      markDispatched?: () => void,
+      releaseDispatchTracking?: () => void,
     ) {
       signal.throwIfAborted();
       if (closed) throw stopped();
@@ -106,12 +109,24 @@ export function createBrowserRouter(runtime: BrowserRuntime) {
         return dedicated.call(request.request, signal, {
           ...dedicatedApprovals(permission),
           confirmHandoff,
+          markDispatched,
+          releaseDispatchTracking,
         });
       }
 
       if (request.kind === "extension") {
         extension ??= createExtensionBrowser(runtime.extensionRelay);
-        return extension.call(request.action, signal, permission, confirmExtensionShare);
+        return extension.call(
+          request.action,
+          signal,
+          permission,
+          confirmExtensionShare,
+          markDispatched,
+          runtime.extensionRelay ||
+            !(isExtensionInput(request.action) || request.action.action === "capture_screenshot")
+            ? releaseDispatchTracking
+            : undefined,
+        );
       }
 
       const browser = (daily ??= createDailyBrowser(runtime));
@@ -135,6 +150,7 @@ export function createBrowserRouter(runtime: BrowserRuntime) {
       );
       if (action.action === "shared_metadata")
         return plan.run(signal, {
+          releaseDispatchTracking,
           authorizeShared: async (shared) =>
             (await permission(`${target} · ${shared.label}`, capabilities, command, signal)) ??
             undefined,
@@ -153,7 +169,8 @@ export function createBrowserRouter(runtime: BrowserRuntime) {
         approval?.();
       };
       guard();
-      const result = await plan.run(signal, { guard, launchPlan });
+      if (action.action !== "launch" && action.action !== "open_url") releaseDispatchTracking?.();
+      const result = await plan.run(signal, { guard, launchPlan, markDispatched });
       approval?.();
       return result;
     },

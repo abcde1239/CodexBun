@@ -103,7 +103,7 @@ const baseProperties = {
     "Capture: som gives a numbered screenshot and accessibility data, ax returns accessibility text, and vision returns a plain screenshot. A window capture replaces the earlier observation. Use the advertised addressing methods. selected_controls is a compact index of published controls with known selection; it can be incomplete. Vision never carries element indexes. Default: som.",
   ),
   app: string(
-    "App name for selection, listing, focus_app or launch_app. For focus_app, supply app using the observed app_name (for example, the process name), even when providing pid and window_id. Input and capture with no selectors use the currently bound window. Use both verified IDs from a recent capture for input bound to a verified browser page.",
+    "App name for selection, listing, focus_app or launch_app. For focus_app, supply app using the observed app_name (for example, the process name), even when providing pid and window_id. Input and capture with no selectors use the currently bound window. list_windows only lists windows; it does not change the binding. To switch targets, capture the new window with its exact pid and window_id. Use both verified IDs from a recent capture for input bound to a verified browser page.",
     512,
   ),
   window_title: string(
@@ -155,7 +155,7 @@ const baseProperties = {
     "Omit for background-first delivery. If the user requires background only, specify background on every input and never switch routes or tools. For sequence, omit this field or set background once at the top level; all steps inherit that choice and must omit delivery_mode. If the user explicitly requests foreground, specify foreground directly; it can raise the target and requires normal approval.",
   ),
   bring_to_front: boolean(
-    "Persistently raise the target before foreground input; requires its own approval.",
+    "Persistently raise the target before foreground input; requires its own approval. Capture is read-only and cannot raise a window.",
   ),
   path: {
     type: "array" as const,
@@ -511,7 +511,7 @@ function actionArguments(args: Record<string, unknown>, nested = false) {
   return false;
 }
 
-export function validateNativeArguments(args: Record<string, unknown>) {
+export function validateNativeArguments(args: Record<string, unknown>, stage?: "initial") {
   if (
     !args ||
     !isValidArgument("action", args.action) ||
@@ -520,7 +520,7 @@ export function validateNativeArguments(args: Record<string, unknown>) {
         !Object.hasOwn(properties, key) || !isValidArgument(key as keyof typeof properties, value),
     ) ||
     !actionArguments(args) ||
-    (args.bring_to_front && args.delivery_mode !== "foreground") ||
+    (args.bring_to_front && (args.action === "capture" || args.delivery_mode !== "foreground")) ||
     (args.raise_window !== undefined && args.action !== "focus_app") ||
     (args.raise_window === true && args.delivery_mode === "background") ||
     (args.window_title !== undefined &&
@@ -541,6 +541,15 @@ export function validateNativeArguments(args: Record<string, unknown>) {
         args.window_id !== undefined ||
         args.bring_to_front !== undefined ||
         args.delivery_mode !== undefined))
-  )
-    throw new DesktopToolError("invalid_arguments");
+  ) {
+    const detail =
+      stage === "initial" &&
+      args?.action === "capture" &&
+      (args.window_title !== undefined ||
+        args.raise_window !== undefined ||
+        args.bring_to_front === true)
+        ? "native_capture_fields"
+        : undefined;
+    throw new DesktopToolError("invalid_arguments", detail);
+  }
 }

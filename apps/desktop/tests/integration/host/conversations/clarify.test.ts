@@ -3,6 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAnsweredQuestionReceipts } from "@host/codex/turns/answeredQuestionReceipts.ts";
+import { questionAnswerVersion } from "@codexbun/mobile-protocol/chats";
+import { mobileQuestions } from "@host/app/mobile/questions.ts";
+import {
+  createDesktopToolTurn,
+  unavailableDesktopTool,
+} from "@host/codex/turns/desktopToolProtocol.ts";
 import { mobileAnsweredQuestion } from "@host/app/mobile/answeredQuestions.ts";
 import { clarifySpec } from "@host/codex/turns/clarify.ts";
 import { createPlanQuestions } from "@host/codex/turns/planMode.ts";
@@ -288,6 +294,105 @@ test.each(["abort", "turn close", "deadline"] as const)(
       }
     } finally {
       vi.useRealTimers();
+    }
+  },
+);
+
+function mobileClarify() {
+  const workspacePath = "C:/project";
+  const requestId = "mobile-request";
+  const events: ConversationEvent[] = [];
+  const mobile = mobileQuestions({
+    answerPlanQuestion(input) {
+      questions.answer(input);
+      return { answered: true };
+    },
+  });
+  const questions = createPlanQuestions((event) => {
+    events.push(event);
+    mobile.observe({ workspacePath, requestId, event });
+  });
+  const tool = createDesktopToolTurn(threadId, new Set([clarifySpec.name]), (request, signal) =>
+    questions.clarify(request.threadId, request.turnId, request.arguments, signal),
+  );
+  tool.bind(turnId);
+  const controller = new AbortController();
+  const result = tool.request(
+    {
+      threadId,
+      turnId,
+      callId: "mobile-clarify",
+      tool: clarifySpec.name,
+      arguments: {
+        questions: [{ question, choices: ["Development", "Staging"], multi_select: true }],
+      },
+    },
+    controller.signal,
+  );
+  return {
+    result,
+    controller,
+    events,
+    list: (version?: string) => mobile.list(workspacePath, threadId, version),
+    answer: (id: string) =>
+      mobile.answer(
+        workspacePath,
+        threadId,
+        {
+          id,
+          answers: { q0: ["Staging", "Custom"] },
+        },
+        () => {},
+      ),
+    close: () => tool.close(),
+  };
+}
+
+test("delivers and consumes one multi-select clarify reply via a current mobile client", async () => {
+  const f = mobileClarify();
+  try {
+    await vi.waitFor(() => expect(f.list(questionAnswerVersion)).toHaveLength(1));
+    const [row] = f.list(questionAnswerVersion);
+    // Reading with an incompatible projection does not consume the current client's card.
+    expect(f.list()).toEqual([]);
+    expect(f.list("1")).toEqual([]);
+    expect(f.list(questionAnswerVersion)).toEqual([row]);
+    await expect(f.answer(row.id)).resolves.toEqual({ answered: true });
+    const result = await f.result;
+    expect(result.success).toBe(true);
+    expect(JSON.parse(result.contentItems[0].text)).toMatchObject({
+      outcome: "submitted",
+      responses: [{ status: "answered", user_response: ["Staging", "Custom"] }],
+    });
+    expect(f.list(questionAnswerVersion)).toEqual([]);
+    await expect(f.answer(row.id)).rejects.toThrow();
+  } finally {
+    f.close();
+  }
+});
+
+test.each(["cancellation", "owner timeout"] as const)(
+  "removes a current mobile clarify card after %s without accepting a late answer",
+  async (end) => {
+    const f = mobileClarify();
+    try {
+      await vi.waitFor(() => expect(f.list(questionAnswerVersion)).toHaveLength(1));
+      const [row] = f.list(questionAnswerVersion);
+      f.controller.abort(
+        end === "owner timeout"
+          ? new DOMException("The owner timed out", "TimeoutError")
+          : undefined,
+      );
+      expect(await f.result).toEqual(unavailableDesktopTool);
+      expect(f.list(questionAnswerVersion)).toEqual([]);
+      await expect(f.answer(row.id)).rejects.toThrow();
+      expect(f.events.map(({ type }) => type)).toEqual([
+        "planQuestionRequested",
+        "planQuestionClosed",
+      ]);
+      expect(f.events.at(-1)).not.toHaveProperty("answered");
+    } finally {
+      f.close();
     }
   },
 );

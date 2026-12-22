@@ -183,7 +183,8 @@ type AppServer = {
   textIsolationConfig?: { mcp_servers: object; plugins: object };
   revalidateComputerReviewer?(): Promise<boolean>;
   resumeSummary?: EngineOverrides["model_reasoning_summary"];
-  toolRoutingInstructions?: string;
+  /** Empty when verified configuration has no instructions; absent if configuration was not read. */
+  configuredDeveloperInstructions?: string;
   guiPlugins?: string[];
   guiServers?: string[];
   streamIdleKey?: string;
@@ -1011,12 +1012,12 @@ async function startAppServer(
       canDefaultMcp &&
       hasFeatureRequirementsReceipt &&
       (!featureRequirements || !Object.hasOwn(featureRequirements, lazyMcp));
-    const guideDefaultQuestions =
+    const allowDefaultQuestionTool =
       canDefaultQuestions &&
       hasFeatureRequirementsReceipt &&
       featureRequirements?.[questionTool] !== false;
     const defaultQuestionTool =
-      guideDefaultQuestions &&
+      allowDefaultQuestionTool &&
       configuredQuestions !== true &&
       featureRequirements?.[questionTool] !== true;
     const routing =
@@ -1032,17 +1033,10 @@ async function startAppServer(
             guiServers: Object.keys(config.mcp_servers ?? {}).filter(
               (id) => unsupportedGuiResource(id) && /^[a-z0-9_-]+$/iu.test(id),
             ),
-            toolRoutingInstructions: [
+            configuredDeveloperInstructions:
               typeof config.developer_instructions === "string"
                 ? config.developer_instructions
                 : "",
-              "In CodexBun, use the available CodexBun host tools for project discovery, chat sharing, migration and archiving. For @theme-create and subsequent CodexBun theme refinements, use the built-in theme_create tool in this conversation. If it is missing, explain that it requires an enabled tool and a writable new desktop project chat. Never edit theme files manually. Use the shell for ordinary commands and filesystem work. If a requested host operation is unavailable, report that limitation.",
-              guideDefaultQuestions
-                ? "In Default mode, follow the current turn instructions for questions if the host clarify tool is available. Otherwise, proactively use request_user_input only if available and an optional answer would materially improve the result. If unanswered, proceed with reasonable assumptions. If you cannot safely continue without input, ask one concise plain-text question instead. Use the approval flow for permissions and escalations."
-                : "",
-            ]
-              .filter(Boolean)
-              .join("\n\n"),
           }
         : {};
     // Only override a declared provider on this conversation. Never create an

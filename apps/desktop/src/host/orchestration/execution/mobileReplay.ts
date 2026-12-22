@@ -1,5 +1,8 @@
 import type { DesktopConversationEvent } from "@shared/conversation/conversation.ts";
 
+/** Host-only evidence. Never add a conflict flag to the renderer or phone wire format. */
+export const terminalConflict = Symbol("terminalConflict");
+
 type MobileReplayOwner = {
   readonly requestId?: string;
   readonly mobileEvents?: DesktopConversationEvent[];

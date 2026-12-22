@@ -9,7 +9,6 @@ import {
 } from "../../../platform/windows/cua/cuaBrowserClient.ts";
 import { dailyChromeActionRefused } from "../../../platform/windows/browser/cuaChromeLaunch.ts";
 import { provesKeyNotSubmitted } from "../../../platform/windows/cua/nativeReply.ts";
-import type { ChromePageIdentity } from "../../../platform/windows/browser/chromePageIdentity.ts";
 import type { NavigationLedger } from "./navigationLedger.ts";
 import type { ComputerApprovalGuard } from "../../../platform/computer/browserSurface.ts";
 import { stopped } from "../errors.ts";
@@ -26,6 +25,7 @@ import {
   chromeInstance,
   visibleChromeInstance,
   type Window,
+  type WindowPageIdentity,
 } from "./windows.ts";
 
 type Row = Record<string, unknown>;
@@ -65,9 +65,34 @@ function addressToken(window: Window, state: Row) {
 const readbackWaits = [0, 240, 550, 950, 1_500, 1_700];
 const readbackLimitMs = 5_500;
 
-export function currentDocumentUrl(state: Row) {
+// Chrome can expose its omnibox search icon as an extra UIA Document.
+// Only recognize the invoke-only toolbar control, never a competing URL.
+function isSearchIcon(icon: Row, page: Row) {
+  const frame = icon.frame as Row | undefined;
+  const top = (page.frame as Row | undefined)?.y;
+  return (
+    (icon.in_web_content === undefined || icon.in_web_content === false) &&
+    icon.url === undefined &&
+    icon.value === undefined &&
+    /^(搜索图标|搜尋圖示|Search icon|検索アイコン)$/iu.test(text(icon.label)) &&
+    Array.isArray(icon.actions) &&
+    icon.actions.length === 1 &&
+    icon.actions[0] === "invoke" &&
+    typeof top === "number" &&
+    Number.isFinite(top) &&
+    typeof frame?.y === "number" &&
+    Number.isFinite(frame.y) &&
+    typeof frame.h === "number" &&
+    frame.h > 0 &&
+    frame.h === frame.w &&
+    frame.y + frame.h <= top
+  );
+}
+
+export function currentDocumentUrl(state: Row, editingAddress = false) {
   if (!Array.isArray(state.elements)) return;
   const documents: Row[] = [];
+  let omniboxOpen = false;
   let outerDocumentDepth: number | undefined;
   // Chrome nests the root web document below native toolbar and tab containers.
   // An iframe or a nested accessibility document must not confirm navigation.
@@ -82,10 +107,16 @@ export function currentDocumentUrl(state: Row) {
     if (text(element.role).toLowerCase() !== "document") continue;
     outerDocumentDepth = depth;
     const url = element.url ?? element.value;
-    // The omnibox popup belongs to the browser. Any other competing document,
-    // including one with no readable URL, makes the selected page ambiguous.
-    if (url !== "chrome://omnibox-popup.top-chrome/") documents.push(element);
+    // The popup and its search icon can appear in separate UIA frames.
+    if (url === "chrome://omnibox-popup.top-chrome/") omniboxOpen = true;
+    else documents.push(element);
   }
+  if (
+    (omniboxOpen || editingAddress) &&
+    documents.length === 2 &&
+    isSearchIcon(documents[0]!, documents[1]!)
+  )
+    documents.shift();
   if (documents.length !== 1) return;
   const document = documents[0]!;
   // Cua-driver on Windows can omit in_web_content even for the page root.
@@ -124,13 +155,14 @@ export type SelectedPageEvidence = PageReadback & { instance: string };
 export function selectedPage(
   window: Window,
   state: Row,
-  identity: ChromePageIdentity | undefined,
+  identity: WindowPageIdentity | undefined,
 ): PageReadback | undefined {
   const url = navigationReadback(window, state);
   const document = identity?.document;
   if (
     url &&
-    identity &&
+    identity?.pid === window.pid &&
+    identity.window_id === window.window_id &&
     document &&
     exactHttps(document.url) &&
     new URL(document.url).href === url &&
@@ -139,9 +171,11 @@ export function selectedPage(
     return { url, tab: identity.tab, document: document.id };
 }
 
-function samePage(a: ChromePageIdentity, b: ChromePageIdentity | undefined) {
+function samePage(a: WindowPageIdentity, b: WindowPageIdentity | undefined) {
   return (
-    a.tab === b?.tab &&
+    a.pid === b?.pid &&
+    a.window_id === b.window_id &&
+    a.tab === b.tab &&
     (a.document && b.document
       ? a.document.id === b.document.id && a.document.url === b.document.url
       : !a.document &&
@@ -159,6 +193,7 @@ export async function openUrl(
   ledger: NavigationLedger,
   markPage: (page: SelectedPageEvidence) => void,
   waitForForegroundIdle: (signal: AbortSignal) => Promise<boolean>,
+  markDispatched?: () => void,
 ): Promise<ComputerObservation> {
   const target = ids(request);
   const href = new URL(request.url).href;
@@ -178,7 +213,7 @@ export async function openUrl(
   };
   const call = async (name: string, args: Row) => {
     guard();
-    const result = await client.call(name, args);
+    const result = await client.call(name, args, markDispatched);
     guard();
     if (dailyChromeActionRefused(result)) throw stopped();
   };
@@ -211,7 +246,7 @@ export async function openUrl(
   const confirmed = (
     result: "already_open" | "navigation_confirmed",
     state: Row,
-    identity: ChromePageIdentity,
+    identity: WindowPageIdentity,
   ) => {
     guard();
     markUnverified(false);
@@ -239,7 +274,8 @@ export async function openUrl(
           "Only current-document readback is available for this navigation in the original window.",
       }),
       website_sign_in: "unverified",
-      selection_guidance: "After discovering the same window, " + pageVerificationGuidance,
+      selection_guidance:
+        "The navigation outcome is unknown, not a confirmed failure. Do not resubmit the URL. For read-only verification in the original window, you can recheck its exact pid and window_id with discover if that candidate pair was returned this turn, then use page_info. This reports the current page, not whether the earlier navigation succeeded.",
     });
   if (verifyOnly) {
     const before = await pageIdentity(window, guard, signal, true);
@@ -290,7 +326,7 @@ export async function openUrl(
       address.value === "about:blank" ||
       address.value === "chrome://newtab/" ||
       address.value === "chrome://new-tab-page/");
-  const verifyPage = async (state: Row) => {
+  const verifyPage = async (state: Row, editingAddress = false) => {
     const current = await pageIdentity(window, guard, signal);
     if (
       (!anchor.document && !provisional) ||
@@ -299,7 +335,7 @@ export async function openUrl(
       state.window_id !== target.window_id ||
       state.degraded === true ||
       dailyChromeActionRefused(state) ||
-      (state.elements_complete === true && currentDocumentUrl(state) !== before) ||
+      (state.elements_complete === true && currentDocumentUrl(state, editingAddress) !== before) ||
       (state.elements_complete === true &&
         projectedChromeShell(window, state)?.selectedTab === undefined)
     )
@@ -315,14 +351,14 @@ export async function openUrl(
   await call("click", address.args);
   window = await verifyVisible();
   const focusedState = await mutationSnapshot();
-  await verifyPage(focusedState);
+  await verifyPage(focusedState, true);
   const focused = addressToken(window, focusedState);
   if (!focused) throw stopped();
   if (focused.value !== request.url)
     await call("set_value", { ...focused.args, value: request.url });
   window = await verifyVisible();
   const editedState = await mutationSnapshot();
-  await verifyPage(editedState);
+  await verifyPage(editedState, true);
   const edited = addressToken(window, editedState);
   if (!edited || edited.value !== request.url) throw stopped();
   guard();
@@ -340,6 +376,7 @@ export async function openUrl(
         () => {
           dispatched = true;
           markUnverified(true);
+          markDispatched?.();
         },
       );
       if (provesKeyNotSubmitted(result, mode)) markUnverified(false);
@@ -374,7 +411,7 @@ export async function openUrl(
     const refreshed = await mutationSnapshot();
     const currentAddress = addressToken(window, refreshed);
     if (!currentAddress || currentAddress.value !== request.url) throw stopped();
-    await verifyPage(refreshed);
+    await verifyPage(refreshed, true);
     return await submit(currentAddress, "foreground");
   };
   let mode = request.delivery_mode ?? "background";
