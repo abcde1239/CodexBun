@@ -1576,9 +1576,7 @@ export function Chat({
                 </Notification>
               )}
               {last?.stop?.status === "failed" && (
-                <p role="alert" className="chat-error">
-                  停止请求未确认。{last.stop.message}
-                </p>
+                <Notification type="error">{`停止请求未确认。${last.stop.message}`}</Notification>
               )}
               {state.history.status === "failed" && (
                 <div>

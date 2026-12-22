@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { WorkspaceThreads } from "@shared/workspace/workspace.ts";
@@ -11,9 +12,7 @@ type RetryProps = { error: string; locked: boolean; onRetry: () => void };
 export function SidebarRetry({ error, locked, onRetry }: RetryProps) {
   return (
     <div className="sidebar-notice">
-      <p className="sidebar-error" role="alert">
-        {error}
-      </p>
+      <Notification type="error">{error}</Notification>
       <button className="sidebar-action" type="button" onClick={onRetry} disabled={locked}>
         重试
       </button>

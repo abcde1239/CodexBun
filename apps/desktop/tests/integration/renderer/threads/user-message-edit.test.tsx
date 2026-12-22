@@ -162,7 +162,9 @@ test("a pending edit survives remount and false or rejection keeps the exact dra
   expect(document.activeElement).not.toBe(field());
 
   await act(async () => first.resolve(false));
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain("草稿已保留");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+    "草稿已保留",
+  );
   expect(field().value).toBe("  修改\n第二行  ");
   expect(field().readOnly).toBe(false);
   await click("发送");

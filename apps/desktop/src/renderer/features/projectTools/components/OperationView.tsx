@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useEffect, useState } from "react";
 import type { Operation } from "@shared/settings/programming";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
@@ -61,12 +62,12 @@ export function OperationView({
         </button>
       )}
       {error && (
-        <p role="alert">
-          {error}
+        <>
+          <Notification type="error">{error}</Notification>
           <button type="button" onClick={() => setAttempt((v) => v + 1)}>
             重新读取状态
           </button>
-        </p>
+        </>
       )}
       <pre tabIndex={0}>{operation.output || "等待输出…"}</pre>
       {operation.truncated && <p>输出已截断。</p>}

@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import desktop from "../../../../../../package.json" with { type: "json" };
 import { createContext, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -237,7 +238,7 @@ function InteractiveResource({
   }, [resource, owner]);
   return (
     <div className="mcp-resource-view">
-      {error && <p role="alert">{error}</p>}
+      {error && <Notification type="error">{error}</Notification>}
       <iframe
         title="MCP 工具交互界面"
         ref={iframe}
@@ -331,7 +332,7 @@ export function McpResource({
           `查看资源：${name}`
         )}
       </button>
-      {error && <p role="alert">{error}</p>}
+      {error && <Notification type="error">{error}</Notification>}
       {resource && (
         <>
           <p>{resource.uri}</p>

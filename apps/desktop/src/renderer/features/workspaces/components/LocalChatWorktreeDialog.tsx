@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { GitComparisonTip } from "@shared/git/gitComparison.ts";
@@ -119,7 +120,7 @@ export function LocalChatWorktreeDialog({
           />
         )}
         {creating && <p role="status">正在等待应用内审批并创建工作树…</p>}
-        {error && <p role="alert">{error}</p>}
+        {error && <Notification type="error">{error}</Notification>}
         <div className="external-web-link-actions">
           {error && (
             <button

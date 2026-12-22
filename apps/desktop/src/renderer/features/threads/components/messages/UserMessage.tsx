@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { ThemeIcon } from "@renderer/features/composer/components/controls/ThemeIcon";
 import { themeMention } from "@renderer/features/composer/hooks/useComposerToolMention";
 import { replaceWithProjectPath } from "@renderer/features/composer/projectPathReference";
@@ -239,11 +240,7 @@ export function UserMessage({
           projectFilesEnabled={projectFilesEnabled}
           composing={composing}
         />
-        {draft.failed && (
-          <p className="chat-user-editor-error" role="alert">
-            未能发送修改，草稿已保留。
-          </p>
-        )}
+        {draft.failed && <Notification type="error">未能发送修改，草稿已保留。</Notification>}
         <div className="chat-user-editor-actions">
           <button type="button" aria-disabled={draft.pending} onClick={cancel}>
             取消

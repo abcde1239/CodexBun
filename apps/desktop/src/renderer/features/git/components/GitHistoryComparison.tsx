@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { gitMessages as copy } from "../locale";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useEffect, useId, useState } from "react";
@@ -71,7 +72,7 @@ function ProjectHistoryComparison({ id, workspacePath }: { id: string; workspace
       {refs.phase === "loading" && (
         <LoadingSkeleton scene="resource-list" label={copy.loadingRefs} />
       )}
-      {refs.phase === "error" && <p role="alert">{copy.refsError}</p>}
+      {refs.phase === "error" && <Notification type="error">{copy.refsError}</Notification>}
       {refs.phase === "ready" && refs.value.truncated && <p role="status">{copy.refsTruncated}</p>}
       {refs.phase === "ready" && !tips.length && <p role="status">{copy.noComparable}</p>}
       {tips[0] && (
@@ -152,7 +153,7 @@ function ComparisonChoices({
         </button>
       </div>
       {busy && <p role="status">{copy.comparing}</p>}
-      {result?.phase === "error" && <p role="alert">{copy.compareError}</p>}
+      {result?.phase === "error" && <Notification type="error">{copy.compareError}</Notification>}
       {result?.phase === "ready" && (
         <>
           <p className="git-history-note">
@@ -237,7 +238,7 @@ function ComparisonFiles({
             {open?.phase === "loading" && (
               <LoadingSkeleton scene="diff" label={copy.loadingPatch} />
             )}
-            {open?.phase === "error" && <p role="alert">{copy.patchError}</p>}
+            {open?.phase === "error" && <Notification type="error">{copy.patchError}</Notification>}
             {open?.phase === "ready" &&
               (open.value.truncated ? (
                 <p role="status">{copy.patchTooLarge}</p>
@@ -372,7 +373,9 @@ function CommitPicker({
       {history?.phase === "loading" && (
         <LoadingSkeleton scene="resource-list" label={copy.loadingCommitHistory} />
       )}
-      {history?.phase === "error" && <p role="alert">{copy.commitHistoryError}</p>}
+      {history?.phase === "error" && (
+        <Notification type="error">{copy.commitHistoryError}</Notification>
+      )}
       {history?.phase === "ready" && history.value.truncated && (
         <p role="status">{copy.commitHistoryTruncated}</p>
       )}

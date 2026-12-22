@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useState, useRef, useEffect } from "react";
 import type { AgentScope, AgentProfile } from "@shared/conversation/externalAgents";
 import { agentTask } from "../../services/conversations/externalAgents";
@@ -112,7 +113,7 @@ export function DelegateDialog({
           placeholder={messages.taskPlaceholder}
         />
       </label>
-      {error && <p role="alert">{error}</p>}
+      {error && <Notification type="error">{error}</Notification>}
       <footer>
         <button disabled={busy} onClick={() => (ticket ? setTicket(undefined) : onClose(false))}>
           {ticket ? messages.edit : cancel}

@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { approvalCard as messages } from "../../locale";
 import { ChevronIcon } from "@renderer/features/app/components/ChevronIcon";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -403,11 +404,7 @@ function StandardApprovalCard({ approval, onDecide, editingDraft = false }: Appr
         </div>
       </div>
       {sending && <p role="status">{messages.submitting}</p>}
-      {error && (
-        <p className="chat-error" role="alert">
-          {messages.error(error)}
-        </p>
-      )}
+      {error && <Notification type="error">{messages.error(error)}</Notification>}
     </section>
   );
 }

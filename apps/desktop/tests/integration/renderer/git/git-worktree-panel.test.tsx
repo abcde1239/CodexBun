@@ -246,11 +246,13 @@ test("missing Git, failed reads, a non-repository and a truncated list are not a
     .mockResolvedValueOnce({ ...sample, isRepository: false, entries: [] })
     .mockResolvedValueOnce({ ...sample, truncated: true, entries: [] });
   await render();
-  expect(element.querySelector('[role="alert"]')?.textContent).toContain(
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
     "未在受信任的路径中找到 Git",
   );
   await click("重试读取 Git 状态");
-  expect(element.querySelector('[role="alert"]')?.textContent).toContain("permission denied");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+    "permission denied",
+  );
   await click("重试读取 Git 状态");
   expect(element.querySelector('[role="status"]')?.textContent).toBe(
     "当前项目不是 Git 仓库根目录。选择项目时，请选择包含 .git 的仓库根目录，而不是它的子目录。",
@@ -267,7 +269,9 @@ test("diff failure keeps the file list and permits retry without rereading statu
     .mockResolvedValueOnce({ text: "", truncated: false });
   await render();
   await select("未暂存");
-  expect(element.querySelector('[role="alert"]')?.textContent).toContain("file changed");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+    "file changed",
+  );
   expect(element.textContent).toContain("new.txt");
   await click("重试读取差异");
   expect(element.textContent).toContain("没有可显示的差异内容");
@@ -359,5 +363,7 @@ test("the Git worktree form forwards the selected creation steps and shows a par
     name: "topic",
     steps: { fetchRemote: "upstream", environmentAction: { id: "env", revision: "r1" } },
   });
-  expect(element.textContent).toContain("fixture-target。可通过项目选择器打开。已跳过环境初始化。");
+  expect(document.querySelector('.app-notification [role="status"]')?.textContent).toContain(
+    "fixture-target。可通过项目选择器打开。已跳过环境初始化。",
+  );
 });

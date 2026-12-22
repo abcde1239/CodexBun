@@ -867,7 +867,9 @@ test("the General switch refreshes an open composer's saved full-access choice a
   await chooseFull();
   await act(async () => toggle.click());
   expect(toggle.checked).toBe(true);
-  expect(container.textContent).toContain("无法保存完全访问设置");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+    "无法保存完全访问设置",
+  );
   await act(async () => toggle.click());
   expect(toggle.checked).toBe(false);
   expect(fullChoice().disabled).toBe(true);

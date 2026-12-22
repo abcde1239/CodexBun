@@ -288,14 +288,7 @@ export function Home({
   );
   const notice = (
     <>
-      {error &&
-        (workspace === undefined ? (
-          <p role="alert" className="home-error">
-            {error}
-          </p>
-        ) : (
-          <Notification type="error">{error}</Notification>
-        ))}
+      {error && <Notification type="error">{error}</Notification>}
       {bodySearchNotice && <Notification type="warning">{bodySearchNotice}</Notification>}
       {activeRoute && activeRoute.id === unattachedRoute && !activeRoute.threadId && (
         <Notification type="warning">无法添加插件引用。此次仅插入示例文本。</Notification>
@@ -476,9 +469,7 @@ export function Home({
             {(!activeRoute || (activeRoute.pendingText !== undefined && navigationError)) &&
               (navigationError ? (
                 <div>
-                  <p role="alert" className="home-error">
-                    {navigationError}
-                  </p>
+                  <Notification type="error">{navigationError}</Notification>
                   <button type="button" onClick={() => void refresh()}>
                     重新读取对话列表
                   </button>

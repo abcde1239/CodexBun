@@ -240,7 +240,7 @@ export function SidebarThreadActions(props: Props) {
       <h3 id={label}>{messages.headings[mode]}</h3>
       <p id={help}>{messages.confirmation[mode](<bdi>{title}</bdi>)}</p>
       {archiveBlocked && mode !== "restore" && <p role="status">{archiveBlocked}</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && <Notification type="error">{error}</Notification>}
       <footer>
         <button ref={cancel} type="button" disabled={pending} onClick={() => close()}>
           {messages.cancel}

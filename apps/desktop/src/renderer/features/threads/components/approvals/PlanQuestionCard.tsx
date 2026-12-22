@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import "./plan-questions.css";
 import type { QuestionAnswer, QuestionAnswers } from "@codexbun/mobile-protocol/chats";
@@ -233,11 +234,7 @@ export function PlanQuestionCard({
           </div>
         )}
       </fieldset>
-      {error && (
-        <p className="plan-questions-error" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <Notification type="error">{error}</Notification>}
       <div className="plan-questions-actions">
         {questions.length > 1 && (
           <div className="plan-questions-pagination" role="group" aria-label="问题分页">

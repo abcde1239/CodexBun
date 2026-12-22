@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { locale } from "@codexbun/presentation/locale";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { ChevronIcon } from "@renderer/features/app/components/ChevronIcon";
@@ -143,7 +144,7 @@ export function UsagePage({
         {loading && (
           <LoadingSkeleton scene={data ? "control" : "usage"} label={usageMessages.loading} />
         )}
-        {error && <p role="alert">{usageMessages.loadFailed}</p>}
+        {error && <Notification type="error">{usageMessages.loadFailed}</Notification>}
         {data &&
           (samples || latencyCount ? (
             <>

@@ -77,7 +77,7 @@ export function RepositoryActions({
   return (
     <div className="repository-actions">
       <h4>{copy.branchAndRemote}</h4>
-      {readError && <p role="alert">{readError}</p>}
+      {readError && <Notification type="error">{readError}</Notification>}
       {error && (
         <Notification type="error" onClose={() => setError("")}>
           {error}
@@ -257,7 +257,7 @@ function GitHubBrowser({
         />
       )}
       {busy && <LoadingSkeleton scene="resource-list" label={copy.loadingGitHub} />}
-      {error && <p role="alert">{error}</p>}
+      {error && <Notification type="error">{error}</Notification>}
       {rows && (
         <ul>
           {rows.map((entry) => (

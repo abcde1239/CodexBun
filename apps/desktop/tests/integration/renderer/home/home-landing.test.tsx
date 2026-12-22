@@ -115,7 +115,9 @@ test("registry errors override any previously successful empty list; retry is no
 test("workspace uncertainty, registered-but-unselected projects, and browser preview remain distinct", async () => {
   await render({ workspace: undefined, error: "项目状态不可读取" });
   expect(main().textContent).toContain("未能读取当前项目");
-  expect(main().querySelector("[role=alert]")?.textContent).toBe("项目状态不可读取");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toBe(
+    "项目状态不可读取",
+  );
   expect(button()?.textContent).toBe("打开文件夹");
 
   await render({ projects: [project], registeredProjectCount: 1 });

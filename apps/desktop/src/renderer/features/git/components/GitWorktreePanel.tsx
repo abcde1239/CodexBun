@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { gitMessages as copy } from "../locale";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { RepositoryActions } from "./RepositoryActions";
@@ -201,16 +202,22 @@ function WorkspacePanel({
         )}
       </header>
       <div className="git-worktree-content">
-        {mutation && <p role={mutation.phase === "error" ? "alert" : "status"}>{mutation.text}</p>}
+        {mutation && (
+          <Notification type={mutation.phase === "error" ? "error" : "info"}>
+            {mutation.text}
+          </Notification>
+        )}
         {unstage.phase === "working" && <p role="status">{copy.unstaging}</p>}
         {unstage.phase === "done" && <p role="status">{copy.unstagedDone}</p>}
-        {unstage.phase === "failed" && <p role="alert">{copy.unstageUnconfirmed}</p>}
+        {unstage.phase === "failed" && (
+          <Notification type="error">{copy.unstageUnconfirmed}</Notification>
+        )}
         {status.phase === "loading" && (
           <div role="status">
             <LoadingSkeleton scene="changes" label={copy.loadingStatus} />
           </div>
         )}
-        {status.phase === "error" && <p role="alert">{status.message}</p>}
+        {status.phase === "error" && <Notification type="error">{status.message}</Notification>}
         {status.phase === "ready" &&
           (!status.value.isRepository ? (
             <p role="status">{copy.notRepositoryRoot}</p>
@@ -340,7 +347,7 @@ function WorkspacePanel({
                                 )}
                                 {detail.read.phase === "error" && (
                                   <>
-                                    <p role="alert">{detail.read.message}</p>
+                                    <Notification type="error">{detail.read.message}</Notification>
                                     <button
                                       type="button"
                                       aria-disabled={busy}

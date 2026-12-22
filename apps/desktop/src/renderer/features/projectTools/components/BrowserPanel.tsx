@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { messages } from "../locale";
 import { useEffect, useRef, useState } from "react";
 import { sendBrowserTab } from "@renderer/services/projectTools/browserTab";
@@ -167,7 +168,9 @@ export function BrowserPanel({
           }}
         />
       </form>
-      {(error || layoutFailed) && <p role="alert">{error || messages.pageUnavailable}</p>}
+      {(error || layoutFailed) && (
+        <Notification type="error">{error || messages.pageUnavailable}</Notification>
+      )}
       {closed && (
         <button
           type="button"

@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { locale } from "@codexbun/presentation/locale";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type {
@@ -248,11 +249,7 @@ function InboundSession({ workspacePath }: { workspacePath: string }) {
         </>
       )}
       <InboundLog title={messages.taskHistory} rows={history} />
-      {error && (
-        <p role="alert" className="settings-center-error">
-          {error}
-        </p>
-      )}
+      {error && <Notification type="error">{error}</Notification>}
     </section>
   );
 }

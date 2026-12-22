@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { computerApproval as messages } from "../../locale";
 import { useEffect, useId, useRef, useState } from "react";
 import {
@@ -177,7 +178,7 @@ export function ComputerApprovalCard({
         )}
       </div>
       {stopped && <p role="status">{messages.expired}</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && <Notification type="error">{error}</Notification>}
     </section>
   );
 }

@@ -255,7 +255,9 @@ test("an unavailable card cannot send and a rejected submission keeps the answer
   await render(false);
   await click(radio("0"));
   await click(submit());
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain("未能提交答案");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+    "未能提交答案",
+  );
   expect(radio("0").checked).toBe(true);
   expect(submit().disabled).toBe(false);
   await click(submit());

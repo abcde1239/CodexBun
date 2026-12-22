@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { WorktreeCreationSteps } from "@shared/git/localChatWorktree";
@@ -243,7 +244,7 @@ export function ProjectLocation({
               <div className="target-results">
                 {projectsError ? (
                   <>
-                    <p role="alert">{projectsError}</p>
+                    <Notification type="error">{projectsError}</Notification>
                     <button type="button" onClick={() => void refreshProjects()}>
                       重试
                     </button>
