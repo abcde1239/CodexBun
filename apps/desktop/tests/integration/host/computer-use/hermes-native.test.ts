@@ -2410,6 +2410,13 @@ $button.Width = 140
 $button.Height = 70
 $button.BackColor = [Drawing.Color]::DarkBlue
 $button.Add_Click({ $button.BackColor = [Drawing.Color]::SandyBrown; $field.Text = 'Fixture visually changed' })
+$field.Add_TextChanged({
+  $button.AccessibleName = switch -CaseSensitive ($field.Text) {
+    'After Hermes' { 'Fixture input received' }
+    'Fixture visually changed' { 'Fixture click received' }
+    default { 'Fixture unexpected input' }
+  }
+})
 $form.Controls.Add($button)
 $form.Add_Shown({ [Console]::WriteLine($form.Handle.ToInt64()) })
 [Windows.Forms.Application]::Run($form)
@@ -2503,8 +2510,18 @@ $form.Add_Shown({ [Console]::WriteLine($form.Handle.ToInt64()) })
       );
       expect(updated.image).toBeUndefined();
       expect(JSON.parse(updated.text)).toMatchObject({ ok: true, action: "set_value", mode: "ax" });
-      expect(updated.text).toContain("After Hermes");
-      expect((await capture("ax")).text).toContain("After Hermes");
+      // Older drivers can omit the password flag. Verify the fixture's own state
+      // independently of whether the host can safely expose the edit value.
+      function expectFixtureState(snapshot: string, label: string, value: string) {
+        const rows: { role: string; label: string; value?: string }[] =
+          JSON.parse(snapshot).elements;
+        expect(rows).toContainEqual(expect.objectContaining({ role: "Button", label }));
+        const field = rows.find((row) => row.role === "Edit" && row.label === "Fixture input");
+        expect(field).toBeDefined();
+        if (field?.value !== undefined) expect(field.value).toBe(value);
+      }
+      expectFixtureState(updated.text, "Fixture input received", "After Hermes");
+      expectFixtureState((await capture("ax")).text, "Fixture input received", "After Hermes");
       const before = await capture("vision");
       // The fixture defines the button location, so drive pixels without reading an AX element token.
       const { width } = JSON.parse(before.text) as { width: number };
@@ -2517,7 +2534,11 @@ $form.Add_Shown({ [Console]::WriteLine($form.Handle.ToInt64()) })
       const after = await capture("vision");
       expect(after.image).toMatch(/^data:image\/png;base64,/);
       expect(after.image).not.toBe(before.image);
-      expect((await capture("ax")).text).toContain("Fixture visually changed");
+      expectFixtureState(
+        (await capture("ax")).text,
+        "Fixture click received",
+        "Fixture visually changed",
+      );
     } finally {
       native.close();
       lines.close();
