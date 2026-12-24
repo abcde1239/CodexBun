@@ -37,7 +37,10 @@ type ComposerInputProps = {
   placeholder?: string;
   actionsBlocked: boolean;
   allowSubmitWhileBlocked?: boolean;
-  hintId: string;
+  hintId?: string;
+  editorLabel?: string;
+  readOnly?: boolean;
+  disabled?: boolean;
   submitMode: ComposerSubmitMode;
   onEdit: (value: string, caret?: number, inputEvent?: Event) => void;
   attachments: ReactNode;
@@ -62,6 +65,9 @@ export function ComposerInput({
   actionsBlocked,
   allowSubmitWhileBlocked = false,
   hintId,
+  editorLabel,
+  readOnly,
+  disabled,
   submitMode,
   onEdit,
   attachments,
@@ -157,7 +163,7 @@ export function ComposerInput({
         {attachments}
         <div className="composer-input-row">
           <label className="chat-sr-only" htmlFor={id}>
-            {uiText.message}
+            {editorLabel ?? uiText.message}
           </label>
           <div className="composer-text-field" data-inline={hasInline || undefined}>
             {hasInline && (
@@ -209,6 +215,9 @@ export function ComposerInput({
             )}
             <textarea
               ref={editorRef}
+              aria-label={editorLabel}
+              readOnly={readOnly}
+              disabled={disabled}
               id={id}
               aria-describedby={hintId}
               aria-autocomplete={suggestionsEnabled ? "list" : undefined}

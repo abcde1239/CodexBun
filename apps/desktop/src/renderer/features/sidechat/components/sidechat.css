@@ -307,52 +307,74 @@
 .a2a-earlier .sidechat-access {
   margin: 0;
 }
-.a2a-task-panel > .a2a-task-composer {
-  min-inline-size: 0;
-  margin: 0 14px 8px;
+.a2a-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.a2a-main > .turn-workbench {
+  flex-shrink: 1;
+}
+.a2a-main-earlier {
+  display: contents;
+}
+.sidechat-log-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.a2a-task-history-toggle {
+  position: relative;
+}
+.a2a-task-history-toggle > summary {
+  display: grid;
+  place-items: center;
+  list-style: none;
+}
+.a2a-task-history-toggle[open] > summary {
+  background: var(--rail-selected);
+}
+.a2a-task-menu {
+  position: absolute;
+  z-index: 5;
+  inset-inline-end: 0;
+  inset-block-start: calc(100% + 6px);
+  width: min(19rem, 85cqi);
+  max-height: 60dvh;
+  overflow: auto;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-page);
+  box-shadow: 0 6px 24px #0002;
+}
+.a2a-task-menu .a2a-task-history {
+  margin: 8px 0 0;
+}
+.a2a-task-menu .a2a-task-actions {
+  padding: 6px 0 0;
+  justify-content: flex-start;
+}
+.a2a-task-menu button:enabled:hover {
+  background: var(--rail-hover);
 }
 .a2a-task-composer .a2a-delegation-target {
-  display: block;
   color: var(--text-muted);
   overflow-wrap: anywhere;
+  max-height: 6rem;
+  overflow: auto;
+  padding: 4px;
+  font-size: 0.875rem;
 }
-.a2a-task-composer label:not(.settings-center-switch) {
-  margin-block-start: 0;
-}
-.a2a-task-composer textarea {
-  box-sizing: border-box;
-  inline-size: 100%;
-  min-block-size: min(3rem, 16cqh);
-  max-block-size: min(8rem, 24cqh);
-  resize: none;
-  overflow-y: auto;
-  border: 0;
-  padding: 4px 2px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-}
-@supports (field-sizing: content) {
-  .a2a-task-composer textarea {
-    field-sizing: content;
-  }
-}
-.a2a-task-panel .a2a-task-composer textarea:focus-visible {
-  outline: none;
-}
-.a2a-task-composer footer {
-  margin-block-start: 6px;
-}
-.sidechat .a2a-task-composer button.ext-primary:is(:hover, :active):enabled {
-  background: var(--text-primary);
-  color: var(--surface-page);
-}
-.a2a-task-panel[data-main]
-  > :is(.a2a-task-heading, .a2a-task-history-toggle, .a2a-task-actions, .a2a-task-composer),
-.a2a-task-panel[data-main] .a2a-task-content > * {
-  box-sizing: border-box;
-  inline-size: min(calc(100% - 28px), var(--chat-column, 46rem));
-  margin-inline: auto;
+.a2a-recipient {
+  margin-inline-start: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--composer-control-font);
+  color: var(--text-muted);
+  padding-inline: 4px;
 }
 @media (forced-colors: active) {
   .a2a-task-panel > .a2a-task-composer {
@@ -367,18 +389,6 @@
     outline-offset: 2px;
   }
 }
-.a2a-task-content .sidechat-turn > .chat-user-message {
-  inline-size: 88%;
-  align-items: flex-end;
-}
-.a2a-task-content .chat-user-message > .chat-prompt {
-  margin-inline: auto 0;
-  align-self: flex-end;
-  inline-size: fit-content;
-  max-inline-size: 100%;
-  overflow-wrap: anywhere;
-}
-
 .a2a-task-content .a2a-saved-prompt {
   margin: 4px 0 0;
   text-align: end;

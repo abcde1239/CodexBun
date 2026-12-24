@@ -327,11 +327,9 @@ test("model delegation refreshes only the owning parent summary and its open tas
     rows: [{ ...peerTask, state: "unknown", recovered: true, unverified: true, canCheck: true }],
   });
   await notify(a2aScope.parentThreadId);
-  expect(Array.from(externalPanel().querySelectorAll("button"), (b) => b.textContent)).toEqual([
-    "返回父会话",
-    "移除记录",
-    "核对",
-  ]);
+  expect(
+    Array.from(externalPanel().querySelectorAll(".project-bar button"), (b) => b.textContent),
+  ).toEqual(["返回父会话", "移除记录", "核对"]);
   expect(externalPanel().textContent).toContain("上次会话的任务");
   expect(externalPanel().textContent).not.toMatch(/First question|Partial answer/);
   task.mockResolvedValue({
@@ -352,11 +350,9 @@ test("model delegation refreshes only the owning parent summary and its open tas
   expect(externalPanel().textContent).toContain("Saved prompt");
   expect(externalPanel().textContent).toContain("Saved reply");
   expect(externalPanel().querySelector(".a2a-task-composer")).toBeNull();
-  expect(Array.from(externalPanel().querySelectorAll("button"), (b) => b.textContent)).toEqual([
-    "返回父会话",
-    "移除记录",
-    "核对",
-  ]);
+  expect(
+    Array.from(externalPanel().querySelectorAll(".project-bar button"), (b) => b.textContent),
+  ).toEqual(["返回父会话", "移除记录", "核对"]);
   task.mockResolvedValue({
     rows: [
       {
@@ -503,6 +499,22 @@ test("A2A details keep scoped check, stop, continue, and forget actions with the
   await click(externalRows()[0]);
   expect(task.mock.calls.every(([req]) => req.action === "list")).toBe(true);
   const field = externalPanel().querySelector<HTMLTextAreaElement>(".a2a-task-composer textarea")!;
+  expect(
+    externalPanel().querySelector(".chat > .chat-transcript > .chat-column > .chat-turn"),
+  ).not.toBeNull();
+  expect(
+    field.closest(".chat > .chat-composer.composer .composer-input-area .composer-text-field"),
+  ).not.toBeNull();
+  expect(externalPanel().querySelector(".project-bar details")?.hasAttribute("open")).toBe(false);
+  expect(externalPanel().querySelector(".chat > .a2a-task-actions, .a2a-task-heading")).toBeNull();
+  expect(externalPanel().querySelector(".chat-turn > .chat-user-prompt")).not.toBeNull();
+  const menu = externalPanel().querySelector("details")!;
+  await act(async () => menu.querySelector("summary")!.click());
+  expect(menu.open).toBe(true);
+  await act(async () => {
+    menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(menu.open).toBe(false);
   expect(field.getAttribute("aria-label")).toBe("补充输入");
   expect(field.value).toBe("");
   await act(async () => {
@@ -547,11 +559,9 @@ test("A2A details keep scoped check, stop, continue, and forget actions with the
   expect(externalPanel().textContent).toContain("停止待核实");
   expect(externalPanel().textContent).toContain("上次会话的任务");
   expect(externalPanel().textContent).not.toContain("First question");
-  expect(Array.from(externalPanel().querySelectorAll("button"), (b) => b.textContent)).toEqual([
-    "返回父会话",
-    "移除记录",
-    "核对",
-  ]);
+  expect(
+    Array.from(externalPanel().querySelectorAll(".project-bar button"), (b) => b.textContent),
+  ).toEqual(["返回父会话", "移除记录", "核对"]);
   await clickByText(externalPanel(), "移除记录");
   expect(externalPanel().textContent).toContain("已无该 A2A 任务记录");
   expect(externalRows()).toHaveLength(0);

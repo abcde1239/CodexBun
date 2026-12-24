@@ -5,7 +5,7 @@
   initial-value: 16px;
 }
 
-:root[data-conversation-body-size] #main-chat-pane .chat-turn {
+:root[data-conversation-body-size] :is(#main-chat-pane, [data-main-external]) .chat-turn {
   > .chat-prompt {
     font-size: var(--conversation-body-size);
     line-height: 1.6;
@@ -36,7 +36,7 @@
 @container main-conversation (width >= 68.75rem) {
   :root[data-conversation-body-size]
     .project-surfaces[data-tools-open="false"]
-    #main-chat-pane
+    :is(#main-chat-pane, [data-main-external])
     .turn-workbench[data-review-open="false"]
     > .chat[data-established-thread]:not([data-project-home])
     .chat-turn {

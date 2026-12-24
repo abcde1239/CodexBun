@@ -1,5 +1,6 @@
+import { UserMessage } from "@renderer/features/threads/components/messages/UserMessage";
 import { Notification } from "@renderer/features/app/components/Notification";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AgentProfile, AgentRow, AgentScope } from "@shared/conversation/externalAgents";
 import { agentTask } from "@renderer/services/conversations/externalAgents";
 import {
@@ -68,41 +69,33 @@ function TaskHistory({ task, active, blocked = false, main, onReturn }: Props) {
       />
     </nav>
   );
+  const status =
+    detail &&
+    (detail.historical
+      ? messages.savedStatus(externalTaskStatus(detail))
+      : externalTaskStatus(detail));
+  const title = <bdi>{matching?.name ?? name}</bdi>;
   return (
     <section
-      className="sidechat a2a-task-panel"
+      className={main ? "a2a-task-panel a2a-main" : "sidechat a2a-task-panel"}
       data-main={main || undefined}
       aria-label={messages.ariaLabel}
     >
-      <div className="a2a-task-heading">
-        {onReturn && (
-          <button type="button" disabled={!active || blocked} onClick={onReturn}>
-            {messages.returnToParent}
-          </button>
-        )}
-        {matching && <AgentAvatar id={matching.profileId} />}
-        <h2>
-          <bdi>{matching?.name ?? name}</bdi>
-        </h2>
-        <span className="sidechat-access" role="status">
-          A2A
-          {detail
-            ? ` · ${detail.historical ? messages.savedStatus(externalTaskStatus(detail)) : externalTaskStatus(detail)}`
-            : ""}
-        </span>
-      </div>
-      {main && history ? (
-        <details className="a2a-task-history-toggle">
-          <summary>
-            {messages.history} · {group.length}
-          </summary>
+      {!main && (
+        <>
+          <div className="a2a-task-heading">
+            {matching && <AgentAvatar id={matching.profileId} />}
+            <h2>{title}</h2>
+            <span className="sidechat-access" role="status">
+              A2A{status && ` · ${status}`}
+            </span>
+          </div>
           {history}
-        </details>
-      ) : (
-        history
+        </>
       )}
       <TaskDetail
         key={delegationId}
+        header={main ? { title, history, status, onReturn } : undefined}
         scope={scope}
         delegationId={delegationId}
         row={detail}
@@ -115,7 +108,29 @@ function TaskHistory({ task, active, blocked = false, main, onReturn }: Props) {
   );
 }
 
+export function ParentBackIcon({ label }: { label: string }) {
+  return (
+    <>
+      <svg
+        aria-hidden="true"
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      >
+        <path d="M20 12H4m7-7-7 7 7 7" />
+      </svg>
+      <span className="chat-sr-only">{label}</span>
+    </>
+  );
+}
+
 function TaskDetail({
+  header,
   scope,
   delegationId,
   row,
@@ -124,6 +139,7 @@ function TaskDetail({
   disabled: inactive,
   onContinuation,
 }: {
+  header?: { title: ReactNode; history: ReactNode; status?: string; onReturn?: () => void };
   scope: AgentScope;
   delegationId: string;
   row?: AgentRow;
@@ -170,80 +186,106 @@ function TaskDetail({
     }
   }
 
-  return (
+  const promptBubble = (text: string, key: number | "current") =>
+    header ? (
+      <UserMessage messageKey={`a2a:${delegationId}:${key}`} text={text} />
+    ) : (
+      <p className="chat-prompt" dir="auto">
+        {text}
+      </p>
+    );
+  const actions = row && (
+    <footer className="a2a-task-actions">
+      {!running && (
+        <button type="button" disabled={disabled} onClick={() => void control("forget")}>
+          {messages.removeRecord}
+        </button>
+      )}
+      {(pending || (saved && row.recovered)) && row.canCheck && (
+        <button type="button" disabled={disabled} onClick={() => void control("get")}>
+          {messages.check}
+        </button>
+      )}
+      {pending &&
+        !saved &&
+        !row.recovered &&
+        !row.unverified &&
+        (running || row.canCheck) &&
+        !row.cancelRequested && (
+          <button type="button" disabled={disabled} onClick={() => void control("cancel")}>
+            {messages.stop}
+          </button>
+        )}
+    </footer>
+  );
+  const content = (
     <>
       <div
-        className="sidechat-log a2a-task-content"
+        className={header ? "chat-transcript a2a-task-content" : "sidechat-log a2a-task-content"}
         ref={log}
         onScroll={(event) => {
           const node = event.currentTarget;
           following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 32;
         }}
       >
-        {phase === "loading" ? (
-          <LoadingSkeleton scene="chat" label={messages.loading} />
-        ) : !row ? (
-          <p role="status">{messages[phase]}</p>
-        ) : (
-          <>
-            {saved && <p className="sidechat-access">{messages.savedExcerpt}</p>}
-            {!!earlier?.length && (
-              <section className="a2a-earlier" aria-label={messages.earlier}>
-                <p className="sidechat-access">{messages.earlier}</p>
-                {earlier.map((turn, index) => (
-                  <div className="sidechat-turn" key={index}>
-                    {turn.task && <TaskPrompt text={turn.task} />}
-                    {turn.answer && <TaskOutput text={turn.answer} />}
-                    {turn.partial && <p className="sidechat-access">{messages.partialResult}</p>}
-                  </div>
-                ))}
-              </section>
-            )}
-            {prompt && (
-              <div className="sidechat-turn">
-                <TaskPrompt text={prompt} />
-                {savedPrompt && !saved && (
-                  <p className="a2a-saved-prompt sidechat-access">{messages.savedPrompt}</p>
+        <div className={header ? "chat-column" : "sidechat-log-body"}>
+          {phase === "loading" ? (
+            <LoadingSkeleton scene="chat" label={messages.loading} />
+          ) : !row ? (
+            <p role="status">{messages[phase]}</p>
+          ) : (
+            <>
+              {saved && <p className="sidechat-access">{messages.savedExcerpt}</p>}
+              {!!earlier?.length && (
+                <section
+                  className={header ? "a2a-main-earlier" : "a2a-earlier"}
+                  aria-label={messages.earlier}
+                >
+                  {!header && <p className="sidechat-access">{messages.earlier}</p>}
+                  {earlier.map((turn, index) => (
+                    <div className={header ? "chat-turn" : "sidechat-turn"} key={index}>
+                      {turn.task && promptBubble(turn.task, index)}
+                      {turn.answer && <TaskOutput text={turn.answer} />}
+                      {turn.partial && <p className="sidechat-access">{messages.partialResult}</p>}
+                    </div>
+                  ))}
+                </section>
+              )}
+              <div className={header ? "chat-turn" : "sidechat-turn"}>
+                {prompt && (
+                  <>
+                    {promptBubble(prompt, "current")}
+                    {savedPrompt && !saved && (
+                      <p className="a2a-saved-prompt sidechat-access">{messages.savedPrompt}</p>
+                    )}
+                  </>
                 )}
+                {output && <TaskOutput text={output} />}
+                {!hideRecoveredContent && row.result?.truncated && (
+                  <p className="sidechat-access">{messages.partialResult}</p>
+                )}
+                {header &&
+                  pending &&
+                  !saved &&
+                  !row.recovered &&
+                  row.state !== "waiting-auth" &&
+                  row.state !== "waiting-input" && (
+                    <p className="chat-status" role="status">
+                      {externalTaskStatus(row)}
+                    </p>
+                  )}
+                {!saved && row.state === "waiting-auth" && <p>{messages.waitingAuth}</p>}
               </div>
-            )}
-            {output && <TaskOutput text={output} />}
-            {!hideRecoveredContent && row.result?.truncated && (
-              <p className="sidechat-access">{messages.partialResult}</p>
-            )}
-            {!saved && row.state === "waiting-auth" && <p>{messages.waitingAuth}</p>}
-          </>
-        )}
+            </>
+          )}
+        </div>
         {error && (
           <Notification type="error" onClose={() => setError(false)}>
             {messages.operationUnconfirmed}
           </Notification>
         )}
       </div>
-      {row && (
-        <footer className="a2a-task-actions">
-          {!running && (
-            <button type="button" disabled={disabled} onClick={() => void control("forget")}>
-              {messages.removeRecord}
-            </button>
-          )}
-          {(pending || (saved && row.recovered)) && row.canCheck && (
-            <button type="button" disabled={disabled} onClick={() => void control("get")}>
-              {messages.check}
-            </button>
-          )}
-          {pending &&
-            !saved &&
-            !row.recovered &&
-            !row.unverified &&
-            (running || row.canCheck) &&
-            !row.cancelRequested && (
-              <button type="button" disabled={disabled} onClick={() => void control("cancel")}>
-                {messages.stop}
-              </button>
-            )}
-        </footer>
-      )}
+      {!header && actions}
       {continuationAllowed && profile && (
         <InlineDelegationComposer
           scope={scope}
@@ -260,15 +302,70 @@ function TaskDetail({
       )}
     </>
   );
-}
-
-function TaskPrompt({ text }: { text: string }) {
+  if (!header) return content;
   return (
-    <div className="chat-user-message">
-      <p className="chat-prompt" dir="auto">
-        {text}
-      </p>
-    </div>
+    <>
+      <header className="project-bar">
+        {header.onReturn && (
+          <button
+            type="button"
+            className="project-tools-toggle"
+            disabled={inactive}
+            title={messages.returnToParent}
+            onClick={header.onReturn}
+          >
+            <ParentBackIcon label={messages.returnToParent} />
+          </button>
+        )}
+        <h1 className="workspace-title" dir="auto">
+          {header.title}
+        </h1>
+        <div className="project-bar-actions">
+          {(row || header.history) && (
+            <details
+              className="a2a-task-history-toggle"
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget))
+                  event.currentTarget.open = false;
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.stopPropagation();
+                  event.currentTarget.open = false;
+                  event.currentTarget.querySelector("summary")?.focus();
+                }
+              }}
+            >
+              <summary aria-label={messages.ariaLabel} title={messages.ariaLabel}>
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <circle cx="5" cy="12" r="1.7" />
+                  <circle cx="12" cy="12" r="1.7" />
+                  <circle cx="19" cy="12" r="1.7" />
+                </svg>
+              </summary>
+              <div className="a2a-task-menu">
+                <span className="sidechat-access" role="status">
+                  A2A · {header.status}
+                </span>
+                {header.history}
+                {actions}
+              </div>
+            </details>
+          )}
+        </div>
+      </header>
+      <div className="turn-workbench" data-review-open="false">
+        <section className="chat" data-established-thread="true">
+          {content}
+        </section>
+      </div>
+    </>
   );
 }
 

@@ -1,5 +1,8 @@
 import type { ExternalTaskRoute } from "@renderer/features/externalAgents/ExternalChildren";
-import { ExternalTaskPanel } from "@renderer/features/sidechat/components/ExternalTaskPanel";
+import {
+  ExternalTaskPanel,
+  ParentBackIcon,
+} from "@renderer/features/sidechat/components/ExternalTaskPanel";
 import { AskInSideChat } from "@renderer/interactions/selection/TextSelection";
 import { Notification } from "@renderer/features/app/components/Notification";
 import { threadSummary as summaryLabels } from "../../threads/locale";
@@ -642,7 +645,7 @@ export function ProjectWorkbench({
                   disabled={busy || projectSelectionPending || Boolean(navigationLock)}
                   onClick={() => void onActivate(childParent, { reportError: true })}
                 >
-                  返回父会话
+                  <ParentBackIcon label="返回父会话" />
                 </button>
               )}
               {threadActions}

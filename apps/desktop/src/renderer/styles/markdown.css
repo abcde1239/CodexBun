@@ -127,7 +127,7 @@
 }
 
 /* Main transcript only: preserve marker space and distinguish nested blocks at reading zoom. */
-:where(#main-chat-pane .chat-reply) .message-markdown {
+:where(:is(#main-chat-pane, [data-main-external]) .chat-reply) .message-markdown {
   > p + p {
     margin-block-start: 1em;
   }
@@ -169,7 +169,10 @@
 }
 
 @media (forced-colors: active) {
-  :where(#main-chat-pane .chat-reply) .message-markdown :not(pre) > code {
+  :where(:is(#main-chat-pane, [data-main-external]) .chat-reply)
+    .message-markdown
+    :not(pre)
+    > code {
     border-color: CanvasText;
   }
 }

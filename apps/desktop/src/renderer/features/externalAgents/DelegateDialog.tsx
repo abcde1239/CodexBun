@@ -1,3 +1,6 @@
+import { ComposerInput } from "../composer/components/ComposerInput";
+import { ComposerSendIcon } from "../composer/components/controls/ComposerSendIcon";
+import { useComposerSubmitPreference } from "../settings/preferences/composerSubmitPreference";
 import { fitsAgentText } from "../../../shared/conversation/agentText.ts";
 import { Notification } from "@renderer/features/app/components/Notification";
 import { useState, useRef, useEffect, useLayoutEffect } from "react";
@@ -81,6 +84,7 @@ function DelegationForm({
   const [busy, setBusy] = useState(false);
   const [error, fail] = useState("");
   const inline = label !== undefined;
+  const { mode: submitMode } = useComposerSubmitPreference();
   const locked = disabled || busy;
   useLayoutEffect(() => {
     if (ticket && !disabled && formRef.current?.contains(document.activeElement))
@@ -152,38 +156,131 @@ function DelegationForm({
     }
   }
   const expanded = (ticket ? preview : text).length > 2000;
-  const content = (
-    <>
-      {!inline && (
-        <div className="ext-row">
-          <AgentAvatar id={profile.id} />
-          <strong>
+  if (inline)
+    return (
+      <form
+        className="chat-composer composer a2a-task-composer"
+        aria-label={label}
+        ref={formRef}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <ComposerInput
+          editorRef={field}
+          editorLabel={label}
+          readOnly={!!ticket || busy}
+          disabled={disabled}
+          actionsBlocked={locked || !!ticket}
+          projectPaths={[]}
+          draft={ticket ? preview : text}
+          onEdit={(value) => {
+            if (!ticket && !locked) {
+              fail("");
+              edit(value);
+            }
+          }}
+          submitMode={submitMode}
+          attachments={
+            ticket && (
+              <div className="a2a-delegation-target">
+                {messages.previewText} · <bdi>{profile.address}</bdi>
+              </div>
+            )
+          }
+          leadingAction={
+            ticket && (
+              <button
+                type="button"
+                disabled={locked}
+                title={messages.edit}
+                aria-label={messages.edit}
+                onClick={() => {
+                  setTicket(undefined);
+                  field.current?.focus();
+                }}
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M15 5l4 4M4 20l4-1L20 7a2.83 2.83 0 0 0-4-4L4 15z" />
+                </svg>
+              </button>
+            )
+          }
+        >
+          <span className="a2a-recipient">
             <bdi>{profile.name}</bdi>
-          </strong>
-          <span className="ext-badge">{experimental}</span>
-        </div>
-      )}
-      {(!inline || ticket) && <bdi className="a2a-delegation-target">{profile.address}</bdi>}
+          </span>
+          <button
+            key={ticket ? "confirm" : "preview"}
+            type="submit"
+            className="composer-action is-send"
+            title={ticket ? messages.confirmSend : messages.previewTask}
+            disabled={locked || !text.trim()}
+          >
+            <span className="chat-sr-only">
+              {ticket ? messages.confirmSend : messages.previewTask}
+            </span>
+            {busy ? (
+              <span className="composer-action-spinner" aria-hidden="true" />
+            ) : ticket ? (
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m5 12 5 5 9-10" />
+              </svg>
+            ) : (
+              <ComposerSendIcon />
+            )}
+          </button>
+        </ComposerInput>
+        {error && <Notification type="error">{error}</Notification>}
+      </form>
+    );
+  return (
+    <dialog
+      className="ext-agents ext-dialog"
+      aria-label={messages.title}
+      data-expanded={expanded}
+      ref={dialogRef}
+      onKeyDown={(event) => event.stopPropagation()}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!inFlight.current) onCancel?.();
+      }}
+    >
+      <div className="ext-row">
+        <AgentAvatar id={profile.id} />
+        <strong>
+          <bdi>{profile.name}</bdi>
+        </strong>
+        <span className="ext-badge">{experimental}</span>
+      </div>
+      <bdi className="a2a-delegation-target">{profile.address}</bdi>
       <label>
         {ticket ? messages.previewText : (label ?? messages.taskContent)}
         <textarea
           ref={field}
           aria-label={label ?? messages.taskContent}
           spellCheck={false}
-          onKeyDown={(event) => {
-            if (
-              !inline ||
-              event.key !== "Enter" ||
-              event.nativeEvent.isComposing ||
-              event.keyCode === 229
-            )
-              return;
-            event.stopPropagation();
-            if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
-            event.preventDefault();
-            // Preview only. Holding Enter must never approve an external dispatch.
-            if (!ticket && !event.repeat) void submit();
-          }}
           readOnly={!!ticket || busy}
           disabled={disabled}
           value={ticket ? preview : text}
@@ -219,43 +316,14 @@ function DelegationForm({
           </button>
         )}
         <button
-          key={inline ? (ticket ? "confirm" : "preview") : "modal-submit"}
-          type={inline ? "submit" : "button"}
+          type="button"
           className="ext-primary"
           disabled={locked || !text.trim() || incomplete}
-          onClick={inline ? undefined : () => void submit()}
+          onClick={() => void submit()}
         >
           {ticket ? messages.confirmSend : messages.previewTask}
         </button>
       </footer>
-    </>
-  );
-  return inline ? (
-    <form
-      className="ext-agents a2a-task-composer composer-input-area"
-      aria-label={label}
-      data-expanded={expanded}
-      ref={formRef}
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit();
-      }}
-    >
-      {content}
-    </form>
-  ) : (
-    <dialog
-      className="ext-agents ext-dialog"
-      aria-label={messages.title}
-      data-expanded={expanded}
-      ref={dialogRef}
-      onKeyDown={(event) => event.stopPropagation()}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!inFlight.current) onCancel?.();
-      }}
-    >
-      {content}
     </dialog>
   );
 }
