@@ -1,3 +1,4 @@
+import { typeScale } from "../../shared/theme/cardStyles";
 import { FileBadge } from "../resources/FileBadge";
 import { useEffect, useState } from "react";
 import { Image } from "expo-image";
@@ -111,16 +112,20 @@ function MessageAttachment({
   const label = (
     <>
       {image ? (
-        <Icon name="image-outline" size={16} color={c.soft} />
+        <Icon name="image-outline" size={20} color={c.blue} />
       ) : (
         <FileBadge name={name} size={26} />
       )}
       <View style={{ flexShrink: 1 }}>
-        <Text numberOfLines={2} style={{ color: c.ink }}>
+        <Text
+          numberOfLines={2}
+          ellipsizeMode="middle"
+          style={{ color: c.ink, ...typeScale.detail }}
+        >
           {name}
         </Text>
         {bytes !== undefined && (
-          <Text style={{ color: c.soft, fontSize: 12 }}>{attachmentSizeLabel(bytes)}</Text>
+          <Text style={{ color: c.soft, ...typeScale.caption }}>{attachmentSizeLabel(bytes)}</Text>
         )}
       </View>
     </>
@@ -133,6 +138,7 @@ function MessageAttachment({
     minHeight: 48,
     maxWidth: 190,
     paddingHorizontal: 10,
+    paddingVertical: 6,
     backgroundColor: c.fill,
   };
   if (!source && !(preview && openFile))
@@ -162,7 +168,7 @@ function MessageAttachment({
         onPress={() => (source ? setOpen(true) : preview && openFile?.(preview))}
         style={({ pressed }) => [
           style,
-          source && { paddingHorizontal: 0, overflow: "hidden" },
+          source && { paddingHorizontal: 0, paddingVertical: 0, overflow: "hidden" },
           pressed && { opacity: 0.75 },
         ]}
       >
@@ -180,8 +186,8 @@ function MessageAttachment({
         )}
       </ControlPressable>
       {open && source && (
-        <MotionModal visible onRequestClose={() => setOpen(false)} animationType="slide">
-          <SafeAreaView style={{ flex: 1, backgroundColor: c.page }}>
+        <MotionModal visible transparent onRequestClose={() => setOpen(false)} animationType="fade">
+          <SafeAreaView style={{ flex: 1, backgroundColor: c.viewer }}>
             <Header title={name} back={() => setOpen(false)} />
             <Image
               source={{ uri: source }}

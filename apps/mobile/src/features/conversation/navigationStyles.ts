@@ -1,10 +1,11 @@
+import { typeScale } from "../../shared/theme/cardStyles";
 import { StyleSheet } from "react-native";
 
 export const navigationStyles = StyleSheet.create({
   heading: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, minHeight: 52 },
   headingText: { flex: 1, minWidth: 90, gap: 3 },
-  title: { fontSize: 24, fontWeight: "700" },
-  count: { fontSize: 14, lineHeight: 20 },
+  title: { fontSize: 22, lineHeight: 30, fontWeight: "600" },
+  count: { ...typeScale.detail },
   drawerHeader: {
     flexDirection: "row",
     alignItems: "center",

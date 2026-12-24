@@ -1,3 +1,4 @@
+import { accents, typeScale } from "../../shared/theme/cardStyles";
 import { useReducedMotion } from "../../shared/ui/MotionPreferences";
 import { useEffect, useRef } from "react";
 import { Animated, Text, View } from "react-native";
@@ -50,14 +51,22 @@ export function ResponseStatus({ status, label }: { status: Status; label?: stri
                 width: 5,
                 height: 5,
                 borderRadius: 3,
-                backgroundColor: c.soft,
+                backgroundColor: c.blue,
                 opacity: pulse,
               }}
             />
           ))}
         </View>
       )}
-      <Text style={{ color: c.soft, fontSize: 13 }}>{label ?? labels[status]}</Text>
+      <Text
+        style={{
+          color: status === "completed" ? accents(c.dark).green.ink : c.soft,
+          flexShrink: 1,
+          ...typeScale.detail,
+        }}
+      >
+        {label ?? labels[status]}
+      </Text>
     </View>
   );
 }

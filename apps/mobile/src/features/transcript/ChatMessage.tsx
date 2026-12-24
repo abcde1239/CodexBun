@@ -1,3 +1,4 @@
+import { accents, typeScale } from "../../shared/theme/cardStyles";
 import { stableMarkdownEnd } from "./streamingMarkdown";
 import { MotionModal } from "../../shared/ui/MotionPreferences";
 import { Fragment, memo, useMemo, useState } from "react";
@@ -102,7 +103,8 @@ export const ChatMessage = memo(function ChatMessage({
       return;
     }
   }, [prefix]);
-  const base = { color: c.ink, fontSize: 16, lineHeight: 25 };
+  const tone = accents(c.dark);
+  const base = { color: c.ink, ...typeScale.reading };
   const codeStyle = { fontFamily: "monospace", backgroundColor: c.fill };
   const copyLabel = truncated
     ? transcriptMessages.copyVisibleText
@@ -232,10 +234,13 @@ export const ChatMessage = memo(function ChatMessage({
           >
             <Icon name="globe" color={c.blue} size={22} />
             <View style={{ flex: 1, gap: 2 }}>
-              <Text numberOfLines={2} style={{ fontSize: 15, fontWeight: "500", color: c.ink }}>
+              <Text
+                numberOfLines={2}
+                style={{ ...typeScale.body, fontWeight: "500", color: c.ink }}
+              >
                 {bare ? target.host : title}
               </Text>
-              <Text numberOfLines={1} style={{ fontSize: 13, color: c.soft }}>
+              <Text numberOfLines={1} style={{ ...typeScale.caption, color: c.soft }}>
                 {bare ? target.href : target.host}
               </Text>
             </View>
@@ -397,7 +402,7 @@ export const ChatMessage = memo(function ChatMessage({
       }
       case "strong":
         return (
-          <Text key={key} style={{ fontWeight: "700" }}>
+          <Text key={key} style={{ fontWeight: "600" }}>
             {node.children.map(inline)}
           </Text>
         );
@@ -433,7 +438,7 @@ export const ChatMessage = memo(function ChatMessage({
                 node.type === "heading" && {
                   fontSize: size,
                   lineHeight: size * 1.5,
-                  fontWeight: "700",
+                  fontWeight: "600",
                 },
               ],
               node.type === "heading" ? true : undefined,
@@ -445,7 +450,7 @@ export const ChatMessage = memo(function ChatMessage({
         return (
           <View
             key={key}
-            style={{ borderLeftWidth: 3, borderColor: c.line, paddingLeft: 12, gap: 8 }}
+            style={{ borderLeftWidth: 3, borderColor: tone.purple.ink, paddingLeft: 12, gap: 8 }}
           >
             {node.children.map(block)}
           </View>
@@ -456,7 +461,13 @@ export const ChatMessage = memo(function ChatMessage({
         return (
           <View
             key={key}
-            style={{ backgroundColor: c.fill, borderRadius: 10, padding: 12, gap: 6 }}
+            style={{
+              backgroundColor: c.fill,
+              borderRadius: 14,
+              paddingHorizontal: 12,
+              paddingBottom: 12,
+              minWidth: 0,
+            }}
           >
             <View
               style={{
@@ -465,7 +476,12 @@ export const ChatMessage = memo(function ChatMessage({
                 justifyContent: "space-between",
               }}
             >
-              <Text style={{ color: c.soft }}>{node.lang}</Text>
+              <Text
+                numberOfLines={1}
+                style={{ ...typeScale.caption, flexShrink: 1, color: tone.purple.ink }}
+              >
+                {node.lang}
+              </Text>
               <ControlPressable
                 accessibilityRole="button"
                 accessibilityLabel={transcriptMessages.copyCode}
@@ -481,7 +497,7 @@ export const ChatMessage = memo(function ChatMessage({
               </ControlPressable>
             </View>
             <ScrollView horizontal>
-              <Text selectable style={[base, codeStyle]}>
+              <Text selectable style={[base, typeScale.code]}>
                 {node.value}
               </Text>
             </ScrollView>
@@ -508,22 +524,34 @@ export const ChatMessage = memo(function ChatMessage({
         );
       case "table":
         return (
-          <ScrollView key={key} horizontal>
-            <View>
+          <ScrollView key={key} horizontal contentContainerStyle={{ flexGrow: 1 }}>
+            <View style={{ flexGrow: 1 }}>
               {node.children.map((row, i) => (
                 <View
                   key={i}
-                  style={{ flexDirection: "row", backgroundColor: i === 0 ? c.fill : c.page }}
+                  style={{
+                    flexDirection: "row",
+                    backgroundColor: i === 0 ? tone.blue.fill : c.page,
+                  }}
                 >
                   {row.children.map((cell, j) => (
                     <View
                       key={j}
-                      style={{ width: 161, padding: 8, borderWidth: 0.5, borderColor: c.line }}
+                      style={{
+                        flexGrow: 1,
+                        flexBasis: 132,
+                        minWidth: 132,
+                        padding: 8,
+                        borderWidth: 0.5,
+                        borderColor: c.line,
+                      }}
                     >
                       {renderPhrasing(cell.children, [
                         base,
                         {
-                          fontWeight: i === 0 ? "700" : "400",
+                          ...typeScale.detail,
+                          color: i === 0 ? tone.blue.ink : c.ink,
+                          fontWeight: i === 0 ? "600" : "400",
                           textAlign: node.align?.[j] ?? "left",
                         },
                       ])}
@@ -581,11 +609,11 @@ export const ChatMessage = memo(function ChatMessage({
           style={
             user
               ? [userBubbleStyles.frame, userBubbleStyles.insets, { backgroundColor: c.bubble }]
-              : { gap: 9 }
+              : { gap: 12 }
           }
         >
           {plan && (
-            <Text accessibilityRole="header" selectable style={[base, { fontWeight: "700" }]}>
+            <Text accessibilityRole="header" selectable style={[base, { fontWeight: "600" }]}>
               {transcriptMessages.suggestedPlan}
             </Text>
           )}

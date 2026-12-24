@@ -1,3 +1,4 @@
+import { typeScale } from "../../shared/theme/cardStyles";
 import { MotionModal } from "../../shared/ui/MotionPreferences";
 import { LoadingSkeleton } from "../../shared/ui/LoadingSkeleton";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
@@ -45,8 +46,15 @@ export function LinkedFilePreview({
     };
   }, [load, link]);
   return (
-    <MotionModal visible onRequestClose={close} animationType="slide">
-      <SafeAreaView style={{ flex: 1, backgroundColor: c.page }}>
+    <MotionModal
+      visible
+      transparent
+      onRequestClose={close}
+      animationType={link.image ? "fade" : "slide"}
+    >
+      <SafeAreaView
+        style={{ flex: 1, backgroundColor: file && "imageUrl" in file ? c.viewer : c.page }}
+      >
         <Header title={file?.relativePath ?? resourcesMessages.filePreview} back={close} />
         {failed ? (
           <Text accessibilityRole="alert" style={{ padding: 16, color: c.soft }}>
@@ -88,7 +96,7 @@ export function FilePreviewText({
   const lines = file.text.split("\n");
   const start = Math.min((file?.line ?? 1) - 1, Math.max(0, lines.length - 1));
   const end = Math.min(file?.endLine ?? file?.line ?? lines.length, lines.length);
-  const textStyle = { fontFamily: file.document ? undefined : "monospace", color: c.ink };
+  const textStyle = { ...(file.document ? typeScale.reading : typeScale.code), color: c.ink };
   return (
     <ScrollView ref={scroll} contentContainerStyle={{ padding: 16 }}>
       {start > 0 && (

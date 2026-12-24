@@ -1,3 +1,4 @@
+import { typeScale } from "../shared/theme/cardStyles";
 import { SettingsCenter, type SettingsPage } from "../features/settings/SettingsCenter";
 import { MotionPreferences } from "../shared/ui/MotionPreferences";
 import { ProtocolMismatch, RetryLater } from "../infrastructure/relay/retry";
@@ -677,14 +678,14 @@ function Companion() {
 const styles = StyleSheet.create({
   welcome: { flexGrow: 1, justifyContent: "center", alignItems: "center", padding: 28 },
   welcomeColumn: { width: "100%", maxWidth: 320, alignItems: "center", gap: 14 },
-  heroTitle: { fontSize: 32, fontWeight: "700", textAlign: "center" },
-  lead: { maxWidth: 292, fontSize: 16, lineHeight: 25, textAlign: "center" },
+  heroTitle: { fontSize: 30, lineHeight: 38, fontWeight: "600", textAlign: "center" },
+  lead: { maxWidth: 292, ...typeScale.reading, textAlign: "center" },
   heroAction: { width: "100%", maxWidth: 240, marginTop: 12 },
   card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 20, paddingVertical: 4 },
   connection: { paddingHorizontal: 20, paddingVertical: 22, gap: 14 },
   scanIllustration: { width: 56, height: 56, borderRadius: 16, alignSelf: "center" },
-  cardTitle: { fontSize: 23, fontWeight: "700" },
-  hint: { fontSize: 14, lineHeight: 22 },
+  cardTitle: { fontSize: 22, lineHeight: 30, fontWeight: "600" },
+  hint: { ...typeScale.detail },
   address: { padding: 12, gap: 3, borderRadius: 12 },
   deviceStatus: {
     alignSelf: "flex-start",

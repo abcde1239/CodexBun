@@ -1,3 +1,4 @@
+import { typeScale } from "../../shared/theme/cardStyles";
 import { ControlPressable, usePalette } from "../../shared/ui/Controls";
 import { StyleSheet, Text, View } from "react-native";
 import { projectsMessages } from "../../shared/messages/projects";
@@ -19,11 +20,11 @@ export function ReceiptStatusRow({
   return (
     <View testID="receipt-status" style={[s.receiptStatus, { backgroundColor: c.fill }]}>
       <View style={s.receiptStatusCopy}>
-        <Text accessibilityLiveRegion="polite" style={{ color: c.ink, fontSize: 13 }}>
+        <Text accessibilityLiveRegion="polite" style={{ color: c.ink, ...typeScale.detail }}>
           {label}
         </Text>
         {!!detail && (
-          <Text accessibilityLiveRegion="polite" style={{ color: c.soft, fontSize: 12 }}>
+          <Text accessibilityLiveRegion="polite" style={{ color: c.soft, ...typeScale.caption }}>
             {detail}
           </Text>
         )}
@@ -35,9 +36,7 @@ export function ReceiptStatusRow({
         onPress={onCheck}
         style={({ pressed }) => [s.receiptStatusAction, pressed && { backgroundColor: c.tint }]}
       >
-        <Text style={{ color: c.blue, fontSize: 13, fontWeight: "600" }}>
-          {projectsMessages.verifyStatus}
-        </Text>
+        <Text style={{ color: c.blue, ...typeScale.caption }}>{projectsMessages.verifyStatus}</Text>
       </ControlPressable>
       {onFinish && (
         <ControlPressable
@@ -47,7 +46,7 @@ export function ReceiptStatusRow({
           onPress={onFinish}
           style={({ pressed }) => [s.receiptStatusAction, pressed && { backgroundColor: c.tint }]}
         >
-          <Text style={{ color: c.ink, fontSize: 13, fontWeight: "600" }}>
+          <Text style={{ color: c.ink, ...typeScale.caption }}>
             {busy ? projectsMessages.verifying : projectsMessages.stopTracking}
           </Text>
         </ControlPressable>

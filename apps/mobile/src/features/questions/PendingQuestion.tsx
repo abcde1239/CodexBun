@@ -1,3 +1,4 @@
+import { accents, typeScale } from "../../shared/theme/cardStyles";
 import { useState } from "react";
 import { Keyboard, StyleSheet, Text, TextInput, View } from "react-native";
 import type {
@@ -51,15 +52,23 @@ function QuestionOption({
   onPress: () => void;
 }) {
   const c = usePalette();
+  const blue = accents(c.dark).blue;
   return (
     <ControlPressable
+      focusIndicator="fill"
       accessibilityRole={multiSelect ? "checkbox" : "radio"}
       accessibilityLabel={label}
       accessibilityHint={description || undefined}
+      aria-checked={selected}
       accessibilityState={{ checked: selected, disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.option, (selected || pressed) && { backgroundColor: c.tint }]}
+      style={({ pressed }) => [
+        styles.option,
+        selected && { backgroundColor: blue.fill },
+        pressed && { backgroundColor: c.tint },
+        disabled && { opacity: 0.65 },
+      ]}
     >
       {!compact && (
         <Text importantForAccessibility="no" style={[styles.optionNumber, { color: c.soft }]}>
@@ -67,11 +76,9 @@ function QuestionOption({
         </Text>
       )}
       <View style={styles.optionCopy}>
-        <Text style={[styles.optionLabel, compact && styles.clarifyOptionLabel, { color: c.ink }]}>
-          {label}
-        </Text>
+        <Text style={[styles.optionLabel, { color: selected ? blue.ink : c.ink }]}>{label}</Text>
         {!compact && !!description && (
-          <Text style={{ color: c.soft, fontSize: 13 }}>{description}</Text>
+          <Text style={{ color: c.soft, ...typeScale.detail }}>{description}</Text>
         )}
       </View>
       <View importantForAccessibility="no" style={styles.checkSlot}>
@@ -97,8 +104,11 @@ function CustomAnswer({
   onChange: (value: string) => void;
 }) {
   const c = usePalette();
+  const [focused, setFocused] = useState(false);
   return (
     <TextInput
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       accessibilityLabel={questionsMessages.customAnswer(label)}
       accessibilityState={{ disabled }}
       placeholder={placeholder ?? questionsMessages.answerPlaceholder}
@@ -112,7 +122,7 @@ function CustomAnswer({
       maxLength={4096}
       value={value}
       onChangeText={onChange}
-      style={[styles.input, { color: c.ink, backgroundColor: c.fill }]}
+      style={[styles.input, { color: c.ink, backgroundColor: focused ? c.tint : c.fill }]}
     />
   );
 }
@@ -204,7 +214,7 @@ export function PendingQuestion({
   }
 
   const remainingLabel = remaining > 0 && (
-    <Text style={{ color: c.soft, fontSize: 12 }}>
+    <Text style={{ color: c.soft, ...typeScale.caption }}>
       {questionsMessages.remainingGroups(remaining)}
     </Text>
   );
@@ -242,7 +252,7 @@ export function PendingQuestion({
           heading
         ) : (
           <View style={styles.topCopy}>
-            <Text style={{ color: c.soft, fontSize: 12 }}>
+            <Text style={{ color: accents(c.dark).purple.ink, ...typeScale.caption }}>
               {row.mode === "plan" ? questionsMessages.planHeader(header) : header}
             </Text>
             {remainingLabel}
@@ -287,7 +297,7 @@ export function PendingQuestion({
         {showCustom && (
           <>
             {!isClarify && options.length > 0 && (
-              <Text style={{ color: c.soft, fontSize: 12 }}>{questionsMessages.other}</Text>
+              <Text style={{ color: c.soft, ...typeScale.caption }}>{questionsMessages.other}</Text>
             )}
             <CustomAnswer
               placeholder={
@@ -348,10 +358,12 @@ export function PendingQuestion({
           }}
           style={({ pressed }) => [styles.action, pressed && { opacity: 0.78 }]}
         >
-          <View style={[styles.pill, { backgroundColor: actionDisabled ? c.fill : c.send }]}>
+          <View
+            style={[styles.pill, { backgroundColor: actionDisabled ? c.fill : c.composerSend }]}
+          >
             <Text
               style={{
-                color: actionDisabled ? c.soft : c.sendInk,
+                color: actionDisabled ? c.soft : c.composerSendInk,
                 fontSize: 14,
                 fontWeight: "600",
                 textAlign: "center",
@@ -370,10 +382,9 @@ const styles = StyleSheet.create({
   card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 12, gap: 8 },
   top: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4 },
   topCopy: { flex: 1, minWidth: 0, gap: 2 },
-  title: { fontSize: 16, fontWeight: "600" },
-  clarifyTitle: { flex: 1, minWidth: 0, fontSize: 18, fontWeight: "700" },
-  optionLabel: { fontSize: 15, fontWeight: "600" },
-  clarifyOptionLabel: { fontWeight: "500" },
+  title: { ...typeScale.title, fontWeight: "600" },
+  clarifyTitle: { flex: 1, minWidth: 0, ...typeScale.heading },
+  optionLabel: { ...typeScale.body, fontWeight: "500" },
   pagination: { flexDirection: "row", alignItems: "center", flexShrink: 0 },
   arrow: {
     width: 48,
@@ -392,7 +403,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    borderRadius: 8,
+    borderRadius: 12,
   },
   optionNumber: { minWidth: 20, textAlign: "right", fontSize: 13, fontVariant: ["tabular-nums"] },
   optionCopy: { flex: 1, minWidth: 0, gap: 2 },
@@ -420,11 +431,13 @@ const styles = StyleSheet.create({
     transform: [{ translateY: -1.5 }, { rotate: "45deg" }],
   },
   input: {
+    ...typeScale.body,
     minHeight: 64,
     maxHeight: 144,
     borderWidth: 0,
     outlineWidth: 0,
-    borderRadius: 8,
+    outlineStyle: "solid",
+    borderRadius: 12,
     padding: 10,
     textAlignVertical: "top",
   },

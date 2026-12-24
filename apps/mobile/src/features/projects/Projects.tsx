@@ -1,3 +1,4 @@
+import { PageTransition } from "../../shared/ui/MotionPreferences";
 import { ActivitySheet } from "../activity/ActivitySheet";
 import { activityRows } from "../activity/activityRows";
 import type { DevicePermissions, Binding } from "@codexbun/mobile-protocol/pairing";
@@ -595,7 +596,10 @@ export function Projects({
     );
   }
   return (
-    <View style={{ flex: 1, backgroundColor: c.page }}>
+    <PageTransition
+      route={JSON.stringify([project, thread, newThread])}
+      style={{ flex: 1, backgroundColor: c.page }}
+    >
       {newThread && p ? (
         <NewThreadDraft
           key={p.id}
@@ -830,6 +834,6 @@ export function Projects({
           />
         </>
       )}
-    </View>
+    </PageTransition>
   );
 }

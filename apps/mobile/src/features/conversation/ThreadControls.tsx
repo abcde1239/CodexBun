@@ -1,3 +1,4 @@
+import { typeScale } from "../../shared/theme/cardStyles";
 import { MotionModal } from "../../shared/ui/MotionPreferences";
 import { useState } from "react";
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -152,7 +153,7 @@ export function ThreadOptions({
                 {modelName}
               </Text>
               {!!effort && (
-                <Text numberOfLines={1} style={{ color: c.soft, fontSize: 12 }}>
+                <Text numberOfLines={1} style={{ color: c.soft, ...typeScale.caption }}>
                   {effortName}
                 </Text>
               )}
@@ -433,7 +434,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   modelName: { flexShrink: 1, fontSize: 13, fontWeight: "600" },
-  permissionName: { flexShrink: 1, fontSize: 12 },
+  permissionName: { flexShrink: 1, ...typeScale.caption },
   overlay: { flex: 1, justifyContent: "flex-end", alignItems: "center" },
   scrim: { backgroundColor: "rgba(0,0,0,0.34)" },
   sheet: {
@@ -446,7 +447,7 @@ const styles = StyleSheet.create({
   },
   handle: { width: 30, height: 4, borderRadius: 2, alignSelf: "center" },
   header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 2 },
-  heading: { flex: 1, minWidth: 0, fontSize: 19, fontWeight: "700", paddingStart: 6 },
+  heading: { flex: 1, minWidth: 0, ...typeScale.heading, paddingStart: 6 },
   scroll: { flexGrow: 0, flexShrink: 1 },
   content: { paddingHorizontal: 14, paddingTop: 4, paddingBottom: 14, gap: 10 },
   group: { borderRadius: 16, padding: 4, gap: 2 },
@@ -460,6 +461,6 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   optionText: { flex: 1, minWidth: 0, gap: 2 },
-  check: { minWidth: 20, fontSize: 17, fontWeight: "700", textAlign: "center" },
+  check: { minWidth: 20, fontSize: 17, fontWeight: "600", textAlign: "center" },
   help: { fontSize: 13, lineHeight: 19, paddingHorizontal: 6 },
 });

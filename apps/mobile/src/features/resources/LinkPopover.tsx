@@ -1,3 +1,4 @@
+import { typeScale } from "../../shared/theme/cardStyles";
 import { useState } from "react";
 import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { showActionFeedback } from "../../platform/actionFeedback";
@@ -68,7 +69,7 @@ export function LinkPopover({
             style={{ flex: 1, maxHeight: height ? Math.max(48, height / 2 - 56) : 160 }}
             contentContainerStyle={{ paddingVertical: 12 }}
           >
-            <Text selectable style={{ color: c.ink, fontSize: 14, lineHeight: 21 }}>
+            <Text selectable style={{ color: c.ink, ...typeScale.detail }}>
               {path}
             </Text>
           </ScrollView>

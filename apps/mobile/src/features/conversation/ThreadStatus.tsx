@@ -1,3 +1,4 @@
+import { typeScale } from "../../shared/theme/cardStyles";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -12,11 +13,12 @@ import {
   permissionLabels,
   threadControlsMessages as messages,
 } from "../../shared/messages/threadControls";
-import { IconButton, usePalette } from "../../shared/ui/Controls";
+import { ControlPressable, Icon, IconButton, usePalette } from "../../shared/ui/Controls";
 import { MotionModal } from "../../shared/ui/MotionPreferences";
 import type { ComposerCommand } from "../composer/Composer";
 import { modelSelection } from "../composer/modelSelection";
 import type { ThreadDrafts } from "../composer/threadDrafts";
+import { ThreadCollaborators } from "./ThreadCollaborators";
 
 type Session = ReturnType<ThreadDrafts["thread"]>;
 
@@ -67,6 +69,7 @@ export function ThreadStatusSheet({
   inherited,
   models,
   permission,
+  collaborators,
   close,
 }: {
   title: string;
@@ -76,11 +79,13 @@ export function ThreadStatusSheet({
   inherited: ThreadTimeline["model"];
   models: ChatCatalog["models"] | undefined;
   permission?: PermissionMode;
+  collaborators: React.ComponentProps<typeof ThreadCollaborators>;
   close: () => void;
 }) {
   const c = usePalette();
   const { modelName, effort } = modelSelection(value, inherited, models);
   const hasModel = !!(value.model ?? inherited?.model);
+  const [showSettings, setShowSettings] = useState(false);
   const settings = [
     hasModel && { label: messages.model, value: modelName },
     effort && { label: messages.reasoningEffort, value: effortLabel(effort) },
@@ -109,19 +114,36 @@ export function ThreadStatusSheet({
           <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
             <View style={styles.subject}>
               <Text style={[styles.title, { color: c.ink }]}>{title}</Text>
-              <Text style={[styles.project, { color: c.soft }]}>{project}</Text>
+              <Text style={[styles.project, { color: c.blue }]}>{project}</Text>
             </View>
-            <View style={[styles.group, { backgroundColor: c.page }]}>
-              <StatusRow label={messages.conversationHistory} value={historyLabels[history]} />
-            </View>
+            <ThreadCollaborators {...collaborators} />
             {settings.some(Boolean) && (
               <View style={[styles.group, { backgroundColor: c.page }]}>
-                <Text accessibilityRole="header" style={[styles.section, { color: c.soft }]}>
-                  {messages.nextSendSettings}
-                </Text>
-                {settings.map((row) => row && <StatusRow key={row.label} {...row} />)}
+                <ControlPressable
+                  focusIndicator="fill"
+                  accessibilityLabel={messages.nextSendSettings}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showSettings }}
+                  onPress={() => setShowSettings((previous) => !previous)}
+                  style={({ pressed }) => [
+                    styles.toggle,
+                    { backgroundColor: pressed ? c.fill : undefined },
+                  ]}
+                >
+                  <Text style={[styles.section, { color: c.ink }]}>
+                    {messages.nextSendSettings}
+                  </Text>
+                  <Icon
+                    name={showSettings ? "chevron-down" : "chevron-forward"}
+                    size={15}
+                    color={c.soft}
+                  />
+                </ControlPressable>
+                {showSettings &&
+                  settings.map((row) => row && <StatusRow key={row.label} {...row} />)}
               </View>
             )}
+            <StatusRow label={messages.conversationHistory} value={historyLabels[history]} />
           </ScrollView>
         </SafeAreaView>
       </View>
@@ -154,19 +176,30 @@ const styles = StyleSheet.create({
   heading: {
     flex: 1,
     minWidth: 0,
-    fontSize: 17,
-    lineHeight: 24,
-    fontWeight: "600",
+    ...typeScale.heading,
     paddingStart: 4,
   },
   scroll: { flexGrow: 0, flexShrink: 1 },
-  content: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 20, gap: 12 },
+  content: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 20, gap: 16 },
   subject: { paddingHorizontal: 4, paddingBottom: 4, gap: 3 },
-  title: { fontSize: 16, lineHeight: 23, fontWeight: "500" },
+  title: typeScale.title,
   project: { fontSize: 13, lineHeight: 19 },
-  group: { borderRadius: 16, paddingHorizontal: 14, paddingVertical: 6 },
-  section: { fontSize: 13, lineHeight: 19, fontWeight: "500", paddingTop: 5, paddingBottom: 2 },
-  row: { flexDirection: "row", alignItems: "baseline", gap: 16, paddingVertical: 8 },
+  group: { borderRadius: 16, paddingHorizontal: 10, paddingVertical: 4 },
+  toggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 12,
+    minHeight: 48,
+    paddingHorizontal: 6,
+  },
+  section: { flex: 1, fontSize: 15, lineHeight: 22, fontWeight: "500" },
+  row: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: 16,
+    paddingHorizontal: 6,
+    paddingVertical: 8,
+  },
   label: { flex: 1, minWidth: 0, fontSize: 14, lineHeight: 20 },
   value: {
     flex: 1.5,

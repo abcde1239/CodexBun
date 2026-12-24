@@ -1,3 +1,4 @@
+import { accents, typeScale } from "../theme/cardStyles";
 import { useEffect, useRef, useState, type ComponentProps, type ComponentRef } from "react";
 import {
   Animated,
@@ -102,6 +103,7 @@ export function IconButton({
   const spinning = refreshing && (!!busy || feedback);
   return (
     <ControlPressable
+      focusIndicator="fill"
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!disabled, busy }}
@@ -250,9 +252,9 @@ export function ListRow({
     }
   }
   const titleStyle = {
-    color: c.ink,
-    fontWeight: selected ? ("600" as const) : ("400" as const),
-    fontSize: 16,
+    ...typeScale.title,
+    color: selected ? c.blue : c.ink,
+    fontWeight: selected || project ? ("500" as const) : ("400" as const),
   };
   return (
     <ControlPressable
@@ -266,6 +268,7 @@ export function ListRow({
       }}
       accessibilityRole="button"
       accessibilityLabel={label}
+      focusIndicator="fill"
       accessibilityState={{ selected }}
       style={({ pressed }) => [
         s.row,
@@ -275,7 +278,7 @@ export function ListRow({
       <Icon
         name={project ? "folder-open-outline" : "chatbubble-outline"}
         size={20}
-        color={selected ? c.blue : c.soft}
+        color={project ? accents(c.dark).purple.ink : selected ? c.blue : c.soft}
       />
       {reveal ? (
         <ScrollView

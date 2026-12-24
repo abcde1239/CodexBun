@@ -1,3 +1,4 @@
+import { typeScale } from "../theme/cardStyles";
 import { StyleSheet, Text, View } from "react-native";
 import { usePalette } from "../theme/usePalette";
 import { IconButton } from "./ControlPrimitives";
@@ -55,7 +56,7 @@ export function Header({
           {title}
         </Text>
         {!!subtitle && (
-          <Text numberOfLines={1} style={{ color: c.soft, fontSize: 12 }}>
+          <Text numberOfLines={1} style={{ color: c.soft, ...typeScale.caption }}>
             {subtitle}
           </Text>
         )}

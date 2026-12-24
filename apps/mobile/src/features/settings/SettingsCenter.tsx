@@ -1,8 +1,9 @@
+import { typeScale } from "../../shared/theme/cardStyles";
 import { languageOptions, locale, type Locale } from "@codexbun/presentation/locale";
 import { AboutPage } from "./AboutPage";
 import { mobileVersion, useMobileUpdate } from "../../platform/updates/appUpdates";
-import { useEffect, useRef, type ReactNode } from "react";
-import { Animated, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { type ReactNode } from "react";
+import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import {
   ControlPressable,
   Header,
@@ -11,7 +12,7 @@ import {
   usePalette,
 } from "../../shared/ui/Controls";
 import { LoadingSkeleton } from "../../shared/ui/LoadingSkeleton";
-import { useReducedMotion } from "../../shared/ui/MotionPreferences";
+import { PageTransition } from "../../shared/ui/MotionPreferences";
 import { settingsMessages } from "./settings";
 
 const titles = {
@@ -34,37 +35,6 @@ const icons = {
   appearance: "half-circle-outline",
 } as const;
 export type Theme = keyof typeof themes;
-
-function PageTransition({ children }: { children: ReactNode }) {
-  const reduced = useReducedMotion();
-  const progress = useRef(new Animated.Value(reduced ? 1 : 0)).current;
-  useEffect(() => {
-    if (reduced) {
-      progress.setValue(1);
-      return;
-    }
-    const animation = Animated.timing(progress, {
-      toValue: 1,
-      duration: 175,
-      useNativeDriver: true,
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [progress, reduced]);
-  return (
-    <Animated.View
-      style={{
-        gap: 12,
-        opacity: progress,
-        transform: [
-          { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [7, 0] }) },
-        ],
-      }}
-    >
-      {children}
-    </Animated.View>
-  );
-}
 
 function ThemePreview({ theme }: { theme: Theme }) {
   const samples = theme === "auto" ? (["light", "dark"] as const) : [theme];
@@ -155,7 +125,7 @@ export function SettingsCenter(props: {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={s.page}
       >
-        <PageTransition>
+        <PageTransition route={props.page} style={{ gap: 12 }}>
           {props.page === "overview" && (
             <>
               <Text accessibilityRole="header" style={[s.label, { color: c.soft }]}>
@@ -313,8 +283,8 @@ const s = StyleSheet.create({
   },
   card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, overflow: "hidden" },
   label: { fontSize: 14, fontWeight: "600", marginLeft: 4, marginTop: 6 },
-  title: { fontSize: 16, fontWeight: "500" },
-  caption: { fontSize: 14, lineHeight: 21 },
+  title: typeScale.title,
+  caption: typeScale.detail,
   entry: {
     minHeight: 52,
     paddingHorizontal: 16,

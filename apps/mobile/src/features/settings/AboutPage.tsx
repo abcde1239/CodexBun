@@ -1,3 +1,4 @@
+import { typeScale } from "../../shared/theme/cardStyles";
 import { useState } from "react";
 import { ActivityIndicator, Image, Text, View } from "react-native";
 import { Action, SettingSwitch, usePalette } from "../../shared/ui/Controls";
@@ -28,7 +29,7 @@ export function AboutPage() {
         <Text accessibilityRole="header" style={{ fontSize: 21, color: c.ink, fontWeight: "600" }}>
           CodexBun
         </Text>
-        <Text style={{ fontSize: 14, color: c.soft }}>
+        <Text style={{ ...typeScale.detail, color: c.soft }}>
           {mobileVersion}
           {mobilePlatform && ` · ${mobilePlatform}`}
         </Text>
@@ -54,10 +55,10 @@ export function AboutPage() {
           <View style={{ height: 1, backgroundColor: c.line }} />
           {phase !== "idle" && (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              {busy && <ActivityIndicator size="small" color={c.soft} />}
+              {busy && <ActivityIndicator size="small" color={c.blue} />}
               <Text
                 accessibilityLiveRegion="polite"
-                style={{ flexShrink: 1, fontSize: 15, color: c.soft }}
+                style={{ flexShrink: 1, ...typeScale.body, color: c.soft }}
               >
                 {text.updateStatus[phase]}
                 {phase === "available" ? ` ${update.target?.version}` : ""}

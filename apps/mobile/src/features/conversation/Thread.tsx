@@ -797,6 +797,7 @@ export function Thread({
           inherited={sessionModel}
           models={catalog?.models}
           permission={waitingForPermission ? undefined : permissionMode}
+          collaborators={{ binding: b, projectId, threadId: id, connected }}
           close={status.close}
         />
       )}

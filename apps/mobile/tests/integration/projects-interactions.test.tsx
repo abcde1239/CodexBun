@@ -260,6 +260,7 @@ vi.mock("../../src/shared/ui/Controls", () => ({
   usePalette: () => ({ bubble: "#f2f2f3", soft: "#626675", ink: "#20201f" }),
 }));
 vi.mock("../../src/shared/ui/MotionPreferences", () => ({
+  PageTransition: ({ children }: { children: ReactNode }) => children,
   MotionModal: ({ visible, children }: { visible: boolean; children: ReactNode }) =>
     visible ? <section role="dialog">{children}</section> : null,
 }));
@@ -463,6 +464,8 @@ let sendPost: (thread: string, post: Post) => Promise<Response>;
 let readOperation: (path: string) => Promise<Response>;
 let controlPost: (path: string, body: object) => Promise<Response>;
 let readQuestions: (thread: string) => Promise<Response>;
+let readCollaborators: (thread: string) => Promise<Response>;
+let collaboratorReads: { thread: string; authorization: string | null }[];
 let answerQuestion: (thread: string, body: unknown) => Promise<Response>;
 
 function render({
@@ -470,12 +473,14 @@ function render({
   connected = true,
   follow = true,
   active = true,
+  visible = true,
   devicePermissions,
 }: {
   pair?: typeof binding;
   connected?: boolean;
   follow?: boolean;
   active?: boolean;
+  visible?: boolean;
   devicePermissions?: ComponentProps<typeof Projects>["devicePermissions"];
 } = {}) {
   root.render(
@@ -485,7 +490,7 @@ function render({
       devicePermissions={devicePermissions}
       connected={connected}
       active={active}
-      visible
+      visible={visible}
       follow={follow}
       responseNotifications
       settings={() => {}}
@@ -592,6 +597,8 @@ beforeEach(async () => {
   readOperation = async () => Response.json({}, { status: 409 });
   controlPost = async () => Response.json({ accepted: true });
   readQuestions = async () => Response.json([]);
+  readCollaborators = async () => Response.json([]);
+  collaboratorReads = [];
   answerQuestion = async () => Response.json({ answered: true });
   vi.stubGlobal("WebSocket", Socket);
   vi.stubGlobal("fetch", async (address: string, options: RequestInit) => {
@@ -621,6 +628,15 @@ beforeEach(async () => {
         relativePath: "Attachment image",
         imageUrl: imagePreview(JSON.parse(options.body).href),
       });
+    }
+    const collaboratorThread = /^\/v1\/threads\/([abc])\/collaborators$/.exec(path)?.[1];
+    if (collaboratorThread) {
+      if (options.method !== "GET" || options.body != null) throw Error("Expected a read-only GET");
+      collaboratorReads.push({
+        thread: collaboratorThread,
+        authorization: new Headers(options.headers).get("Authorization"),
+      });
+      return readCollaborators(collaboratorThread);
     }
     const questionThread =
       /^\/v1\/threads\/([abc])\/questions(?:\?placeholderVersion=1(?:&questionVersion=2)?)?$/.exec(
@@ -2490,7 +2506,7 @@ test("submits checked choices plus a custom choice and an explicit skipped field
   expect(
     card?.querySelector<HTMLElement>('[aria-label="第 1 题，共 2 题。先发布到哪里？"]')?.style
       .fontWeight,
-  ).toBe("700");
+  ).toBe("600");
   expect(card?.textContent).not.toMatch(/发布目标|可多选|仅供验证|正式发布|其他/u);
   expect(button("先行环境")?.dataset.accessibilityHint).toBe("仅供验证");
   expect(inputs.get("自定义回答：发布目标")?.placeholder).toBe("补充目标范围");
@@ -2784,6 +2800,8 @@ test("local /status shows facts for the selected thread without submitting a mes
   expect(sheet()).toContain(project.name);
   expect(sheet()).toContain(a.name);
   expect(sheet()).toContain("消息同步已载入");
+  expect(sheet()).not.toContain(availableModel.label);
+  await press("发送设置");
   expect(sheet()).toContain(`模型${availableModel.label}`);
   expect(sheet()).toContain("推理强度高");
   expect(sheet()).toContain("发送权限只读");
@@ -2800,6 +2818,8 @@ test("local /status shows facts for the selected thread without submitting a mes
   await press("运行 /status");
   expect(sheet()).toContain(b.name);
   expect(sheet()).not.toContain(a.name);
+  expect(button("发送设置")?.getAttribute("aria-expanded")).toBe("false");
+  await press("发送设置");
   expect(sheet()).not.toContain(availableModel.label);
   expect(sheet()).not.toContain("推理强度");
   await press("关闭会话状态");
@@ -2841,6 +2861,172 @@ test("deactivation or revoked sharing closes mobile status and prevents submissi
   expect(host.querySelector('[role="dialog"]')).toBeNull();
   expect(button("运行 /status")).toBeUndefined();
   expect(posts).toHaveLength(0);
+});
+
+const collaboratorSheet = () => host.querySelector('[role="dialog"]');
+async function openStatus() {
+  await input("/status");
+  await press("运行 /status");
+}
+
+test("mobile status reads collaborators on demand and expands only the selected snapshot row", async () => {
+  const initial = Promise.withResolvers<Response>();
+  const refreshed = Promise.withResolvers<Response>();
+  readCollaborators = vi
+    .fn()
+    .mockReturnValueOnce(initial.promise)
+    .mockReturnValueOnce(refreshed.promise);
+  await act(async () => render());
+  await visit();
+  expect(collaboratorReads).toEqual([]);
+  await openStatus();
+  expect(collaboratorSheet()?.textContent).not.toContain("正在读取协作者");
+  expect(button("刷新协作者")?.disabled).toBe(true);
+  await press("刷新协作者");
+  expect(collaboratorReads).toEqual([{ thread: "a", authorization: "Bearer synthetic" }]);
+
+  const task = "[do not open](https://example.test)";
+  const answer = "<b>untrusted answer</b>";
+  await act(async () =>
+    initial.resolve(
+      Response.json([
+        {
+          name: "Peer",
+          source: "native",
+          state: "running",
+          task,
+          answer,
+          effects: { files: 2, tools: 4, coverage: "partial" },
+          partial: true,
+          cancelRequested: true,
+        },
+        { name: "Peer", source: "a2a", state: "completed", historical: true, task: "old task" },
+        { name: "No details", state: "unknown" },
+      ]),
+    ),
+  );
+  const rows = () =>
+    collaboratorSheet()?.querySelectorAll<HTMLButtonElement>(
+      'button[aria-expanded]:not([aria-label="发送设置"])',
+    );
+  expect(Array.from(rows() ?? [], (row) => row.textContent)).toEqual([
+    "PeerCodex · 运行中 · 部分结果 · 已请求取消",
+    "PeerA2A · 已完成 · 历史记录",
+  ]);
+  expect(collaboratorSheet()?.textContent).toContain("No details未知");
+  expect(collaboratorSheet()?.textContent).not.toContain(task);
+  await act(async () => rows()?.[0].click());
+  expect(rows()?.[0].getAttribute("aria-expanded")).toBe("true");
+  expect(rows()?.[1].getAttribute("aria-expanded")).toBe("false");
+  expect(collaboratorSheet()?.textContent).toContain(task);
+  expect(collaboratorSheet()?.textContent).toContain(answer);
+  expect(collaboratorSheet()?.textContent).toContain("2 个文件 · 4 次工具执行 · 部分结果");
+  expect(collaboratorSheet()?.querySelector("a, b")).toBeNull();
+  expect(openWebUrl).not.toHaveBeenCalled();
+  await press("刷新协作者");
+  expect(collaboratorReads).toHaveLength(2);
+  expect(rows()).toHaveLength(0);
+  await act(async () =>
+    refreshed.resolve(Response.json([{ name: "Peer", state: "running", task: "new task" }])),
+  );
+  expect(rows()?.[0].getAttribute("aria-expanded")).toBe("false");
+  expect(collaboratorSheet()?.textContent).not.toContain("new task");
+  await press("关闭会话状态");
+  expect(collaboratorSheet()).toBeNull();
+  expect(posts).toEqual([]);
+});
+
+test.each(["old host", "invalid response", "access refused", "network error"])(
+  "collaborator %s keeps status and chat available, and can be retried manually",
+  async (failure) => {
+    readCollaborators = async () => {
+      if (failure === "old host") return Response.json({}, { status: 404 });
+      if (failure === "access refused") return Response.json({}, { status: 403 });
+      if (failure === "network error") throw Error("network details");
+      return Response.json([{ name: "Invalid collaborator", state: "not-a-state" }]);
+    };
+    await act(async () => render());
+    await visit();
+    await openStatus();
+    expect(collaboratorSheet()?.textContent).toContain("无法读取协作者");
+    expect(collaboratorSheet()?.textContent).toContain("消息同步已载入");
+    expect(collaboratorSheet()?.textContent).not.toMatch(/Invalid collaborator|network details/);
+    readCollaborators = async () => Response.json([]);
+    await press("刷新协作者");
+    expect(collaboratorSheet()?.textContent).toContain("暂无协作者");
+    await press("关闭会话状态");
+    await input("chat draft is still editable");
+    expect(draftText()).toBe("chat draft is still editable");
+    expect(posts).toEqual([]);
+  },
+);
+
+test("collaborator reads are scoped to the selected thread and current pairing", async () => {
+  const oldThread = Promise.withResolvers<Response>();
+  const oldPair = Promise.withResolvers<Response>();
+  readCollaborators = vi
+    .fn()
+    .mockReturnValueOnce(oldThread.promise)
+    .mockImplementationOnce(async () => Response.json([{ name: "Peer B", state: "running" }]))
+    .mockReturnValueOnce(oldPair.promise)
+    .mockImplementationOnce(async () =>
+      Response.json([{ name: "New pairing", state: "completed" }]),
+    );
+  await act(async () => render());
+  await visit();
+  await openStatus();
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="打开会话目录"]')!.click(),
+  );
+  await press(b.name);
+  await openStatus();
+  await act(async () =>
+    oldThread.resolve(Response.json([{ name: "Old thread", state: "failed" }])),
+  );
+  expect(collaboratorSheet()?.textContent).toContain("Peer B");
+  expect(collaboratorSheet()?.textContent).not.toContain("Old thread");
+  await press("刷新协作者");
+  await act(async () => render({ pair: otherBinding }));
+  await visit(b.name);
+  await openStatus();
+  await act(async () => oldPair.resolve(Response.json([{ name: "Old pairing", state: "failed" }])));
+  expect(collaboratorSheet()?.textContent).toContain("New pairing");
+  expect(collaboratorSheet()?.textContent).not.toContain("Old pairing");
+  expect(collaboratorReads).toEqual([
+    { thread: "a", authorization: "Bearer synthetic" },
+    { thread: "b", authorization: "Bearer synthetic" },
+    { thread: "b", authorization: "Bearer synthetic" },
+    { thread: "b", authorization: "Bearer other-synthetic" },
+  ]);
+});
+
+test("disconnect invalidates a collaborator read and only an eligible sheet reads on reconnect", async () => {
+  await act(async () => render());
+  await visit();
+  await act(async () => render({ connected: false }));
+  await openStatus();
+  expect(collaboratorSheet()?.textContent).toContain("连接后可查看协作者");
+  expect(button("刷新协作者")?.disabled).toBe(true);
+  expect(collaboratorReads).toEqual([]);
+
+  const stale = Promise.withResolvers<Response>();
+  readCollaborators = () => stale.promise;
+  await act(async () => render());
+  expect(collaboratorReads).toHaveLength(1);
+  await act(async () => render({ connected: false }));
+  readCollaborators = async () => Response.json([{ name: "New snapshot", state: "completed" }]);
+  await act(async () => render());
+  await act(async () =>
+    stale.resolve(Response.json([{ name: "Stale snapshot", state: "running" }])),
+  );
+  expect(collaboratorReads).toHaveLength(2);
+  expect(collaboratorSheet()?.textContent).toContain("New snapshot");
+  expect(collaboratorSheet()?.textContent).not.toContain("Stale snapshot");
+  await act(async () => render({ visible: false }));
+  expect(collaboratorSheet()).toBeNull();
+  await act(async () => render());
+  expect(collaboratorSheet()).toBeNull();
+  expect(collaboratorReads).toHaveLength(2);
 });
 
 test("unchanged history follows desktop settings and releases only a confirmed model choice", async () => {

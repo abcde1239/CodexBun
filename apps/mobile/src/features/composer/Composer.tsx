@@ -1,3 +1,4 @@
+import { accents, typeScale } from "../../shared/theme/cardStyles";
 import { compareComposerCommands } from "@codexbun/presentation/composer";
 import { FileBadge } from "../resources/FileBadge";
 import { LinkPopover } from "../resources/LinkPopover";
@@ -282,8 +283,8 @@ function ThreadComposer({
       onPress={() => choose(computerReference, true)}
       style={({ pressed }) => [styles.category, pressed && { backgroundColor: c.tint }]}
     >
-      <Icon name="display-outline" size={21} color={c.blue} />
-      <Text style={{ color: c.ink }}>{composerMessages.computerLabel}</Text>
+      <Icon name="display-outline" size={21} color={accents(c.dark).purple.ink} />
+      <Text style={{ color: c.ink, ...typeScale.title }}>{composerMessages.computerLabel}</Text>
     </ControlPressable>
   );
   const commandToken = editable && !picking && pickerSymbol === "/" ? trigger : null;
@@ -618,8 +619,10 @@ function ThreadComposer({
                   style={({ pressed }) => [styles.category, pressed && { backgroundColor: c.tint }]}
                 >
                   <Icon name={command.icon} size={21} color={c.blue} />
-                  <Text style={{ color: c.ink, fontSize: 16 }}>{command.label}</Text>
-                  <Text style={{ color: c.soft }}>/{command.name}</Text>
+                  <Text style={{ color: c.ink, ...typeScale.title, flexShrink: 1 }}>
+                    {command.label}
+                  </Text>
+                  <Text style={{ color: c.soft, ...typeScale.caption }}>/{command.name}</Text>
                 </ControlPressable>
               ))}
             </ScrollView>
@@ -659,7 +662,7 @@ function ThreadComposer({
       <View
         style={[
           styles.card,
-          { backgroundColor: focused ? c.fill : c.composer, borderColor: c.line },
+          { backgroundColor: focused ? c.page : c.composer, borderColor: c.line },
         ]}
       >
         {(picking || attachments.length > 0) && (
@@ -941,10 +944,15 @@ function DraftAttachmentPreview({
   const uri = attachmentDataUrl(item);
   const preview = uri ? undefined : attachmentTextPreview(item);
   return (
-    <MotionModal visible animationType="slide" onRequestClose={close}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: c.page }}>
+    <MotionModal
+      visible
+      transparent={!!uri}
+      animationType={uri ? "fade" : "slide"}
+      onRequestClose={close}
+    >
+      <SafeAreaView style={{ flex: 1, backgroundColor: uri ? c.viewer : c.page }}>
         <Header title={item.name} back={close} />
-        <Text style={{ color: c.soft, padding: 16 }}>
+        <Text style={{ color: c.soft, ...typeScale.caption, padding: 16 }}>
           {item.mimeType} · {attachmentSizeLabel(attachmentByteLength(item.base64))}
         </Text>
         {uri ? (
@@ -956,7 +964,7 @@ function DraftAttachmentPreview({
           />
         ) : preview ? (
           <ScrollView contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}>
-            <Text selectable style={{ color: c.ink, fontFamily: "monospace" }}>
+            <Text selectable style={{ color: c.ink, ...typeScale.code }}>
               {item.base64.length ? preview.text : composerMessages.emptyTextFile}
             </Text>
             {preview.truncated && (
@@ -980,7 +988,7 @@ const styles = StyleSheet.create({
   space: { flex: 1, minWidth: 0 },
   categoryPanel: { flexGrow: 0, maxHeight: 150, borderRadius: 16, borderWidth: 1 },
   categories: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 8 },
-  choiceHeading: { paddingHorizontal: 10, paddingVertical: 6, fontSize: 13 },
+  choiceHeading: { paddingHorizontal: 10, paddingVertical: 6, ...typeScale.caption },
   category: {
     minHeight: 48,
     paddingHorizontal: 12,
@@ -1031,7 +1039,7 @@ const styles = StyleSheet.create({
     gap: 5,
     alignItems: "center",
   },
-  attachmentName: { flexShrink: 1, fontSize: 12 },
+  attachmentName: { flexShrink: 1, ...typeScale.caption },
   references: { paddingHorizontal: 8, gap: 6 },
   referenceTarget: { minHeight: 48, maxWidth: 236, justifyContent: "center", borderRadius: 14 },
   referenceChip: {
@@ -1043,7 +1051,7 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     gap: 6,
   },
-  referenceLabel: { flexShrink: 1, fontSize: 12 },
+  referenceLabel: { flexShrink: 1, ...typeScale.caption },
   target: {
     width: 48,
     height: 48,

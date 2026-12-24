@@ -1,3 +1,4 @@
+import { accents, typeScale } from "../../shared/theme/cardStyles";
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import {
@@ -59,37 +60,61 @@ export function ComputerApprovalCard({
         justifyContent: "center",
         paddingVertical: 11,
         paddingHorizontal: 10,
-        borderRadius: 8,
-        backgroundColor: primary ? c.send : c.fill,
+        borderRadius: 14,
+        backgroundColor: primary ? accents(c.dark).blue.fill : c.fill,
         opacity: blocked ? 0.65 : pressed ? 0.8 : 1,
       })}
     >
-      <Text style={{ color: primary ? c.sendInk : c.ink, fontWeight: primary ? "600" : "400" }}>
+      <Text
+        style={{
+          color: primary ? accents(c.dark).blue.ink : c.ink,
+          fontSize: 15,
+          lineHeight: 21,
+          fontWeight: "500",
+        }}
+      >
         {label}
       </Text>
     </ControlPressable>
   );
   return (
-    <View style={{ gap: 6 }}>
-      <Text accessibilityRole="header" style={{ color: c.ink, fontWeight: "600" }}>
+    <View style={{ gap: 10 }}>
+      <Text
+        accessibilityRole="header"
+        style={{ color: accents(c.dark).amber.ink, ...typeScale.title, fontWeight: "600" }}
+      >
         {approvalsMessages.computerApprovalTitle}
       </Text>
-      <Text style={{ color: c.ink }}>{approvalsMessages.target(request.target)}</Text>
-      <Text style={{ color: c.ink }}>{approvalsMessages.capabilities(capabilities)}</Text>
+      <Text style={{ color: c.ink, fontSize: 15, lineHeight: 22 }}>
+        {approvalsMessages.target(request.target)}
+      </Text>
+      <Text style={{ color: c.ink, fontSize: 15, lineHeight: 22 }}>
+        {approvalsMessages.capabilities(capabilities)}
+      </Text>
       {!!request.recipient && (
-        <Text style={{ color: c.ink }}>{approvalsMessages.recipient(request.recipient)}</Text>
+        <Text style={{ color: c.ink, fontSize: 15, lineHeight: 22 }}>
+          {approvalsMessages.recipient(request.recipient)}
+        </Text>
       )}
       {!!request.purpose && (
-        <Text style={{ color: c.ink }}>{approvalsMessages.purpose(request.purpose)}</Text>
+        <Text style={{ color: c.ink, fontSize: 15, lineHeight: 22 }}>
+          {approvalsMessages.purpose(request.purpose)}
+        </Text>
       )}
       {!!details && (
         <ControlPressable
+          focusIndicator="fill"
           accessibilityRole="button"
           accessibilityState={{ expanded: detailsOpen }}
           onPress={() => setDetailsOpen((value) => !value)}
-          style={() => ({ alignSelf: "flex-start", paddingVertical: 8 })}
+          style={() => ({
+            alignSelf: "flex-start",
+            paddingVertical: 10,
+            paddingHorizontal: 6,
+            borderRadius: 12,
+          })}
         >
-          <Text style={{ color: c.ink }}>
+          <Text style={{ color: c.ink, fontSize: 15, lineHeight: 22 }}>
             {detailsOpen
               ? approvalsMessages.collapseOperationDetails
               : approvalsMessages.expandOperationDetails}
@@ -97,19 +122,27 @@ export function ComputerApprovalCard({
         </ControlPressable>
       )}
       {!!details && detailsOpen && (
-        <Text selectable style={{ color: c.ink }}>
+        <Text selectable style={{ color: c.ink, fontSize: 15, lineHeight: 22 }}>
           {details}
         </Text>
       )}
       {request.scopes.includes("chat") && (
         <>
           <ControlPressable
+            focusIndicator="fill"
             accessibilityRole="button"
             accessibilityState={{ expanded: more }}
             onPress={() => setMore((open) => !open)}
-            style={() => ({ alignSelf: "flex-start", paddingVertical: 8 })}
+            style={() => ({
+              alignSelf: "flex-start",
+              paddingVertical: 10,
+              paddingHorizontal: 6,
+              borderRadius: 12,
+            })}
           >
-            <Text style={{ color: c.ink }}>{approvalsMessages.moreScopes}</Text>
+            <Text style={{ color: c.ink, fontSize: 15, lineHeight: 22 }}>
+              {approvalsMessages.moreScopes}
+            </Text>
           </ControlPressable>
           {more && (
             <>
@@ -128,6 +161,7 @@ export function ComputerApprovalCard({
           computerApprovalButtonLabel("once"),
           () => answer(once),
           locked || !matchesComputerApproval(request, once),
+          true,
         )}
         {request.scopes.includes("session") &&
           button(
@@ -140,7 +174,6 @@ export function ComputerApprovalCard({
             computerApprovalButtonLabel("task"),
             () => answer(task),
             locked || !matchesComputerApproval(request, task),
-            true,
           )}
       </View>
       {stopped && <Text style={{ color: c.soft }}>{approvalsMessages.expired}</Text>}

@@ -1,3 +1,4 @@
+import { typeScale } from "../../shared/theme/cardStyles";
 import { View, Text } from "react-native";
 import { Action, IconButton, usePalette } from "../../shared/ui/Controls";
 import type { ThreadDrafts, ThreadState } from "../composer/threadDrafts";
@@ -24,9 +25,11 @@ export function DraftQueue({
   return (
     <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 6 }}>
       {first && (
-        <Text numberOfLines={1} style={{ flex: 1, color: c.soft, fontSize: 13 }}>
-          {labels.pendingDrafts(queued.length)} ·{" "}
-          {first.text || first.attachments[0]?.name || first.references[0]?.name}
+        <Text numberOfLines={1} style={{ flex: 1, color: c.ink, ...typeScale.detail }}>
+          <Text style={{ color: c.blue, ...typeScale.caption }}>
+            {labels.pendingDrafts(queued.length)}
+          </Text>{" "}
+          · {first.text || first.attachments[0]?.name || first.references[0]?.name}
         </Text>
       )}
       {offer && (

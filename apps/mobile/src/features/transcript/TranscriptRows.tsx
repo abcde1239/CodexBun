@@ -1,3 +1,4 @@
+import { typeScale } from "../../shared/theme/cardStyles";
 import type { useTranscriptScroll } from "./TranscriptScroll";
 import { Component, memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { FlatList, StyleSheet, Text, View } from "react-native";
@@ -181,17 +182,17 @@ function AnsweredQuestionRow({
         <Text importantForAccessibility="no" style={{ color: c.soft }}>
           ✓
         </Text>
-        <Text style={{ color: c.soft, fontSize: 13, flexShrink: 1 }}>{title}</Text>
+        <Text style={{ color: c.soft, ...typeScale.caption, flexShrink: 1 }}>{title}</Text>
         <Icon name={open ? "chevron-down" : "chevron-forward"} size={14} color={c.soft} />
       </ControlPressable>
       {open && (
         <View style={answerStyles.details}>
           {questions.map(({ question, answer }, index) => (
             <View key={index} style={answerStyles.entry}>
-              <Text selectable style={{ color: c.soft, fontSize: 14 }}>
+              <Text selectable style={{ color: c.soft, ...typeScale.detail }}>
                 {question}
               </Text>
-              <Text selectable style={{ color: c.ink, fontSize: 14 }}>
+              <Text selectable style={{ color: c.ink, ...typeScale.detail }}>
                 {answer}
               </Text>
             </View>
@@ -259,7 +260,7 @@ function mergeCommandCheck(
 
 function CheckDetails({ check }: { check: MobileProjectCheck }) {
   const c = usePalette();
-  const style = { color: c.soft, fontSize: 13 };
+  const style = { color: c.soft, ...typeScale.caption };
   return (
     <View style={{ gap: 4 }}>
       <Text style={style}>{transcriptMessages.checkTitle(check.label, check.outcome)}</Text>
@@ -378,13 +379,13 @@ const RowGroup = memo(
               })}
             >
               <Icon name="timer" size={16} color={c.soft} />
-              <Text style={{ color: c.soft, fontSize: 14 }}>
+              <Text style={{ color: c.soft, ...typeScale.detail }}>
                 {transcriptMessages.duration(work.durationMs)}
               </Text>
               <Icon name={workOpen ? "chevron-down" : "chevron-forward"} size={13} color={c.soft} />
             </ControlPressable>
           ) : (
-            <Text style={{ color: c.soft, fontSize: 13 }}>
+            <Text style={{ color: c.soft, ...typeScale.caption }}>
               {transcriptMessages.duration(work.durationMs)}
             </Text>
           ))}
@@ -406,7 +407,7 @@ const RowGroup = memo(
             })}
           >
             <Icon name={commandsOnly ? "terminal" : "layers"} size={17} color={c.soft} />
-            <Text style={{ color: open ? c.ink : c.soft, flexShrink: 1, fontSize: 14 }}>
+            <Text style={{ color: open ? c.ink : c.soft, flexShrink: 1, ...typeScale.detail }}>
               {count}
             </Text>
             <Icon name={open ? "chevron-down" : "chevron-forward"} size={13} color={c.soft} />

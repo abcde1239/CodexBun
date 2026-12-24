@@ -1,3 +1,4 @@
+import { statusAccent, typeScale } from "../../shared/theme/cardStyles";
 import { useRef, useState, useEffect } from "react";
 import { Keyboard, View, Text, ScrollView, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -146,46 +147,60 @@ export function ActivitySheet({
               />
               <Text
                 accessibilityRole="header"
-                style={{ fontSize: 18, fontWeight: "600", color: c.ink, padding: 14 }}
+                style={{ ...typeScale.heading, color: c.ink, padding: 14 }}
               >
                 {labels.title}
               </Text>
               <ScrollView style={{ flexGrow: 0 }}>
-                {rows.map((row) => (
-                  <ControlPressable
-                    key={row.project + row.id}
-                    accessibilityRole="button"
-                    accessibilityState={{ busy: busy === row.id, disabled: !!busy }}
-                    disabled={!!busy}
-                    focusIndicator="fill"
-                    onPress={() => void select(row)}
-                    style={({ pressed }) => ({
-                      flexDirection: "row",
-                      gap: 12,
-                      alignItems: "center",
-                      padding: 14,
-                      borderRadius: 14,
-                      backgroundColor: pressed || busy === row.id ? c.fill : "transparent",
-                    })}
-                  >
-                    <View style={{ flex: 1, gap: 4 }}>
-                      <Text numberOfLines={1} style={{ color: c.ink, fontSize: 16 }}>
-                        {row.name}
-                      </Text>
-                      <Text numberOfLines={1} style={{ color: c.soft, fontSize: 13 }}>
-                        {row.projectName}
-                      </Text>
-                    </View>
-                    <Text
-                      style={{
-                        fontSize: 14,
-                        color: activityGroup(row.status) === 0 ? c.blue : c.soft,
-                      }}
+                {rows.map((row) => {
+                  const tone = statusAccent(c.dark, row.status);
+                  return (
+                    <ControlPressable
+                      key={row.project + row.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ busy: busy === row.id, disabled: !!busy }}
+                      disabled={!!busy}
+                      focusIndicator="fill"
+                      onPress={() => void select(row)}
+                      style={({ pressed }) => ({
+                        flexDirection: "row",
+                        gap: 12,
+                        alignItems: "center",
+                        paddingHorizontal: 12,
+                        paddingVertical: 16,
+                        borderRadius: 14,
+                        backgroundColor: pressed || busy === row.id ? c.fill : "transparent",
+                      })}
                     >
-                      {labels[row.status]}
-                    </Text>
-                  </ControlPressable>
-                ))}
+                      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                        <Text numberOfLines={1} style={{ color: c.ink, ...typeScale.title }}>
+                          {row.name}
+                        </Text>
+                        <Text
+                          numberOfLines={1}
+                          style={{ color: c.soft, fontSize: 14, lineHeight: 20 }}
+                        >
+                          {row.projectName}
+                        </Text>
+                      </View>
+                      <Text
+                        style={{
+                          ...typeScale.caption,
+                          backgroundColor: tone.fill,
+                          paddingHorizontal: 10,
+                          paddingVertical: 4,
+                          borderRadius: 12,
+                          overflow: "hidden",
+                          maxWidth: "42%",
+                          textAlign: "center",
+                          color: tone.ink,
+                        }}
+                      >
+                        {labels[row.status]}
+                      </Text>
+                    </ControlPressable>
+                  );
+                })}
               </ScrollView>
               {failed && (
                 <Text accessibilityLiveRegion="polite" style={{ color: c.soft, padding: 12 }}>

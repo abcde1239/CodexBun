@@ -636,3 +636,34 @@ test.each([
     }
   },
 );
+
+test("file review hides paths until opened and resets for the next approval without sending a decision", async () => {
+  const file = {
+    id: "file-1",
+    kind: "file",
+    title: "修改文件",
+    details: "src/old.ts → src/new.ts",
+    fileOperations: { add: 1, update: 0, move: 1, delete: 2 },
+  };
+  const fetch = approvalReads()
+    .mockResolvedValueOnce(Response.json([file]))
+    .mockResolvedValueOnce(Response.json([{ ...file, id: "file-2", details: "next.ts" }]));
+  const ui = await mount(fetch);
+  try {
+    await ui.render();
+    expect(ui.host.textContent).toContain("新增 1 · 移动 1 · 删除 2");
+    expect(ui.host.textContent).not.toContain(file.details);
+    await act(async () => ui.choice("展开审阅").click());
+    expect(ui.host.textContent).toContain(file.details);
+    await act(async () => ui.choice("收起审阅").click());
+    expect(ui.host.textContent).not.toContain(file.details);
+    await act(async () => ui.choice("展开审阅").click());
+    await tick(4000);
+    expect(ui.host.textContent).not.toContain(file.details);
+    expect(ui.host.textContent).not.toContain("next.ts");
+    expect(ui.choice("展开审阅").getAttribute("aria-expanded")).toBe("false");
+    expect(fetch.mock.calls.map(([, o]) => o.method)).toEqual(["GET", "GET"]);
+  } finally {
+    await ui.dispose();
+  }
+});

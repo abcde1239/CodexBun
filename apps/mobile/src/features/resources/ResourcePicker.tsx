@@ -1,3 +1,4 @@
+import { typeScale } from "../../shared/theme/cardStyles";
 import {
   resourceReferenceAppearance,
   resourceKindNames,
@@ -112,7 +113,7 @@ export function ResourcePicker({
           <View
             style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
           >
-            <Text accessibilityRole="header" style={{ color: c.ink, fontWeight: "600" }}>
+            <Text accessibilityRole="header" style={{ color: c.ink, ...typeScale.title }}>
               {titles[symbol]}
             </Text>
             <IconButton
@@ -135,7 +136,7 @@ export function ResourcePicker({
             paddingTop: 12,
             paddingBottom: 6,
             paddingHorizontal: 10,
-            fontSize: 13,
+            ...typeScale.caption,
           }}
         >
           {section.title}
@@ -165,13 +166,16 @@ export function ResourcePicker({
               alignItems: "center",
               justifyContent: "space-between",
               gap: 8,
-              backgroundColor: pressed ? c.tint : c.fill,
+              backgroundColor: pressed ? c.tint : "transparent",
             })}
           >
             <View style={{ flex: 1, gap: 4 }}>
               <ResourceMention item={item} />
               {!!description && (
-                <Text numberOfLines={1} style={{ color: c.soft, marginLeft: 29, fontSize: 13 }}>
+                <Text
+                  numberOfLines={1}
+                  style={{ color: c.soft, marginLeft: 29, ...typeScale.caption }}
+                >
                   {description}
                 </Text>
               )}

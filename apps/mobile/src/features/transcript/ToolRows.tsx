@@ -1,3 +1,4 @@
+import { accents, typeScale } from "../../shared/theme/cardStyles";
 import type { ActivityLine, CommandCard, MobileFileLink } from "@codexbun/mobile-protocol/chats";
 import { commandStatus, commandPreview, commandStatusLabels } from "@codexbun/presentation";
 import { computerApprovalReceiptLabel } from "@codexbun/presentation/computerApproval";
@@ -86,6 +87,15 @@ function ToolDisclosure({
 }) {
   const c = usePalette();
   const color = running ? c.blue : c.soft;
+  const colors = accents(c.dark);
+  const tone = {
+    terminal: colors.blue,
+    shield: colors.amber,
+    changes: colors.green,
+    team: colors.purple,
+    "image-outline": colors.purple,
+    tools: colors.blue,
+  }[icon];
   return (
     <View>
       <ControlPressable
@@ -94,7 +104,7 @@ function ToolDisclosure({
         accessibilityState={{ expanded: open }}
         onPress={toggle}
         style={({ pressed }) => ({
-          minHeight: 44,
+          minHeight: 48,
           paddingHorizontal: 5,
           paddingVertical: 6,
           borderRadius: 10,
@@ -104,15 +114,23 @@ function ToolDisclosure({
           backgroundColor: pressed ? c.fill : "transparent",
         })}
       >
-        <Icon name={icon} size={17} color={color} />
-        <Text
-          numberOfLines={1}
-          style={{ color: running || open ? c.ink : c.soft, flex: 1, fontSize: 14 }}
+        <View
+          style={{
+            width: 28,
+            height: 28,
+            borderRadius: 9,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: tone.fill,
+          }}
         >
+          <Icon name={icon} size={17} color={tone.ink} />
+        </View>
+        <Text numberOfLines={1} style={{ color: c.ink, flex: 1, ...typeScale.body }}>
           {title}
         </Text>
         {!!status && (
-          <Text numberOfLines={1} style={{ color, fontSize: 12, maxWidth: "38%" }}>
+          <Text numberOfLines={1} style={{ color, ...typeScale.caption, maxWidth: "38%" }}>
             {status}
           </Text>
         )}
@@ -121,7 +139,7 @@ function ToolDisclosure({
       {open && (
         <View
           style={{
-            marginLeft: 30,
+            marginLeft: 37,
             marginBottom: 6,
             padding: 12,
             gap: 8,
@@ -167,6 +185,7 @@ export function ActivityRow({
           : "tools";
   const summary =
     !receipt &&
+    item.kind !== "file" &&
     item.toolType !== "imageView" &&
     (item.status === "completed" || item.status === "inProgress")
       ? activityText.slice(0, 140).split("\n", 1)[0].trim()
@@ -187,7 +206,9 @@ export function ActivityRow({
       open={open}
       toggle={toggle}
     >
-      {!receipt && <Text style={{ color: c.soft, fontSize: 12 }}>{labels[item.status]}</Text>}
+      {!receipt && (
+        <Text style={{ color: c.soft, ...typeScale.caption }}>{labels[item.status]}</Text>
+      )}
       {!!activityText && item.toolType !== "imageView" && <ToolDetail text={activityText} />}
       {preview && onFile && (
         <ControlPressable
@@ -225,7 +246,7 @@ export function CommandRow({
       open={open}
       toggle={toggle}
     >
-      <Text style={{ color: c.soft, fontSize: 12 }}>
+      <Text style={{ color: c.soft, ...typeScale.caption }}>
         {card.exitCode === null
           ? statusText
           : threadControlsMessages.commandStatusWithExitCode(

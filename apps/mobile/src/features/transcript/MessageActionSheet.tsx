@@ -1,3 +1,4 @@
+import { typeScale } from "../../shared/theme/cardStyles";
 import { Keyboard, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ControlPressable, Icon, usePalette } from "../../shared/ui/Controls";
@@ -40,7 +41,7 @@ export function MessageActionSheet({
         })}
       >
         <Icon name={icon} size={21} color={c.ink} />
-        <Text style={{ color: c.ink, fontSize: 16, flexShrink: 1 }}>{label}</Text>
+        <Text style={{ color: c.ink, ...typeScale.title, flexShrink: 1 }}>{label}</Text>
       </ControlPressable>
     );
   }
