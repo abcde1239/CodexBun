@@ -103,7 +103,9 @@ test("tracks the host computer switch and never sends an already selected task w
     expect(submit().disabled).toBe(false);
     await hostSwitch(false);
     expect(submit().disabled).toBe(true);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("电脑操控已关闭");
+    expect(document.querySelector('.app-notification[data-type="warning"]')?.textContent).toContain(
+      "电脑操控已关闭",
+    );
     await click("submit");
     expect(sendSideChat).not.toHaveBeenCalled();
     await hostSwitch(true);

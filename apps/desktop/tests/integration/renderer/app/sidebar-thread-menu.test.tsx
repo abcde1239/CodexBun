@@ -495,7 +495,8 @@ describe("sidebar thread menu", () => {
     key(document.activeElement!, "Escape");
     if (menu()) key(document.activeElement!, "Escape");
     await act(async () => rejectLaunch(new Error("无法打开官方程序")));
-    const notice = () => trigger.closest("li")?.querySelector("[role=status]")?.textContent;
+    expect(trigger.closest("li")?.querySelector('[role="alert"]')).toBeNull();
+    const notice = () => document.querySelector(".app-notification > div")?.textContent;
     expect(notice()).toBe("无法打开官方程序");
 
     for (const expected of ["已复制会话 ID。", `无法写入剪贴板，请手动复制：${otherId}`]) {

@@ -1,3 +1,4 @@
+import { Notification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { useComposerModels } from "../../hooks/useComposerModels";
@@ -65,6 +66,7 @@ export function ComposerModelControls({
   const effortFocusOnChange = useRef(false);
   const commandOpened = useRef(false);
   const handledCommand = useRef(commandRequest);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [showModels, setShowModels] = useState(false);
   useEffect(() => {
     if (disabled) panel.current?.hidePopover?.();
@@ -191,6 +193,7 @@ export function ComposerModelControls({
         aria-label="本次发送设置"
         popover="auto"
         onToggle={(event) => {
+          setPanelOpen(event.newState === "open");
           if (event.newState === "closed") {
             commandOpened.current = false;
             setShowModels(false);
@@ -308,9 +311,15 @@ export function ComposerModelControls({
               </p>
             )
           ))}
-        <p className="composer-model-feedback" role="status">
-          {catalogLoading ? <LoadingSkeleton scene="control" label="正在读取模型" /> : feedback}
-        </p>
+        {catalogLoading ? (
+          <LoadingSkeleton scene="control" label="正在读取模型" />
+        ) : status === "empty" && !refreshFailed ? (
+          <p className="composer-model-feedback" role="status">
+            {feedback}
+          </p>
+        ) : panelOpen && feedback ? (
+          <Notification type={refreshFailed ? "warning" : "error"}>{feedback}</Notification>
+        ) : null}
         {retryable && (
           <button
             type="button"

@@ -203,6 +203,7 @@
   outline: 1px solid var(--border-subtle);
   outline-offset: -1px;
 }
+.project-main-pane[hidden],
 .project-surfaces[data-tools-expanded="true"] > .project-main-pane {
   display: none;
 }

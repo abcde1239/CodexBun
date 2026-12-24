@@ -1,3 +1,4 @@
+import { useNotification } from "@renderer/features/app/components/Notification";
 import { useEffect, useRef, useState } from "react";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
 import {
@@ -28,6 +29,7 @@ export function SidebarBodySearch({
   onOpen: (hit: ChatBodyHit) => Promise<boolean>;
 }) {
   const [result, setResult] = useState<Page>();
+  const [notice, notify] = useNotification();
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState(false);
@@ -35,6 +37,7 @@ export function SidebarBodySearch({
   useEffect(() => {
     setResult(undefined);
     setStatus("");
+    notify();
     setBusy(false);
     if (!query || query.length > maxChatBodyQuery) return;
     const run = { id: crypto.randomUUID(), busy: true };
@@ -48,7 +51,7 @@ export function SidebarBodySearch({
           else setStatus("搜索已结束，请重新输入关键词。");
         })
         .catch(() => {
-          if (session.current === run) setStatus("无法读取会话正文，请重试。");
+          if (session.current === run) notify("无法读取会话正文，请重试。");
         })
         .finally(() => {
           run.busy = false;
@@ -60,7 +63,7 @@ export function SidebarBodySearch({
       session.current = undefined;
       void search({ kind: "cancel", id: run.id }).catch(() => {});
     };
-  }, [query]);
+  }, [query, notify]);
 
   async function more() {
     const run = session.current;
@@ -68,6 +71,7 @@ export function SidebarBodySearch({
     run.busy = true;
     setBusy(true);
     setStatus("");
+    notify();
     try {
       const page = await search({ kind: "next", id: run.id });
       if (session.current !== run) return;
@@ -78,7 +82,7 @@ export function SidebarBodySearch({
       }
       setResult((old) => ({ ...page, hits: [...(old?.hits ?? []), ...page.hits] }));
     } catch {
-      if (session.current === run) setStatus("无法继续搜索，请重试。");
+      if (session.current === run) notify("无法继续搜索，请重试。");
     } finally {
       run.busy = false;
       if (session.current === run) setBusy(false);
@@ -86,13 +90,16 @@ export function SidebarBodySearch({
   }
 
   async function open(hit: ChatBodyHit) {
-    if (opening) return;
+    const run = session.current;
+    if (opening || !run) return;
     setOpening(true);
     setStatus("");
+    notify();
     try {
-      if (!(await onOpen(hit))) setStatus("无法打开此会话，或当前编辑尚未结束。");
+      if (!(await onOpen(hit)) && session.current === run)
+        notify("无法打开此会话，或当前编辑尚未结束。");
     } catch {
-      setStatus("无法打开此会话，请重试。");
+      if (session.current === run) notify("无法打开此会话，请重试。");
     } finally {
       setOpening(false);
     }
@@ -100,6 +107,7 @@ export function SidebarBodySearch({
 
   return (
     <>
+      {notice}
       <p role="status" aria-atomic="true">
         {status ||
           (busy

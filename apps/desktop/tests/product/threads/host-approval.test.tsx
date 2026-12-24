@@ -134,6 +134,25 @@ test("the scoped composer card answers Snapshot, remembers exactly its scope, an
     await act(async () => card.querySelector<HTMLButtonElement>('[role="menuitem"]')!.click());
     expect(await answer).toBe(true);
     expect(await capture(1)).toBe(true);
+    let delegation!: Promise<string>;
+    await act(async () => {
+      delegation = queue.ask(
+        "允许向外部智能体发送任务？",
+        "https://peer.example/\nCheck this change",
+        owner.signal,
+        false,
+        { ...route, kind: "a2a" },
+      );
+    });
+    const external = node.querySelector(".chat-composer.approval-dock .file-approval")!;
+    expect(external.querySelector(".approval-kind")?.textContent).toContain("A2A");
+    expect(external.textContent).toContain("允许一次");
+    expect(external.textContent).not.toContain("允许该会话");
+    expect(external.textContent).toContain("Check this change");
+    await act(async () =>
+      external.querySelector<HTMLButtonElement>(".file-approval-actions > button")!.click(),
+    );
+    expect(await delegation).toBe("deny");
     expect(node.querySelector(".approval-dock")).toBeNull();
     await act(async () => {
       answer = capture(1, "Click");

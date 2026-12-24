@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useNotification } from "@renderer/features/app/components/Notification";
+import { useRef } from "react";
 import {
   closeWindow,
   minimizeWindow,
@@ -39,16 +40,16 @@ export function WindowTitlebar({
   refresh: () => Promise<boolean>;
 }) {
   const pending = useRef(false);
-  const [error, setError] = useState("");
+  const [notice, notify] = useNotification();
   async function run(operation: () => Promise<void>) {
     if (pending.current) return;
     pending.current = true;
-    setError("");
+    notify();
     try {
       await operation();
       if (operation === toggleMaximizeWindow) await refresh();
     } catch {
-      setError("窗口操作失败，请重试。");
+      notify("窗口操作失败，请重试。");
     } finally {
       pending.current = false;
     }
@@ -108,13 +109,9 @@ export function WindowTitlebar({
         commands={commands}
         shortcutBindings={shortcutBindings}
         onCloseWindow={() => run(closeWindow)}
-        onError={setError}
+        onError={notify}
       />
-      {error && (
-        <span className="window-control-status" role="status">
-          {error}
-        </span>
-      )}
+      {notice}
       <div
         className="window-drag-region electrobun-webkit-app-region-drag"
         aria-hidden="true"

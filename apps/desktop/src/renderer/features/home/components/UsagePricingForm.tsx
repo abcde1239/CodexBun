@@ -1,3 +1,4 @@
+import { useNotification } from "@renderer/features/app/components/Notification";
 import { useState, type FormEvent } from "react";
 import { usageRateFields, type UsagePricing, type UsageRates } from "@shared/app/usageStats";
 
@@ -22,7 +23,7 @@ export function UsagePricingForm({
 }) {
   const [selected, setSelected] = useState("");
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [notice, notify] = useNotification();
   const current = pricing.find(
     ({ provider, model }) => JSON.stringify([provider, model]) === selected,
   );
@@ -40,14 +41,14 @@ export function UsagePricingForm({
       : (Object.fromEntries(
           usageRateFields.map((key) => [key, Number(form.get(key))]),
         ) as UsageRates);
-    setNotice("");
+    notify();
     setSaving(true);
     try {
       await save({ provider, model, rates });
       setSelected(remove ? "" : JSON.stringify([provider, model]));
-      setNotice(remove ? text.removed : text.saved);
+      notify(remove ? text.removed : text.saved, "success");
     } catch {
-      setNotice(text.saveFailed);
+      notify(text.saveFailed);
     } finally {
       setSaving(false);
     }
@@ -64,7 +65,7 @@ export function UsagePricingForm({
           disabled={saving}
           onChange={(event) => {
             setSelected(event.target.value);
-            setNotice("");
+            notify();
           }}
         >
           <option value="">{text.enterIds}</option>
@@ -127,7 +128,7 @@ export function UsagePricingForm({
           )}
         </div>
       </form>
-      <p role="status">{notice}</p>
+      {notice}
     </details>
   );
 }

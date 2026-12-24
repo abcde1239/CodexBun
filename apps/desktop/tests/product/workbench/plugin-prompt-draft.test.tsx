@@ -158,7 +158,9 @@ test.each([true, false])(
       (button) => button.textContent,
     );
     expect(references).toEqual(verified ? [expect.stringContaining("Verified plugin")] : []);
-    expect(host.textContent?.includes("此次仅插入示例文本")).toBe(!verified);
+    const warning = document.querySelector('.app-notification[data-type="warning"]');
+    if (verified) expect(warning).toBeNull();
+    else expect(warning?.textContent).toContain("此次仅插入示例文本");
     expect(rpc.request.submitMessage).not.toHaveBeenCalled();
     expect(rpc.request.changeManagedResource).not.toHaveBeenCalled();
   },

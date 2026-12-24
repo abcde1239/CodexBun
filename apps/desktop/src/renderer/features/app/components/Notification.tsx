@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { selectMessages } from "@codexbun/presentation/locale";
 import { registerNotice, type NoticeTarget } from "../utils/notificationStack";
@@ -22,6 +22,43 @@ type Props = {
   duration?: number;
   onClose?: () => void;
 };
+
+// Repeated actions restart the timer without accumulating notices for the same source.
+export function useNotification() {
+  const sequence = useRef(0);
+  const [event, setEvent] = useState<{
+    id: number;
+    message: ReactNode;
+    type: Props["type"];
+    duration?: number;
+  }>();
+  const notify = useCallback(
+    (message?: ReactNode, type: Props["type"] = "error", duration?: number) => {
+      setEvent(
+        message == null || message === ""
+          ? undefined
+          : {
+              id: ++sequence.current,
+              message,
+              type,
+              duration: duration ?? (type === "success" ? 2500 : undefined),
+            },
+      );
+    },
+    [],
+  );
+  const notice = event && (
+    <Notification
+      key={event.id}
+      type={event.type}
+      duration={event.duration}
+      onClose={() => setEvent((current) => (current === event ? undefined : current))}
+    >
+      {event.message}
+    </Notification>
+  );
+  return [notice, notify] as const;
+}
 
 // A shared portal keeps notices from separate chat panes in one stack, outside their forms.
 export function Notification(props: Props) {
@@ -78,6 +115,8 @@ function Card({
         createPortal(
           <div
             className="app-notification"
+            onMouseDown={(event) => event.stopPropagation()}
+            onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => event.stopPropagation()}
             data-type={type}
             onMouseEnter={() => setHover(true)}

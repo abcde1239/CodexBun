@@ -2,7 +2,7 @@
 import { act, StrictMode } from "react";
 import { expect, test, vi } from "vite-plus/test";
 import { createRendererRoot, removeRendererRoot } from "../../../support/rendererRoot";
-import { Notification } from "@renderer/features/app/components/Notification";
+import { Notification, useNotification } from "@renderer/features/app/components/Notification";
 
 test("notices share a stack, pause on hover and focus, and clean up on close", async () => {
   vi.useFakeTimers();
@@ -164,5 +164,53 @@ test("merges identical errors per owner and hands off when the first source unmo
     expect(document.querySelectorAll(".app-notification")).toHaveLength(2);
   } finally {
     await removeRendererRoot(root, container);
+  }
+});
+
+test("action failures restart, dismiss without activating the owner and can recur", async () => {
+  vi.useFakeTimers();
+  const { root, container } = createRendererRoot();
+  const activate = vi.fn();
+  function Owner() {
+    const [notice, notify] = useNotification();
+    return (
+      <>
+        <button onClick={() => notify("Unavailable", "error", 1000)}>Try</button>
+        <div onPointerDown={activate} onMouseDown={activate} onClick={activate}>
+          {notice}
+        </div>
+      </>
+    );
+  }
+  try {
+    await act(async () => root.render(<Owner />));
+    const send = () => act(async () => container.querySelector("button")!.click());
+    const cards = () => document.querySelectorAll('.app-notification [role="alert"]');
+    await send();
+    await act(async () => {
+      vi.advanceTimersByTime(800);
+    });
+    await send();
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(cards()).toHaveLength(1);
+    await act(async () => {
+      const close = document.querySelector<HTMLButtonElement>(".app-notification button")!;
+      for (const type of ["pointerdown", "mousedown"])
+        close.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+      close.click();
+    });
+    expect(activate).not.toHaveBeenCalled();
+    expect(cards()).toHaveLength(0);
+    await send();
+    expect(cards()).toHaveLength(1);
+    await act(async () => {
+      vi.advanceTimersByTime(1001);
+    });
+    expect(cards()).toHaveLength(0);
+  } finally {
+    await removeRendererRoot(root, container);
+    vi.useRealTimers();
   }
 });

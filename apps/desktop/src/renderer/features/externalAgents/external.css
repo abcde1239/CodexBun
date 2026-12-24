@@ -153,28 +153,6 @@
     outline-color: Highlight;
   }
 }
-.ext-mode {
-  display: inline-flex;
-  gap: 3px;
-  margin-top: 16px;
-  border-radius: 10px;
-  background: var(--rail-selected);
-  padding: 3px;
-}
-.ext-mode button {
-  background: transparent;
-  color: var(--text-muted);
-}
-.ext-mode button[aria-pressed="true"] {
-  background: var(--surface-page);
-  color: var(--text-primary);
-  box-shadow: 0 1px 3px #0001;
-}
-@media (forced-colors: active) {
-  .ext-mode button[aria-pressed="true"] {
-    border-color: Highlight;
-  }
-}
 .ext-dialog > bdi {
   display: block;
   margin-top: 3px;
@@ -216,4 +194,81 @@
 .ext-inbound-log .ext-inbound-reason {
   grid-column: 1/-1;
   color: var(--text-muted);
+}
+.ext-dialog[data-expanded="true"] {
+  width: min(760px, 90vw);
+  max-height: 90dvh;
+  overflow: auto;
+}
+.ext-dialog[data-expanded="true"] textarea {
+  height: clamp(160px, 48dvh, 560px);
+  font-family: var(--font-mono, monospace);
+  font-size: 13px;
+  line-height: 1.55;
+  tab-size: 2;
+  overflow-wrap: anywhere;
+}
+.ext-dialog {
+  max-height: 90dvh;
+  overflow: auto;
+}
+.ext-dialog .ext-context {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.ext-dialog .ext-context button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.ext-dialog .ext-context .ext-ref {
+  flex: 1;
+  width: auto;
+}
+.ext-dialog .ext-remove {
+  padding: 7px;
+  background: transparent;
+}
+.ext-dialog .ext-context button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.ext-dialog .ext-ref {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font: inherit;
+  padding: 8px 10px;
+  color: var(--text-primary);
+  background: var(--surface-page);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+}
+.ext-dialog .ext-ref:disabled {
+  opacity: 0.65;
+}
+.ext-dialog .ext-ref:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+@media (forced-colors: none) {
+  .ext-dialog .ext-ref:hover:not(:disabled) {
+    border-color: var(--text-muted);
+  }
+}
+.ext-dialog .ext-context svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.ext-dialog .ext-context button[aria-expanded="true"] {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+@media (forced-colors: active) {
+  .ext-dialog .ext-context button[aria-expanded="true"] {
+    border-color: Highlight;
+  }
 }

@@ -1017,7 +1017,8 @@ export function Composer({
                 canContinue && onContinue ? () => onContinue(pickerModels.options) : undefined
               }
               aria-label={actionLabel}
-              data-hover-tag={actionTitle}
+              aria-description={computerIssue}
+              data-hover-tag={computerIssue ?? actionTitle}
               data-hover-key={
                 !waiting && !showContinue
                   ? submitMode === "ctrl-enter"
@@ -1043,13 +1044,13 @@ export function Composer({
           <Notification type="warning">无法保存上下文显示偏好，仅在此窗口生效。</Notification>
         )}
         {exactModelCommand && !canRunLocalCommand && (
-          <p className="composer-feedback" role="status">
+          <Notification type="warning">
             {modelCommandsBlocked
               ? "当前无法调整模型设置。"
               : exactModelCommand.command === "model"
                 ? "当前没有可选模型。"
                 : "当前模型没有可调整的推理档位。"}
-          </p>
+          </Notification>
         )}
         {sent && agents?.enabled && (
           <Notification type="success" onClose={() => notify(false)}>
@@ -1064,11 +1065,7 @@ export function Composer({
             {petStatus.message}
           </Notification>
         )}
-        {computerIssue && (
-          <p className="composer-feedback" role="status">
-            {computerIssue}
-          </p>
-        )}
+        {computerIssue && <Notification type="warning">{computerIssue}</Notification>}
         {hasReferences && !referenceSubmitAllowed && !referencesLocked && (
           <Notification type="warning">
             {references.length > MAX_RESOURCE_REFERENCES

@@ -1,3 +1,5 @@
+import type { ExternalTaskRoute } from "@renderer/features/externalAgents/ExternalChildren";
+import { ExternalTaskPanel } from "@renderer/features/sidechat/components/ExternalTaskPanel";
 import { AskInSideChat } from "@renderer/interactions/selection/TextSelection";
 import { Notification } from "@renderer/features/app/components/Notification";
 import { threadSummary as summaryLabels } from "../../threads/locale";
@@ -168,6 +170,16 @@ export function ProjectWorkbench({
     [activeThreadId, summaryKey],
   );
   const summaryRoute = JSON.stringify([workspace.path, activeThreadId, selectionVersion]);
+  // Keep the live Codex controller mounted. Never activate an A2A id as a Core thread.
+  const [visit, setVisit] = useState<{
+    route: string;
+    task: ExternalTaskRoute;
+    opener: HTMLElement;
+    scrollTop?: number;
+  }>();
+  const external =
+    visit?.route === summaryRoute && !projectless && !mainChatReveal ? visit : undefined;
+  if (visit && !external) setVisit(undefined);
   const [statusRoute, setStatusRoute] = useState<string>();
   const statusOpen = statusRoute === summaryRoute;
   if (statusRoute !== undefined && !statusOpen) setStatusRoute(undefined);
@@ -273,6 +285,39 @@ export function ProjectWorkbench({
         else childVisits.current.delete(child);
       }
     }
+  }
+
+  const externalPane = useRef<HTMLDivElement>(null);
+  const returningExternal = useRef<typeof visit>(undefined);
+  useLayoutEffect(() => {
+    if (external) {
+      externalPane.current?.focus({ preventScroll: true });
+      return;
+    }
+    const previous = returningExternal.current;
+    returningExternal.current = undefined;
+    if (!previous || previous.route !== summaryRoute) return;
+    const viewport = visibleTranscript();
+    if (viewport && previous.scrollTop !== undefined) viewport.scrollTop = previous.scrollTop;
+    const target = previous.opener.isConnected ? previous.opener : summaryTrigger.current;
+    target?.focus({ preventScroll: true });
+  }, [external, summaryRoute]);
+
+  function openExternal(task: ExternalTaskRoute, opener: HTMLButtonElement) {
+    if (
+      projectless ||
+      projectSelectionPending ||
+      navigationLock ||
+      task.scope.workspacePath !== workspace.path ||
+      task.scope.parentThreadId !== activeThreadId
+    )
+      return;
+    const view = visibleTranscript();
+    const scrollTop =
+      view && view.scrollHeight - view.clientHeight - view.scrollTop > 1
+        ? view.scrollTop
+        : undefined;
+    setVisit({ route: summaryRoute, task, opener, scrollTop });
   }
 
   function restoreParentReadingPosition(row: HTMLElement, child: string) {
@@ -559,7 +604,13 @@ export function ProjectWorkbench({
   return (
     <main id="home" className="home-with-chat" tabIndex={-1}>
       <div className="project-surfaces" data-tools-open={open} data-tools-expanded={expanded}>
-        <div ref={mainPane} className="project-main-pane" id="main-chat-pane">
+        <div
+          ref={mainPane}
+          hidden={!!external}
+          inert={!!external}
+          className="project-main-pane"
+          id="main-chat-pane"
+        >
           <header className="project-bar">
             {childParent && activeThreadId ? (
               <AgentAvatar id={activeThreadId} />
@@ -688,7 +739,7 @@ export function ProjectWorkbench({
                             <ThreadSummary
                               key={summaryRoute}
                               repository={repository}
-                              visible={summaryVisible && !expanded}
+                              visible={summaryVisible && !expanded && !external}
                               turns={turns}
                               onAddSource={onAddSource}
                               threadId={activeThreadId}
@@ -709,7 +760,7 @@ export function ProjectWorkbench({
                               }
                               onOpenExternalTask={
                                 !projectless && !projectSelectionPending && !childParent
-                                  ? (task, opener) => openTools({ tool: "a2a-task", task }, opener)
+                                  ? openExternal
                                   : undefined
                               }
                               onOpenChild={projectless ? undefined : openChild}
@@ -748,6 +799,20 @@ export function ProjectWorkbench({
             )}
           </AskInSideChat.Provider>
         </div>
+        {external && (
+          <div ref={externalPane} className="project-main-pane" data-main-external="" tabIndex={-1}>
+            <ExternalTaskPanel
+              main
+              task={external.task}
+              active={!expanded}
+              blocked={projectSelectionPending || Boolean(navigationLock)}
+              onReturn={() => {
+                returningExternal.current = external;
+                setVisit(undefined);
+              }}
+            />
+          </div>
+        )}
         {(!projectless || hasTurnReview || open) && (
           <ProjectTools
             parentThreadId={activeThreadId ?? undefined}

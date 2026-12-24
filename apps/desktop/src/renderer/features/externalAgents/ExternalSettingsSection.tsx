@@ -1,6 +1,9 @@
 import { Notification } from "@renderer/features/app/components/Notification";
 import { useState } from "react";
-import type { AgentConfigAction } from "@shared/conversation/externalAgents";
+import {
+  allowsLocalPathSharing,
+  type AgentConfigAction,
+} from "@shared/conversation/externalAgents";
 import { configureAgents } from "../../services/conversations/externalAgents";
 import { AgentAvatar } from "../threads/components/activity/AgentAvatar";
 import { externalAgentMessages } from "./locale";
@@ -70,6 +73,24 @@ export function ExternalSettingsSection() {
                   {messages.remove}
                 </button>
               </div>
+              {allowsLocalPathSharing(p.address) && (
+                <div className="ext-row">
+                  <span>{messages.retainHistory}</span>
+                  <label className="settings-center-switch">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-label={`${p.name} · ${messages.retainHistory}`}
+                      disabled={busy}
+                      checked={!!p.retainHistory}
+                      onChange={(e) =>
+                        void save({ action: "retainHistory", id: p.id, enabled: e.target.checked })
+                      }
+                    />
+                    <span className="settings-center-switch-track" />
+                  </label>
+                </div>
+              )}
             </details>
           ))}
           {adding ? (

@@ -96,3 +96,9 @@
     outline-color: Highlight;
   }
 }
+
+.app-notification code {
+  display: block;
+  user-select: text;
+  overflow-wrap: anywhere;
+}

@@ -996,9 +996,9 @@ function ProjectSideChat({
             </Notification>
           )}
           {!error && computerBlocked && (
-            <p className="chat-error" role="alert">
+            <Notification type="warning">
               电脑操控已关闭。启用后重试，或取消已选的电脑操控。
-            </p>
+            </Notification>
           )}
           {attachments.reading && <LoadingSkeleton scene="control" label="正在读取附件" />}
           <div className="sidechat-actions composer-input-actions">
@@ -1037,6 +1037,9 @@ function ProjectSideChat({
               type="submit"
               className="sidechat-send composer-action is-send"
               aria-label="发送"
+              aria-description={
+                computerBlocked ? "电脑操控已关闭。启用后重试，或取消已选的电脑操控。" : undefined
+              }
               data-hover-tag="发送"
               disabled={
                 actionsBlocked ||

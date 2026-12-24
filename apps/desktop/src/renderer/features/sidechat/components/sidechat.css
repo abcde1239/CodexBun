@@ -37,14 +37,12 @@
 .sidechat-working-status:empty {
   position: absolute;
 }
-.sidechat > form {
+.sidechat > form:not(.a2a-task-composer) {
   width: min(calc(100% - 2 * var(--chat-inset)), var(--chat-column));
   margin-inline: auto;
   margin-block-end: var(--composer-bottom-inset);
 }
-.sidechat
-  :where(header, .sidechat-log, .a2a-task-actions)
-  button:where(:not(.thread-summary-trigger)) {
+.sidechat :where(header, .sidechat-log) button:where(:not(.thread-summary-trigger)) {
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   background: var(--input-surface);
@@ -180,10 +178,20 @@
   font-size: 0.95rem;
   overflow-wrap: anywhere;
 }
-.a2a-task-content {
-  padding-block-start: 6px;
+.a2a-task-panel {
+  flex: 1 1 0;
+  min-block-size: 0;
 }
-.a2a-task-content p:not(.chat-prompt),
+.a2a-task-panel > :not(.a2a-task-content) {
+  flex-shrink: 0;
+}
+.a2a-task-panel > .a2a-task-content {
+  min-block-size: 0;
+  padding-block-start: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.a2a-task-content > p,
 .a2a-task-unavailable {
   margin: 0;
   overflow-wrap: anywhere;
@@ -192,19 +200,186 @@
   padding: 14px;
 }
 .a2a-task-output {
-  white-space: pre-wrap;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
   user-select: text;
 }
 .a2a-task-actions {
   justify-content: flex-end;
 }
-.a2a-task-actions button:focus-visible {
+.a2a-task-panel :is(.a2a-task-heading, .a2a-task-actions) button {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 3px 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.8125rem;
+}
+.a2a-task-panel :is(.a2a-task-heading, .a2a-task-actions) button:active:enabled {
+  color: var(--text-selected);
+}
+.a2a-task-panel :is(.a2a-task-heading, .a2a-task-actions) button:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
 @media (forced-colors: active) {
-  .a2a-task-actions button:disabled {
+  .a2a-task-panel :is(.a2a-task-heading, .a2a-task-actions, .a2a-task-composer) button:disabled {
     color: GrayText;
     opacity: 1;
   }
+}
+
+/* Use the native summary row shape and focus treatment inside the side panel. */
+.a2a-task-history {
+  margin-inline: 14px;
+  min-block-size: 0;
+  max-block-size: min(10rem, 38cqh);
+  overflow: auto;
+  border-block-end: 1px solid var(--border-subtle);
+  --summary-secondary: var(--text-muted);
+}
+.a2a-task-history-toggle > summary {
+  inline-size: fit-content;
+  padding: 4px 6px;
+  border-radius: 6px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 0.8125rem;
+}
+@media (hover: hover) {
+  .a2a-task-history-toggle > summary:hover {
+    background: var(--rail-hover);
+    color: var(--text-primary);
+  }
+}
+.a2a-task-history-toggle > summary:active {
+  background: var(--rail-selected);
+  color: var(--text-selected);
+}
+.a2a-task-history-toggle > summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.a2a-task-history-toggle > .a2a-task-history {
+  margin-inline: 0;
+}
+.a2a-task-history > .a2a-history-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.a2a-task-history .thread-summary-child-meta {
+  white-space: nowrap;
+  text-align: end;
+}
+.a2a-task-history .thread-summary-child {
+  padding-inline: 4px;
+}
+.a2a-task-history .thread-summary-child[aria-current="true"]:not(:focus-visible) {
+  background: var(--rail-selected);
+  color: var(--text-selected);
+}
+.a2a-task-history .thread-summary-child:focus-visible .thread-summary-child-meta {
+  color: inherit;
+}
+@media (forced-colors: active) {
+  .a2a-task-history .thread-summary-child[aria-current="true"] {
+    border-color: ButtonText;
+  }
+  .a2a-task-history .thread-summary-child:disabled {
+    color: GrayText;
+    opacity: 1;
+  }
+  .a2a-task-history .thread-summary-child:enabled:active {
+    text-decoration: underline;
+  }
+}
+
+.a2a-earlier {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-block-end: 1px solid var(--border-subtle);
+  padding-block-end: 8px;
+}
+.a2a-earlier > p,
+.a2a-earlier .sidechat-access {
+  margin: 0;
+}
+.a2a-task-panel > .a2a-task-composer {
+  min-inline-size: 0;
+  margin: 0 14px 8px;
+}
+.a2a-task-composer .a2a-delegation-target {
+  display: block;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.a2a-task-composer label:not(.settings-center-switch) {
+  margin-block-start: 0;
+}
+.a2a-task-composer textarea {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: min(3rem, 16cqh);
+  max-block-size: min(8rem, 24cqh);
+  resize: none;
+  overflow-y: auto;
+  border: 0;
+  padding: 4px 2px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+@supports (field-sizing: content) {
+  .a2a-task-composer textarea {
+    field-sizing: content;
+  }
+}
+.a2a-task-panel .a2a-task-composer textarea:focus-visible {
+  outline: none;
+}
+.a2a-task-composer footer {
+  margin-block-start: 6px;
+}
+.sidechat .a2a-task-composer button.ext-primary:is(:hover, :active):enabled {
+  background: var(--text-primary);
+  color: var(--surface-page);
+}
+.a2a-task-panel[data-main]
+  > :is(.a2a-task-heading, .a2a-task-history-toggle, .a2a-task-actions, .a2a-task-composer),
+.a2a-task-panel[data-main] .a2a-task-content > * {
+  box-sizing: border-box;
+  inline-size: min(calc(100% - 28px), var(--chat-column, 46rem));
+  margin-inline: auto;
+}
+@media (forced-colors: active) {
+  .a2a-task-panel > .a2a-task-composer {
+    border-color: ButtonText;
+  }
+  .a2a-task-composer textarea:disabled {
+    color: GrayText;
+  }
+  .a2a-task-composer button:focus-visible,
+  .a2a-task-history-toggle > summary:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+.a2a-task-content .sidechat-turn > .chat-user-message {
+  inline-size: 88%;
+  align-items: flex-end;
+}
+.a2a-task-content .chat-user-message > .chat-prompt {
+  margin-inline: auto 0;
+  align-self: flex-end;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.a2a-task-content .a2a-saved-prompt {
+  margin: 4px 0 0;
+  text-align: end;
 }

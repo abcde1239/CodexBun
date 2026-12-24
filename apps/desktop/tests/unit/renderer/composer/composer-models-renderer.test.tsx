@@ -85,6 +85,9 @@ const openSettings = (side = false) =>
       Object.assign(new Event("beforetoggle"), { oldState: "closed", newState: "open" }),
     );
     settings.style.display = "block";
+    settings.dispatchEvent(
+      Object.assign(new Event("toggle"), { oldState: "closed", newState: "open" }),
+    );
   });
 const chooseModel = async (label: string, side = false) => {
   await click(modelEntry(side));
@@ -188,7 +191,9 @@ test("exact model commands route through form submit and unavailable choices do 
     form().requestSubmit();
   });
   expect(input.value).toBe("/reasoning");
-  expect(form().textContent).toContain("当前模型没有可调整的推理档位。");
+  expect(document.querySelector(".app-notifications")?.textContent).toContain(
+    "当前模型没有可调整的推理档位。",
+  );
   expect(showPopover).not.toHaveBeenCalled();
   await act(async () => editTextarea(input, " /MODEL "));
   await click(form().querySelector<HTMLButtonElement>('button[aria-label="选择模型"]')!);
@@ -272,9 +277,14 @@ test.each(["error", "empty"])(
     else request.listComposerModels.mockResolvedValueOnce([]);
     request.listComposerModels.mockResolvedValueOnce(catalog);
     await render("A");
+    const modelAlert = () => document.querySelector(".app-notifications")?.textContent ?? "";
+    expect(modelAlert()).not.toContain("消息仍可发送");
     await openSettings();
     expect(trigger().textContent).toBe("默认模型");
-    expect(form().textContent).toContain("消息仍可发送");
+    if (mode === "error") {
+      expect(modelAlert()).toContain("未能读取模型，消息仍可发送");
+      expect(form().textContent).not.toContain("消息仍可发送");
+    } else expect(form().textContent).toContain("消息仍可发送");
     await send(true);
     expect(request.sendSideChat.mock.calls[0]?.[0]).toEqual({
       workspacePath: "A",

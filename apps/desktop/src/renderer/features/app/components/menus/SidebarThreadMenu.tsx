@@ -1,3 +1,4 @@
+import { useNotification } from "@renderer/features/app/components/Notification";
 import { threadPinMenu as messages } from "../../locale";
 import {
   createContext,
@@ -86,7 +87,7 @@ export function SidebarThreadMenu({
   const [showKeyboardFocus, setShowKeyboardFocus] = useState(false);
   const submittingHandoff = useRef(false);
   const [openingCodex, setOpeningCodex] = useState(false);
-  const [feedback, setFeedback] = useState<{ message: string; id?: string }>();
+  const [notice, notify] = useNotification();
   const [grants, setGrants] = useState<{ id: string; label: string }[]>();
   const [petMuted, setPetMuted] = useState(false);
   const grantPath = handoff?.path,
@@ -140,9 +141,15 @@ export function SidebarThreadMenu({
   async function copy(text: string, success: string) {
     try {
       await navigator.clipboard.writeText(text);
-      setFeedback({ message: success });
+      notify(success, "success");
     } catch {
-      setFeedback({ message: "无法写入剪贴板，请手动复制：", id: text });
+      notify(
+        <>
+          无法写入剪贴板，请手动复制：<code>{text}</code>
+        </>,
+        "error",
+        0,
+      );
     }
   }
   if (opened && handoff) {
@@ -157,7 +164,7 @@ export function SidebarThreadMenu({
           if (unread) markThreadRead(path, threadId);
           else markThreadUnread(path, threadId);
         } catch {
-          setFeedback({ message: "无法保存会话的已读状态。" });
+          notify("无法保存会话的已读状态。");
         }
       },
     });
@@ -176,7 +183,7 @@ export function SidebarThreadMenu({
               { maxRequestTime: 60000 },
             );
           } catch (error) {
-            setFeedback({ message: error instanceof Error ? error.message : "无法打开会话窗口。" });
+            notify(error instanceof Error ? error.message : "无法打开会话窗口。");
           }
         },
       });
@@ -202,17 +209,16 @@ export function SidebarThreadMenu({
           if (submittingHandoff.current) return;
           submittingHandoff.current = true;
           setOpeningCodex(true);
-          setFeedback(undefined);
+          notify();
           try {
             await openInOfficialCodex(path, threadId);
-            setFeedback({ message: "已请求打开 Codex，请在其中确认会话。" });
+            notify("已请求打开 Codex，请在其中确认会话。", "success");
           } catch (error) {
-            setFeedback({
-              message:
-                error instanceof Error && error.message
-                  ? error.message
-                  : "无法打开 Codex。可以复制会话 ID 后重试。",
-            });
+            notify(
+              error instanceof Error && error.message
+                ? error.message
+                : "无法打开 Codex。可以复制会话 ID 后重试。",
+            );
           } finally {
             submittingHandoff.current = false;
             setOpeningCodex(false);
@@ -234,7 +240,7 @@ export function SidebarThreadMenu({
               muted: false,
             });
           } catch {
-            setFeedback({ message: "无法恢复桌宠通知，请重试。" });
+            notify("无法恢复桌宠通知，请重试。");
           }
         },
       });
@@ -252,9 +258,9 @@ export function SidebarThreadMenu({
             try {
               const rpc = await getDesktopRpc();
               await rpc.request.revokePluginGrant({ workspacePath: path, threadId, id: grant.id });
-              setFeedback({ message: "已撤销 " + grant.label });
+              notify("已撤销 " + grant.label, "success");
             } catch {
-              setFeedback({ message: "撤销失败，请重新打开菜单再试。" });
+              notify("撤销失败，请重新打开菜单再试。");
             }
           },
         })),
@@ -484,12 +490,7 @@ export function SidebarThreadMenu({
             <circle cx="13" cy="8" r="1.25" />
           </svg>
         </button>
-        {handoff && (
-          <span role="status" className="sidebar-thread-action-feedback">
-            {feedback?.message}
-            {feedback?.id && <code>{feedback.id}</code>}
-          </span>
-        )}
+        {notice}
       </li>
       {preview.visible && handoff && (
         <SidebarThreadHoverCard

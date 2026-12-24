@@ -133,29 +133,6 @@
   border-block-start: 1px solid var(--border-strong, ButtonBorder);
 }
 
-/* Keep the live region mounted without reserving room until it has feedback. */
-.sidebar-thread-action-feedback:empty {
-  position: absolute;
-  inline-size: 0;
-  block-size: 0;
-  overflow: hidden;
-}
-.sidebar-thread-menu-row:has(> .sidebar-thread-action-feedback:not(:empty)) {
-  flex-wrap: wrap;
-}
-.sidebar-thread-action-feedback:not(:empty) {
-  flex: 0 0 100%;
-  box-sizing: border-box;
-  padding: 0 8px 4px;
-  color: var(--text-muted, GrayText);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.sidebar-thread-action-feedback code {
-  display: block;
-  user-select: text;
-}
-
 .thread-title-editor input {
   box-sizing: border-box;
   inline-size: 100%;

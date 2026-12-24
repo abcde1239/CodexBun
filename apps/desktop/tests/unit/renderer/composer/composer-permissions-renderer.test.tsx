@@ -617,7 +617,9 @@ test("the host setting controls Computer selection and submission in an open cha
     await changeSetting(false);
     await act(async () => form.requestSubmit());
     expect(field.value).toBe(text);
-    expect(form.textContent).toContain("当前无法提交电脑任务");
+    expect(document.querySelector(".app-notifications")?.textContent).toContain(
+      "当前无法提交电脑任务",
+    );
     expect(rpc.request.submitMessage).not.toHaveBeenCalled();
   } finally {
     platform.mockRestore();

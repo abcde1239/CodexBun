@@ -42,18 +42,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.sidebar-activity-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 12px 8px 4px;
-  min-height: 26px;
-  color: var(--nav-label);
-}
-.sidebar-activity-heading h2 {
-  margin: 0;
-  font: 500 13.4px/20px var(--font-ui);
-}
 .sidebar-activity-heading button {
   display: grid;
   place-items: center;
@@ -61,27 +49,16 @@
   height: 26px;
   border-radius: 50%;
 }
-.sidebar .sidebar-activity-folder,
 .sidebar .sidebar-activity-row {
-  font-size: var(--sidebar-item-font-size);
-}
-.sidebar .sidebar-activity-row {
-  line-height: 20px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
   gap: 8px;
-  min-height: 32px;
-  padding: 4px 12px 4px 8px;
-  border-radius: 9px;
-  text-align: start;
-  color: var(--nav-text);
+}
+.sidebar-activity-row:has(> svg) {
+  padding-inline-start: 8px;
 }
 .sidebar .sidebar-activity:not(:has([data-opening])) .sidebar-activity-row[aria-current="true"],
 .sidebar .sidebar-activity-row[data-opening],
 .sidebar .sidebar-activity button:enabled:active {
-  background: var(--rail-selected);
+  background: var(--sidebar-selected-fill);
   color: var(--text-selected);
 }
 .sidebar-activity-running {
@@ -116,11 +93,12 @@
 .sidebar .sidebar-activity-folder {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
   padding: 4px 8px;
-  min-height: 32px;
-  border-radius: 9px;
+  min-height: 30px;
+  font-size: var(--sidebar-item-font-size);
+  border-radius: 8px;
   text-align: start;
   color: var(--nav-text);
 }
@@ -133,9 +111,6 @@
 }
 .sidebar-activity svg {
   flex: none;
-}
-.sidebar .sidebar-activity-project .sidebar-activity-row {
-  padding-inline-start: 32px;
 }
 .sidebar-activity-state {
   font-size: 12px;

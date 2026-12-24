@@ -247,6 +247,22 @@ test("a failed navigation does not consume a notification", async () => {
   await render({ onActivity: async () => false });
   await click(bell());
   await click(row("发布计划"));
-  expect(list().querySelector('[role="status"]')?.textContent).toBe("无法打开会话");
+  expect(list().textContent).not.toContain("无法打开会话");
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain("无法打开会话");
   expect(bell().getAttribute("aria-label")).toContain("2 个未读会话");
+});
+
+test("orphaned completion notices never become chat titles, routes or unread badges", async () => {
+  snapshot = [notice("missing", "/alpha", "gone"), notice("removed", "/beta", "gone")];
+  await render();
+  await click(bell());
+  expect(list().querySelectorAll(".sidebar-activity-row")).toHaveLength(0);
+  expect(bell().querySelector(".sidebar-notifications-dot")).toBeNull();
+  expect(localStorage.getItem("codexBun.activity.readNotices")).toBeNull();
+  live = [{ path: "/alpha", thread: "gone", sideParent: "same", status: "question", at: 1 }];
+  const onActivity = vi.fn(async () => true);
+  await render({ onActivity });
+  expect(list().textContent).not.toContain("回复已完成");
+  await click(row("侧聊等待回答"));
+  expect(onActivity).toHaveBeenCalledExactlyOnceWith("/alpha", "gone", "same");
 });

@@ -39,15 +39,3 @@
   outline: 2px solid currentColor;
   outline-offset: 1px;
 }
-.header-thread-menu-anchor > .sidebar-thread-action-feedback:not(:empty) {
-  position: absolute;
-  z-index: 3;
-  inset-block-start: 100%;
-  inset-inline-end: 0;
-  width: max-content;
-  max-inline-size: min(16rem, 80vw);
-  padding: 6px 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--surface-page);
-}

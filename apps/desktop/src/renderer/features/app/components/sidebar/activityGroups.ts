@@ -64,7 +64,6 @@ export function activityGroups({
     if (read.has(n.id)) continue;
     const row = get(n.workspacePath, n.threadId, n.createdAt);
     row.unread = true;
-    row.title ||= n.title;
   }
   for (const item of running) get(item.workspacePath, item.threadId, 0).running = true;
   for (const live of liveRows) {

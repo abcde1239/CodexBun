@@ -913,14 +913,16 @@ test("a failed activation keeps verified navigation usable but locks mutations u
   )!;
   vi.mocked(activateWorkspaceThread).mockRejectedValueOnce(new Error("selection not confirmed"));
   await selectSidebarRow(oldRow);
-  expect(project.querySelector(".sidebar-error")?.textContent).toContain("切换对话失败");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+    "切换对话失败",
+  );
   expect(project.querySelector('[aria-current="true"]')?.textContent).toBe("a1");
   expect(oldRow.disabled).toBe(false);
   expect(
     oldRow.closest("li")?.querySelector<HTMLButtonElement>(".sidebar-thread-archive")?.disabled,
   ).toBe(true);
   await selectSidebarRow(oldRow);
-  expect(project.querySelector(".sidebar-error")).toBeNull();
+  expect(document.querySelector('.app-notification [role="alert"]')).toBeNull();
   expect(project.querySelector('button.sidebar-thread[aria-current="true"]')?.textContent).toBe(
     "a2",
   );
@@ -1711,7 +1713,9 @@ test.each([
       expect(mainInput()).toBe(oldComposer);
       expect(transcript()?.textContent).toContain("first submitted prompt");
       expect(getConversationHistory).toHaveBeenCalledOnce();
-      expect(host.querySelector(".sidebar-error")?.textContent).toContain("切换对话失败");
+      expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+        "切换对话失败",
+      );
       expect(document.activeElement).not.toBe(oldComposer);
     }
   },
