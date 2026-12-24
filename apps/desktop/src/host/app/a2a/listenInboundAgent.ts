@@ -1,3 +1,4 @@
+import { agentEnvelopeBytes } from "../../../shared/conversation/agentText.ts";
 import { inboundPeers } from "./inboundPeers.ts";
 import {
   inboundTasks,
@@ -8,13 +9,14 @@ import {
 import { record } from "../../tools/a2a/protocol.ts";
 import {
   inboundCard,
+  outputMode,
   parseInput,
   snapshot,
   streamUpdates,
   validId,
 } from "../../tools/a2a/server/messages.ts";
 const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
-const limit = 96 * 1024;
+const limit = agentEnvelopeBytes;
 function denied(status: number) {
   return new Response(null, { status, headers });
 }
@@ -39,13 +41,18 @@ function stream(
           if (!authorized()) throw Error("Grant expired");
           controller.enqueue(bytes.encode(`data: ${JSON.stringify(success(id, result))}\n\n`));
         }
+        // Observe rejection even if the grant expires before the first frame is emitted.
+        const settled = done.catch(() => undefined);
         try {
           emit({ task: snapshot(task) });
-          const final = await done;
+          const final = await settled;
+          if (!final || owner.signal.aborted || !authorized()) throw Error("Stream closed");
           if (task.state === "working") for (const update of streamUpdates(final)) emit(update);
           controller.close();
         } catch {
           controller.error(Error("Stream closed"));
+        } finally {
+          owner.abort();
         }
       },
       cancel() {
@@ -136,6 +143,25 @@ export function createInboundHandler(
       req.signal.throwIfAborted();
       if (!authorized()) return denied(401);
       const signal = AbortSignal.any([req.signal, peer.signal]);
+      const observe = (task: InboundTask) => {
+        const observer = new AbortController();
+        // Transport disconnect only detaches this observer. Reconnects reuse the
+        // same task and its original execution deadline, never start another run.
+        const done = tasks.wait(
+          task.id,
+          AbortSignal.any([signal, lifetime, observer.signal]),
+          peer.id,
+        );
+        return stream(id, task, done, observer, authorized);
+      };
+      if (method === "SubscribeToTask") {
+        if (!validId(params.id) || Object.keys(params).some((key) => key !== "id"))
+          return invalid();
+        const task = tasks.get(params.id, peer.id);
+        if (task.state !== "working")
+          return failure(id, -32004, "Cannot subscribe to a terminal task");
+        return observe(task);
+      }
       if (method === "GetTask" || method === "CancelTask") {
         if (!validId(params.id)) return invalid();
         const task =
@@ -145,15 +171,14 @@ export function createInboundHandler(
       if (method !== "SendMessage" && method !== "SendStreamingMessage")
         return rejectProtocol(id, -32601, "Method not found");
       const input = parseInput(params);
-      if (!input) return invalid();
+      const mode = outputMode(params.configuration);
+      if (!input || mode === "invalid") return invalid();
+      if (mode === "unsupported")
+        return rejectProtocol(id, -32005, "Only text/plain output is supported");
       const task = tasks.submit(input.messageId, input.text, input.contextId, peer.id);
-      if (method === "SendStreamingMessage") {
-        const observer = new AbortController();
-        const done = tasks.wait(task.id, AbortSignal.any([signal, observer.signal]));
-        return stream(id, task, done, observer, authorized);
-      }
+      if (method === "SendStreamingMessage") return observe(task);
       return reply({
-        task: snapshot(input.immediate ? task : await tasks.wait(task.id, signal)),
+        task: snapshot(input.immediate ? task : await tasks.wait(task.id, signal, peer.id)),
       });
     } catch (error) {
       if (error instanceof InboundFault) return failure(id, error.code, error.message);
@@ -186,7 +211,7 @@ export function listenInboundAgent(
     port: 0,
     development: false,
     maxRequestBodySize: limit,
-    idleTimeout: 110,
+    idleTimeout: 200, // Allow a 180 s long review to finish before the first response.
     fetch(req, srv) {
       return endpoint.handle(req, srv.port!);
     },

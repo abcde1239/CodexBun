@@ -1,3 +1,4 @@
+import { fitsAgentText } from "../../../shared/conversation/agentText.ts";
 import { randomUUID } from "node:crypto";
 import type { ApprovalRoute, HostApproval, HostChoice } from "@shared/conversation/hostApproval.ts";
 import { desktopApprovalPreviewError } from "./desktopApprovalPreview.ts";
@@ -13,6 +14,7 @@ export function windowApprovals(
     signal: AbortSignal,
     allowSession = false,
     route?: ApprovalRoute,
+    inbound = false,
   ): Promise<HostChoice> {
     if (
       signal.aborted ||
@@ -20,7 +22,7 @@ export function windowApprovals(
       !title.trim() ||
       title.length > 100 ||
       !details.trim() ||
-      details.length > 16384 ||
+      (inbound ? !fitsAgentText(details) : details.length > 16384) ||
       /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(title) ||
       details.split(/\r?\n|\t/).some((line) => /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(line))
     )
@@ -50,7 +52,26 @@ export function windowApprovals(
     }
   }
   return {
-    ask,
+    ask(
+      this: void,
+      title: string,
+      details: string,
+      signal: AbortSignal,
+      allowSession = false,
+      route?: ApprovalRoute,
+    ) {
+      return ask(title, details, signal, allowSession, route);
+    },
+    askInbound(this: void, name: string, text: string, signal: AbortSignal) {
+      return ask(
+        `允许将来自「${name}」的 A2A 任务发送给当前供应商并返回结果？`,
+        text,
+        signal,
+        false,
+        undefined,
+        true,
+      );
+    },
     async confirmDesktopAction(
       this: void,
       { title, message }: { title: string; message: string },

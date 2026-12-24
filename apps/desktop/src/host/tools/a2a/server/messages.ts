@@ -1,3 +1,4 @@
+import { fitsAgentText } from "../../../../shared/conversation/agentText.ts";
 import { record, wireState } from "../protocol.ts";
 import type { TaskState } from "../protocol.ts";
 type InboundTask = { id: string; contextId: string; state: TaskState; answer?: string };
@@ -34,25 +35,41 @@ export function parseInput(params: Record<string, unknown>) {
     (m.contextId !== undefined && !validId(m.contextId)) ||
     m.taskId !== undefined ||
     !Array.isArray(m.parts) ||
-    m.parts.length !== 1
+    !m.parts.length ||
+    m.parts.length > 64
   )
     return;
-  const part = m.parts[0];
-  if (
-    !record(part) ||
-    Object.keys(part).some((k) => k !== "text" && k !== "mediaType") ||
-    (part.mediaType !== undefined && part.mediaType !== "text/plain") ||
-    typeof part.text !== "string" ||
-    !part.text.trim() ||
-    part.text.length > 16384
-  )
-    return;
+  const parts: string[] = [];
+  for (const part of m.parts) {
+    if (
+      !record(part) ||
+      Object.keys(part).some((k) => k !== "text" && k !== "mediaType") ||
+      (part.mediaType !== undefined && part.mediaType !== "text/plain") ||
+      typeof part.text !== "string"
+    )
+      return;
+    parts.push(part.text);
+  }
+  // Approval and execution must see exactly the same combined input.
+  const text = parts.join("");
+  if (!text.trim() || !fitsAgentText(text)) return;
   return {
     messageId: m.messageId,
     contextId: m.contextId,
-    text: part.text,
+    text,
     immediate: record(config) && config.returnImmediately === true,
   };
+}
+export function outputMode(configuration: unknown) {
+  const modes = record(configuration) ? configuration.acceptedOutputModes : undefined;
+  // A2A declares a repeated string field with no presence; [] and omission are equivalent.
+  if (modes === undefined) return "accepted";
+  if (!Array.isArray(modes) || modes.some((mode) => typeof mode !== "string" || !mode.trim()))
+    return "invalid";
+  return !modes.length ||
+    modes.some((mode: string) => ["text/plain", "text/*", "*/*"].includes(mode.toLowerCase()))
+    ? "accepted"
+    : "unsupported";
 }
 export function validId(id: unknown): id is string {
   return typeof id === "string" && !!id.trim() && id.length <= 256;

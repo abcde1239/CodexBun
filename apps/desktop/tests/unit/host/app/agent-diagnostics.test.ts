@@ -296,7 +296,7 @@ test("offline scoring reports unknown dimensions and weights without assuming ex
   expect(assessExecution(input)).toMatchObject({
     toolAccuracy: { value: 0, coverage: 0.5, unknown: 1 },
     missedSteps: { value: 0.5, unknown: 1 },
-    taskCompletion: { lower: 2 / 3, upper: 1, mandatoryUnproven: 1, status: "unknown" },
+    taskCompletion: { lower: 2 / 3, upper: 1, mandatoryUnproven: 1, status: "incomplete" },
   });
   expect(JSON.parse(assessmentRows([{ ...input, criteria: [] }]))).toMatchObject({
     taskCompletion: { lower: null, status: "not-evaluable" },
@@ -469,7 +469,10 @@ test("does not infer attempts from pending or declined items, retry order, regis
   expect(capture.read(3)?.item).toBe(capture.read(4)?.item);
   expect(capture.read(4)?.attempt).toBeUndefined();
   expect(metric("tool_success_rate")).toMatchObject({
-    started: 2,
+    started: 4,
+    pending: 1,
+    notExecuted: 1,
+    unknown: 0,
     numerator: 2,
     denominator: 2,
     operations: { file: 2 },
@@ -556,7 +559,9 @@ test("dynamic item failures from unregistered and oversized calls are not execut
     expect(metrics.find((row) => row.metric === "tool_success_rate")).toMatchObject({
       numerator: 1,
       denominator: 1,
-      started: 1,
+      started: 3,
+      unknown: 2,
+      pending: 0,
       outcomes: { failed: 0 },
     });
     expect(metrics.find((row) => row.metric === "unstarted_tool_outcomes")).toMatchObject({
@@ -614,7 +619,9 @@ test("only confirmed command executions enter the attempt rate, with no command 
   expect(metrics.find((row) => row.metric === "tool_success_rate")).toMatchObject({
     numerator: 1,
     denominator: 4,
-    started: 4,
+    started: 7,
+    notExecuted: 2,
+    unknown: 1,
     outcomes: { completed: 1, failed: 3 },
   });
   expect(metrics.find((row) => row.metric === "unstarted_tool_outcomes")).toMatchObject({
@@ -801,4 +808,119 @@ test("persists only explicit diagnostic consent across versions and revokes it o
   broken.initialize(file);
   expect(() => broken.setEnabled(true)).toThrow();
   expect(broken.status().enabled).toBe(false);
+});
+
+test("tool lifecycle partitions starts across duplicate events, uncertainty and trace retirement", () => {
+  const c = createCapture(() => 1, 64, 1);
+  const facts = { origin: "desktop", traceKey: 1 } as const;
+  c.record({ ...facts, kind: "submitted" });
+  for (const [operationId, outcome] of [
+    ["a", "completed"],
+    ["b", "unknown"],
+    ["c", undefined],
+  ] as const) {
+    const tool = { ...facts, kind: "tool", operationId } as const;
+    for (let i = 0; i < 2; i++) c.record({ ...tool, phase: "start" });
+    if (outcome) for (let i = 0; i < 2; i++) c.record({ ...tool, phase: "end", outcome });
+  }
+  const metric = () => c.snapshot().metrics.find((row) => row.metric === "tool_success_rate");
+  expect(metric()).toMatchObject({
+    started: 3,
+    numerator: 1,
+    denominator: 1,
+    unknown: 1,
+    pending: 1,
+    notExecuted: 0,
+  });
+  c.record({ ...facts, kind: "submitted", traceKey: 2 });
+  c.record({ ...facts, kind: "tool", operationId: "c", phase: "end", outcome: "completed" });
+  expect(metric()).toMatchObject({ started: 3, denominator: 1, unknown: 2, pending: 0 });
+  expect(c.snapshot()).toMatchObject({ traceEvictions: 1, unlinked: 1 });
+});
+
+test("a late conflict after default trace eviction withdraws the aggregate rate", () => {
+  const capture = createCapture(() => 0);
+  for (let traceKey = 1; traceKey <= 257; traceKey++) {
+    const facts = { traceKey, origin: "desktop" } as const;
+    capture.record({ ...facts, kind: "submitted" });
+    capture.record({ ...facts, kind: "accepted" });
+    capture.record({ ...facts, kind: "terminal", outcome: "completed" });
+  }
+  const rate = () => capture.snapshot().metrics.find((row) => row.metric === "turn_fault_rate");
+  expect(rate()).toMatchObject({ available: true, denominator: 257 });
+  capture.record({ origin: "desktop", traceKey: 1, kind: "terminal", outcome: "conflict" });
+  expect(rate()).toMatchObject({ available: false, unlinkedTerminals: 1, denominator: 257 });
+});
+
+test("stream deltas bypass the observer and disabled child collection never reads identities", () => {
+  const read = vi.fn(() => undefined);
+  const ref = { threadId: "t", turnId: "a" };
+  const facts = { conversation: ref, turnId: "a" };
+  observeExecutionActivity(read, facts, {
+    ...ref,
+    type: "commandOutputDelta",
+    itemId: "x",
+    delta: "private",
+  });
+  expect(read).not.toHaveBeenCalled();
+  observeExecutionActivity(read, facts, {
+    ...ref,
+    type: "childThreadsCreated",
+    get childThreadIds(): string[] {
+      throw Error("disabled");
+    },
+  });
+  expect(read).toHaveBeenCalledOnce();
+});
+
+test("child bursts bound per-notice work and mark truncated evidence", () => {
+  const capture = createCapture(() => 0);
+  const read = () => capture.record;
+  const facts = { conversation: { threadId: "t" }, turnId: "a" };
+  emitExecutionObservation(read, facts, "submitted");
+  observeExecutionActivity(read, facts, {
+    type: "childThreadsCreated",
+    threadId: "t",
+    turnId: "a",
+    childThreadIds: Array.from({ length: 100 }, (_, i) => `child-${i}`),
+  });
+  expect(capture.snapshot()).toMatchObject({ openStages: 32, correlationLoss: 1, upper: 34 });
+  expect(capture.read(34)).toMatchObject({ kind: "child", incomplete: true });
+});
+
+test("fresh monotonic traces survive the retirement filter while old receipts stay retired", () => {
+  const capture = createCapture(() => 0);
+  const origin = "desktop" as const;
+  for (let traceKey = 1; traceKey <= 5000; traceKey++) {
+    const facts = { origin, traceKey };
+    capture.record({ ...facts, kind: "submitted" });
+    capture.record({ ...facts, kind: "accepted" });
+    capture.record({ ...facts, kind: "terminal", outcome: "completed" });
+  }
+  expect(capture.snapshot()).toMatchObject({ unlinked: 0, traceEvictions: 4744, openTurns: 0 });
+  capture.record({ origin, traceKey: 1120, kind: "submitted" });
+  capture.record({ origin, traceKey: 1680, kind: "terminal", outcome: "completed" });
+  const snapshot = capture.snapshot();
+  expect(snapshot.unlinked).toBe(2);
+  expect(snapshot.metrics.find((row) => row.metric === "logical_submissions")).toMatchObject({
+    count: 5000,
+    accepted: 5000,
+  });
+});
+
+test("forced retirement of an open approval leaves a gap even after the parent completed", () => {
+  const capture = createCapture(() => 1, 64, 1);
+  const parent = { origin: "desktop", traceKey: 1 } as const;
+  capture.record({ ...parent, kind: "submitted" });
+  capture.record({ ...parent, kind: "approval", phase: "start", operationId: "pending" });
+  capture.record({ ...parent, kind: "terminal", outcome: "completed" });
+  capture.record({ ...parent, kind: "submitted", traceKey: 2 });
+  expect(capture.snapshot()).toMatchObject({
+    correlationLoss: 1,
+    traceEvictions: 1,
+    openStages: 0,
+  });
+  capture.record({ ...parent, kind: "terminal", traceKey: 2, outcome: "completed" });
+  capture.record({ ...parent, kind: "submitted", traceKey: 3 });
+  expect(capture.snapshot()).toMatchObject({ correlationLoss: 1, traceEvictions: 2 });
 });

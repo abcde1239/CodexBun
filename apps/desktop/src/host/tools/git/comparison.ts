@@ -8,7 +8,7 @@ import type {
   GitComparisonTip,
 } from "@shared/git/gitComparison.ts";
 import { GitReadError, runGit } from "./process.ts";
-import { openRepo } from "./repository.ts";
+import { openReadRepo } from "./repository.ts";
 
 const refLimit = 100;
 const historyLimit = 50;
@@ -17,7 +17,15 @@ const patchByteLimit = 128 * 1024;
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const unavailable = () => new GitReadError("无法安全读取 Git 历史比较。");
 const stale = () => new GitReadError("所选分支或提交已失效，请刷新比较范围。");
-type Repo = NonNullable<Awaited<ReturnType<typeof openRepo>>>;
+type Repo = NonNullable<Awaited<ReturnType<typeof openReadRepo>>> & { signal?: AbortSignal };
+// Window-owned single flights only. Ref validation always runs before joining.
+export type ComparisonReads = {
+  history: (
+    oid: string,
+    load: () => Promise<GitComparisonHistory>,
+  ) => Promise<GitComparisonHistory>;
+  stats: (key: string, load: () => Promise<GitComparisonStats>) => Promise<GitComparisonStats>;
+};
 type GitOutput = Awaited<ReturnType<typeof runGit>>;
 
 function isOid(value: unknown): value is string {
@@ -37,11 +45,11 @@ function records(result: GitOutput, separator: string) {
   return fields;
 }
 
-async function read<T>(cwd: string, operation: (repo: Repo) => Promise<T>) {
+async function read<T>(cwd: string, operation: (repo: Repo) => Promise<T>, signal?: AbortSignal) {
   try {
-    const repo = await openRepo(cwd);
+    const repo = await openReadRepo(cwd, signal);
     if (!repo) throw unavailable();
-    return await operation(repo);
+    return await operation({ ...repo, signal });
   } catch (error) {
     if (error instanceof GitReadError) throw error;
     throw unavailable();
@@ -55,6 +63,7 @@ async function listRefs(repo: Repo): Promise<GitComparisonRefs> {
       [...repo.indexArgs, "rev-parse", "--verify", "--quiet", "--end-of-options", "HEAD^{commit}"],
       256,
       true,
+      { signal: repo.signal },
     ),
     runGit(
       repo.file,
@@ -67,6 +76,8 @@ async function listRefs(repo: Repo): Promise<GitComparisonRefs> {
         "refs/heads",
       ],
       128 * 1024,
+      false,
+      { signal: repo.signal },
     ),
   ]);
   const headFields = records(headResult, "\n");
@@ -99,7 +110,12 @@ function matchTip(catalog: GitComparisonRefs, tip: GitComparisonTip) {
   return current;
 }
 
-async function listHistory(repo: Repo, oid: string): Promise<GitComparisonHistory> {
+function listHistory(repo: Repo, oid: string, reads?: ComparisonReads) {
+  const load = () => loadHistory(repo, oid);
+  return reads ? reads.history(oid, load) : load();
+}
+
+async function loadHistory(repo: Repo, oid: string): Promise<GitComparisonHistory> {
   const result = await runGit(
     repo.file,
     [
@@ -116,6 +132,8 @@ async function listHistory(repo: Repo, oid: string): Promise<GitComparisonHistor
       "--",
     ],
     128 * 1024,
+    false,
+    { signal: repo.signal },
   );
   const fields = records(result, "\0");
   if (fields.length % 2 || fields.length > 2 * (historyLimit + 1) || fields[0] !== oid)
@@ -132,7 +150,18 @@ async function listHistory(repo: Repo, oid: string): Promise<GitComparisonHistor
   return { commits: commits.slice(0, historyLimit), truncated: commits.length > historyLimit };
 }
 
-async function fileStats(
+function fileStats(
+  repo: Repo,
+  base: string,
+  head: string,
+  ignoreWhitespace: boolean | undefined,
+  reads?: ComparisonReads,
+) {
+  const load = () => loadStats(repo, base, head, ignoreWhitespace);
+  return reads ? reads.stats(`${base}:${head}:${ignoreWhitespace === true}`, load) : load();
+}
+
+async function loadStats(
   repo: Repo,
   base: string,
   head: string,
@@ -161,6 +190,8 @@ async function fileStats(
       "--",
     ],
     256 * 1024,
+    false,
+    { signal: repo.signal },
   );
   const paths = new Set<string>();
   const files = records(result, "\0").map((record) => {
@@ -177,18 +208,31 @@ async function fileStats(
   return { files: files.slice(0, fileLimit), truncated: files.length > fileLimit };
 }
 
-export function readGitComparisonRefs(cwd: string) {
-  return read(cwd, listRefs);
+export function readGitComparisonRefs(cwd: string, signal?: AbortSignal) {
+  return read(cwd, listRefs, signal);
 }
 
-export function readGitComparisonHistory(cwd: string, tip: GitComparisonTip) {
-  return read(cwd, async (repo) => {
-    const selected = matchTip(await listRefs(repo), tip);
-    return listHistory(repo, selected.oid);
-  });
+export function readGitComparisonHistory(
+  cwd: string,
+  tip: GitComparisonTip,
+  reads?: ComparisonReads,
+  signal?: AbortSignal,
+) {
+  return read(
+    cwd,
+    async (repo) => {
+      const selected = matchTip(await listRefs(repo), tip);
+      return listHistory(repo, selected.oid, reads);
+    },
+    signal,
+  );
 }
 
-async function resolveSelection(repo: Repo, selection: GitComparisonSelection) {
+async function resolveSelection(
+  repo: Repo,
+  selection: GitComparisonSelection,
+  reads?: ComparisonReads,
+) {
   const { base, head } = selection ?? {};
   if (!isOid(base?.commitOid) || !isOid(head?.commitOid)) throw stale();
   const catalog = await listRefs(repo);
@@ -199,7 +243,7 @@ async function resolveSelection(repo: Repo, selection: GitComparisonSelection) {
     if (endpoint.commitOid === tip.oid) return tip.oid;
     let history = histories.get(tip.oid);
     if (!history) {
-      history = listHistory(repo, tip.oid);
+      history = listHistory(repo, tip.oid, reads);
       histories.set(tip.oid, history);
     }
     const commit = (await history).commits.find(({ oid }) => oid === endpoint.commitOid);
@@ -210,61 +254,77 @@ async function resolveSelection(repo: Repo, selection: GitComparisonSelection) {
   return Promise.all([resolveEndpoint(base, baseTip), resolveEndpoint(head, headTip)]);
 }
 
-export function readGitComparisonStats(cwd: string, selection: GitComparisonSelection) {
-  return read(cwd, async (repo) => {
-    const [from, to] = await resolveSelection(repo, selection);
-    return fileStats(repo, from, to, selection.ignoreWhitespaceChanges);
-  });
+export function readGitComparisonStats(
+  cwd: string,
+  selection: GitComparisonSelection,
+  reads?: ComparisonReads,
+  signal?: AbortSignal,
+) {
+  return read(
+    cwd,
+    async (repo) => {
+      const [from, to] = await resolveSelection(repo, selection, reads);
+      return fileStats(repo, from, to, selection.ignoreWhitespaceChanges, reads);
+    },
+    signal,
+  );
 }
 
 export function readGitComparisonPatch(
   cwd: string,
   selection: GitComparisonSelection,
   path: string,
+  reads?: ComparisonReads,
+  signal?: AbortSignal,
 ) {
-  return read<GitComparisonPatch>(cwd, async (openedRepo) => {
-    const notChanged = () => new GitReadError("此文件不在当前比较的变更列表中。");
-    if (typeof path !== "string" || !path || path.includes("\0")) throw notChanged();
-    const repo = {
-      ...openedRepo,
-      indexArgs: ["--no-literal-pathspecs", "--no-replace-objects", ...openedRepo.indexArgs],
-    };
-    const [from, to] = await resolveSelection(repo, selection);
-    const { files } = await fileStats(repo, from, to, selection.ignoreWhitespaceChanges);
-    const file = files.find((entry) => entry.path === path);
-    if (!file) throw notChanged();
+  return read<GitComparisonPatch>(
+    cwd,
+    async (openedRepo) => {
+      const notChanged = () => new GitReadError("此文件不在当前比较的变更列表中。");
+      if (typeof path !== "string" || !path || path.includes("\0")) throw notChanged();
+      const repo = {
+        ...openedRepo,
+        indexArgs: ["--no-literal-pathspecs", "--no-replace-objects", ...openedRepo.indexArgs],
+      };
+      const [from, to] = await resolveSelection(repo, selection, reads);
+      const { files } = await fileStats(repo, from, to, selection.ignoreWhitespaceChanges, reads);
+      const file = files.find((entry) => entry.path === path);
+      if (!file) throw notChanged();
 
-    // A literal pathspec also matches descendants when a file becomes a directory.
-    // Exclude only that subtree, escaping each glob metacharacter in the verified path.
-    const subtree = file.path.replace(/[?*[\]\\]/g, "\\$&");
-    const result = await runGit(
-      repo.file,
-      [
-        ...repo.indexArgs,
-        "-c",
-        "core.bigFileThreshold=1m",
-        "diff-tree",
-        "--no-commit-id",
-        "-r",
-        "--patch",
-        ...(selection.ignoreWhitespaceChanges === true ? ["--ignore-space-change"] : []),
-        "--no-ext-diff",
-        "--no-textconv",
-        "--no-renames",
-        "--no-color",
-        "--ignore-submodules=all",
-        from,
-        to,
-        "--",
-        `:(top,literal)${file.path}`,
-        `:(top,exclude,glob)${subtree}/**`,
-      ],
-      patchByteLimit,
-      true,
-    );
-    if (result.truncated) return { patch: null, truncated: true };
-    if (result.code !== 0 || (!result.bytes.length && selection.ignoreWhitespaceChanges !== true))
-      throw unavailable();
-    return { patch: decoder.decode(result.bytes), truncated: false };
-  });
+      // A literal pathspec also matches descendants when a file becomes a directory.
+      // Exclude only that subtree, escaping each glob metacharacter in the verified path.
+      const subtree = file.path.replace(/[?*[\]\\]/g, "\\$&");
+      const result = await runGit(
+        repo.file,
+        [
+          ...repo.indexArgs,
+          "-c",
+          "core.bigFileThreshold=1m",
+          "diff-tree",
+          "--no-commit-id",
+          "-r",
+          "--patch",
+          ...(selection.ignoreWhitespaceChanges === true ? ["--ignore-space-change"] : []),
+          "--no-ext-diff",
+          "--no-textconv",
+          "--no-renames",
+          "--no-color",
+          "--ignore-submodules=all",
+          from,
+          to,
+          "--",
+          `:(top,literal)${file.path}`,
+          `:(top,exclude,glob)${subtree}/**`,
+        ],
+        patchByteLimit,
+        true,
+        { signal: repo.signal },
+      );
+      if (result.truncated) return { patch: null, truncated: true };
+      if (result.code !== 0 || (!result.bytes.length && selection.ignoreWhitespaceChanges !== true))
+        throw unavailable();
+      return { patch: decoder.decode(result.bytes), truncated: false };
+    },
+    signal,
+  );
 }

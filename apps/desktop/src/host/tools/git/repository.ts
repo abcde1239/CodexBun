@@ -1,6 +1,7 @@
+import { checkConfig } from "./configCheck.ts";
 import { lstat, open, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { findGit, GitReadError, runGit } from "./process.ts";
+import { findGit, GitReadError } from "./process.ts";
 
 const unsafe = () => new GitReadError("Unsupported Git repository layout or configuration.");
 const same = (a: string, b: string) => relative(a, b) === "";
@@ -29,48 +30,21 @@ async function pointer(path: string) {
   }
 }
 
-async function checkConfig(file: string, path: string, signal?: AbortSignal) {
-  if (!(await kind(path))) return;
-  // Parse from a neutral directory, without following includes or loading repository config.
-  const res = await runGit(
-    file,
-    ["config", "--file", path, "--no-includes", "--null", "--list"],
-    128 * 1024,
-    false,
-    { signal },
-  );
-  if (res.truncated) throw unsafe();
-  for (const record of res.bytes.toString("utf8").split("\0")) {
-    if (!record) continue;
-    const [key, value] = record.split("\n", 2);
-    // Limit local config to ordinary worktree settings and inert user/remote metadata.
-    // In particular, no includeIf, filter drivers, redirected worktrees, partial clones or alternate refs.
-    if (key === "core.bare" && value === "false") continue;
-    if (
-      /^core\.(repositoryformatversion|filemode|logallrefupdates|symlinks|ignorecase|autocrlf|eol|safecrlf|precomposeunicode|longpaths|protectntfs|protecthfs|hookspath|fsmonitor|untrackedcache)$/.test(
-        key,
-      )
-    )
-      continue;
-    if (/^extensions\.(objectformat|worktreeconfig)$/.test(key)) continue;
-    if (
-      /^(user|alias|vp)\./.test(key) ||
-      /^branch\..+\.(remote|merge|rebase|pushremote|description)$/.test(key) ||
-      /^remote\..+\.(url|pushurl|fetch|push|tagopt)$/.test(key)
-    )
-      continue;
-    if (key === "diff.external" || /^diff\..+\.(command|textconv)$/.test(key)) continue; // disabled on diff argv
-    throw unsafe();
-  }
-}
-
 type GitPeerBoundary = { commonDir: string; file: string };
 
 async function readRepo(
   cwd: string,
-  requireCanonical = false,
-  peer?: GitPeerBoundary,
-  signal?: AbortSignal,
+  {
+    requireCanonical,
+    peer,
+    signal,
+    preview,
+  }: {
+    requireCanonical?: boolean;
+    peer?: GitPeerBoundary;
+    signal?: AbortSignal;
+    preview?: boolean;
+  },
 ) {
   if (typeof cwd !== "string" || !isAbsolute(cwd)) throw unsafe();
   const root = await realpath(cwd).catch(() => {
@@ -127,8 +101,8 @@ async function readRepo(
     await kind(join(common, path));
   for (const name of ["alternates", "http-alternates"])
     if (await kind(join(common, "objects", "info", name))) throw unsafe();
-  await checkConfig(file, join(common, "config"), signal);
-  await checkConfig(file, join(gitDir, "config.worktree"), signal);
+  const configHasMerge = await checkConfig(file, join(common, "config"), signal, preview);
+  const worktreeHasMerge = await checkConfig(file, join(gitDir, "config.worktree"), signal);
   const config = [
     "-c",
     "core.fsmonitor=false",
@@ -147,14 +121,20 @@ async function readRepo(
     root,
     file,
     commonDir: common,
+    mayHaveUpstream: configHasMerge || worktreeHasMerge,
     args: [`--git-dir=${gitDir}`, `--work-tree=${root}`, ...config],
     indexArgs: [`--git-dir=${gitDir}`, "--bare", ...config],
   };
 }
 
+export function openReadRepo(cwd: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  return readRepo(cwd, { preview: true, signal });
+}
+
 export function openRepo(cwd: string, signal?: AbortSignal) {
   signal?.throwIfAborted();
-  return readRepo(cwd, false, undefined, signal);
+  return readRepo(cwd, { signal });
 }
 
 // Discover peers by matching registered roots against Git's actual worktree
@@ -163,12 +143,14 @@ export async function discoverRegisteredGitWorktreePaths(
   cwd: string,
   registeredPaths: readonly string[],
 ): Promise<string[]> {
-  const source = await readRepo(cwd, true);
+  const source = await readRepo(cwd, { requireCanonical: true });
   if (!source) return [];
   const paths: string[] = [];
   for (const path of new Set(registeredPaths)) {
     if (same(path, source.root)) continue;
-    const candidate = await readRepo(path, true, source).catch(() => null);
+    const candidate = await readRepo(path, { requireCanonical: true, peer: source }).catch(
+      () => null,
+    );
     if (candidate) paths.push(candidate.root);
   }
   return paths;

@@ -1,3 +1,4 @@
+import type { ExternalAgentTools } from "./externalAgentTool.ts";
 import { themeToolSpec } from "../../tools/themes/agentThemeTool";
 import { basename } from "node:path";
 import {
@@ -215,30 +216,46 @@ export function desktopManagementForTurn(
   owner: AbortSignal,
   confirm?: ConfirmDesktopAction,
   mainChat = false,
-  webExtractScope?: () => { owner: AbortSignal; assertCurrent(): void },
+  foregroundScope?: () => { owner: AbortSignal; assertCurrent(): void },
+  agents?: ExternalAgentTools,
 ): DesktopTools {
   const extract = createWebExtract();
+  const delegation = mainChat && mode !== "read-only" ? agents : undefined;
   return {
     get specs() {
-      return tools.specs.filter(
+      const specs = tools.specs.filter(
         ({ name }) =>
           (mainChat || name !== themeToolSpec.name) &&
           (name === webExtractSpec.name
             ? mode !== "read-only" && !!confirm
             : mode !== "read-only" || readTools.has(name)),
       );
+      return delegation ? [...specs, ...delegation.specs] : specs;
     },
     async call(request, signal) {
       signal = AbortSignal.any([signal, owner]);
       signal.throwIfAborted();
       assertCurrent(request);
+      if (delegation?.specs.some(({ name }) => name === request.name)) {
+        const scope = foregroundScope?.();
+        if (scope) signal = AbortSignal.any([signal, scope.owner]);
+        const current = () => {
+          signal.throwIfAborted();
+          assertCurrent(request);
+          scope?.assertCurrent();
+        };
+        current();
+        const result = await delegation.call(request, signal, current);
+        current();
+        return result;
+      }
       if (request.name === webExtractSpec.name) {
         // This is a separately authorized desktop request, not a Core sandbox grant.
         if (mode === "read-only" || !tools.specs.some(({ name }) => name === webExtractSpec.name))
           throw new DesktopToolError("not_allowed");
         if (!confirm) throw new DesktopToolError("confirmation_required");
         request.enableDispatchTracking?.();
-        const scope = webExtractScope?.();
+        const scope = foregroundScope?.();
         if (scope) signal = AbortSignal.any([signal, scope.owner]);
         const assertAllowed = () => {
           signal.throwIfAborted();

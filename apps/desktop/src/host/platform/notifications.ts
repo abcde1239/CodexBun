@@ -21,6 +21,12 @@ const messages = selectMessages({
   },
 });
 
+const authTitle = selectMessages({
+  "zh-CN": "需要在外部智能体中完成验证",
+  "en-US": "Sign in to the external agent",
+  "ja-JP": "外部エージェントで認証が必要です",
+});
+
 type Delivery = (
   title: string,
   body: string,
@@ -75,7 +81,47 @@ function createDesktopNotifications(file: string, deliver: Delivery) {
   } catch {
     /* A missing inbox has no activation authority. */
   }
+  function record(workspacePath: string, threadId: string, title: string) {
+    const entry = { id: randomUUID(), workspacePath, threadId, title, createdAt: Date.now() };
+    entries.unshift(entry);
+    entries.splice(desktopNoticeLimit);
+    try {
+      writeFileSync(file + ".inbox", JSON.stringify(entries), { mode: 0o600 });
+    } catch {
+      /* In-memory inbox remains available. */
+    }
+    for (const listener of listeners) listener(entry);
+    return entry;
+  }
+  function deliverStatus(entry: DesktopNotice, focused: boolean, completed: boolean) {
+    if (!preferences.enabled || (focused && !completed)) return;
+    try {
+      deliver(
+        messages.systemTitle(entry.title),
+        messages.openConversation,
+        !preferences.sound,
+        entry.id,
+        preferences.alternateSound,
+      );
+    } catch {
+      /* The in-app inbox remains available when system delivery fails. */
+    }
+  }
   return {
+    // External outcomes are not conversation events: never synthesize a native
+    // thread, finish a parent turn or include peer-provided text in the inbox.
+    delegated(
+      workspacePath: string,
+      threadId: string,
+      status: "completed" | "failed" | "question" | "auth",
+      focused: boolean,
+    ) {
+      const preference = status === "auth" ? "question" : status;
+      const title = "A2A · " + (status === "auth" ? authTitle : notificationTitle(status));
+      const entry = record(workspacePath, threadId, title);
+      if (shouldNotify(preferences, preference, focused, true))
+        deliverStatus(entry, focused, status === "completed");
+    },
     resolve: (id: string) =>
       entries.find((entry) => entry.id === id && entry.createdAt > Date.now() - 7 * 86400000) ??
       null,
@@ -148,15 +194,7 @@ function createDesktopNotifications(file: string, deliver: Delivery) {
       const approval =
         event.type === "commandApprovalRequested" || event.type === "fileApprovalRequested";
       const title = notificationTitle(status, child);
-      const entry = { id: randomUUID(), workspacePath, threadId, title, createdAt: Date.now() };
-      entries.unshift(entry);
-      entries.splice(desktopNoticeLimit);
-      try {
-        writeFileSync(file + ".inbox", JSON.stringify(entries), { mode: 0o600 });
-      } catch {
-        /* In-memory inbox remains available. */
-      }
-      for (const listener of listeners) listener(entry);
+      const entry = record(workspacePath, threadId, title);
       if (!shouldNotify(preferences, status, focused, child)) return;
       if (approval) {
         const details =
@@ -176,18 +214,7 @@ function createDesktopNotifications(file: string, deliver: Delivery) {
         }
         return;
       }
-      if (!preferences.enabled || (focused && status !== "completed")) return;
-      try {
-        deliver(
-          messages.systemTitle(title),
-          messages.openConversation,
-          !preferences.sound,
-          entry.id,
-          preferences.alternateSound,
-        );
-      } catch {
-        /* The in-app inbox remains available when system delivery fails. */
-      }
+      deliverStatus(entry, focused, status === "completed");
     },
   };
 }

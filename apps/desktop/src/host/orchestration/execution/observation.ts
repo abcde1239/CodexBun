@@ -1,3 +1,4 @@
+import { executionChildId } from "./executionReferences.ts";
 import { commandStatus } from "@codexbun/presentation";
 import type {
   ConversationEvent,
@@ -24,6 +25,8 @@ export type ExecutionObservation = Readonly<{
     | "tool"
     | "approval"
     | "question"
+    | "child"
+    | "connection"
     | "wait"
     | "reconciled"
     | "delivery";
@@ -57,7 +60,21 @@ type Identity = {
   conversation?: { threadId: string };
 };
 
-type BoundTrace = { key: number; emit: ExecutionObserver };
+type BoundTrace = { key: number; emit: ExecutionObserver; children?: Map<string, string> };
+
+// Child thread identities never leave the observed parent. Allocate only for
+// actual delegations, and emit an evidence gap rather than reuse a full slot.
+function childSlot(trace: BoundTrace, raw: string) {
+  if (!raw || raw.length > 512 || !raw.trim()) return;
+  const id = executionChildId(raw);
+  const children = (trace.children ??= new Map<string, string>());
+  const known = children.get(id);
+  if (known) return known;
+  if (children.size >= 128) return;
+  const slot = String(children.size + 1);
+  children.set(id, slot);
+  return slot;
+}
 let nextTraceKey = 0;
 let traces: WeakMap<object, BoundTrace> | undefined;
 
@@ -223,6 +240,16 @@ export function observeExecutionActivity(
     facts.conversation?.threadId !== event.threadId
   )
     return;
+  if (
+    event.type === "delta" ||
+    event.type === "message" ||
+    event.type === "commandOutputDelta" ||
+    event.type === "planDelta" ||
+    (event.type === "toolDetail" && event.delta)
+  )
+    return;
+  const emit = observer(read);
+  if (!emit) return;
   let kind: ExecutionObservation["kind"];
   let operation: ExecutionObservation["operation"];
   let operationId: string | undefined;
@@ -230,9 +257,11 @@ export function observeExecutionActivity(
   let outcome: ExecutionObservation["outcome"];
   switch (event.type) {
     case "connection":
-      kind = "wait";
-      operation = "connection";
-      phase = "start";
+      kind = "connection";
+      break;
+    case "childThreadsCreated":
+    case "subAgentCompleted":
+      kind = "child";
       break;
     case "collabActivity":
       kind = event.tool === "wait" ? "wait" : "tool";
@@ -269,7 +298,7 @@ export function observeExecutionActivity(
             : event.status;
       break;
     case "toolDetail":
-      if (event.delta || (event.toolType !== "dynamicToolCall" && !event.computerTool)) return;
+      if (event.toolType !== "dynamicToolCall" && !event.computerTool) return;
       kind = "tool";
       operation = event.computerTool ? "computer" : "other";
       operationId = event.itemId;
@@ -316,8 +345,6 @@ export function observeExecutionActivity(
     default:
       return;
   }
-  const emit = observer(read);
-  if (!emit) return;
   const trace = boundTrace(facts, emit);
   if (!trace) return;
   if (kind === "approval" && phase === "end") {
@@ -333,6 +360,35 @@ export function observeExecutionActivity(
     }
   }
   try {
+    // A child receipt belongs only to this parent turn. It is not a tool result
+    // or evidence that the child achieved its goal. Bound work per notification.
+    if (event.type === "childThreadsCreated" || event.type === "subAgentCompleted") {
+      const origin = readExecutionOrigin(facts);
+      if (event.type === "subAgentCompleted") {
+        emit({
+          kind: "child",
+          origin,
+          traceKey: trace.key,
+          phase: "end",
+          operationId: childSlot(trace, event.childThreadId),
+        });
+      } else {
+        const ids = event.childThreadIds;
+        const limit = 32;
+        for (let i = 0; i < Math.min(ids.length, limit); i++) {
+          emit({
+            kind: "child",
+            origin,
+            traceKey: trace.key,
+            phase: "start",
+            operationId: childSlot(trace, ids[i]),
+          });
+        }
+        // A missing identity marks truncated evidence without inventing a child.
+        if (ids.length > limit) emit({ kind: "child", origin, traceKey: trace.key });
+      }
+      return;
+    }
     // Inspect command output only after confirming consent and this generation's trace.
     if (event.type === "commandCompleted") {
       const exitCode = Number.isInteger(event.exitCode) ? event.exitCode : null;

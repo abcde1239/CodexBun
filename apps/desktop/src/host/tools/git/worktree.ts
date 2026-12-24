@@ -6,10 +6,10 @@ import type {
   GitWorktreeStatus,
   GitWorktreeDiff,
 } from "@shared/git/gitWorktree.ts";
-import { checkFileParents, openRepo } from "./repository.ts";
+import { checkFileParents, openReadRepo } from "./repository.ts";
 import { GitReadError, runGit } from "./process.ts";
 
-type Repo = NonNullable<Awaited<ReturnType<typeof openRepo>>>;
+type Repo = NonNullable<Awaited<ReturnType<typeof openReadRepo>>>;
 const unsupported = () => new GitReadError("This Git change cannot be displayed safely.");
 const stale = () => new GitReadError("No matching current Git change. Refresh the file list.");
 const conflicts = new Set(["DD", "AU", "UD", "UA", "DU", "AA", "UU"]);
@@ -29,20 +29,24 @@ function allowedPath(path: unknown): path is string {
   );
 }
 
-async function entries(repo: Repo) {
+async function entries(repo: Repo, scope: "all" | "tracked", signal?: AbortSignal) {
   // Keep independent index/worktree columns. -z emits destination then source for a rename.
   const result = await runGit(
     repo.file,
     [
       ...repo.args,
+      // Git for Windows can reuse directory metadata within this scan only.
+      ...(process.platform === "win32" ? ["-c", "core.fscache=true"] : []),
       "status",
       "--porcelain=v1",
       "-z",
-      "--untracked-files=all",
+      scope === "all" ? "--untracked-files=all" : "--untracked-files=no",
       "--ignore-submodules=all",
       "--renames",
     ],
     512 * 1024,
+    false,
+    { signal },
   );
   const list: GitEntry[] = [];
   let offset = 0,
@@ -88,7 +92,11 @@ async function entries(repo: Repo) {
 
 // One bounded index-only comparison per eligible status read, never per file preview.
 // Keep the raw modes/status/names and line counts in the same Git invocation.
-async function stagedLines(repo: Repo, snapshot: Awaited<ReturnType<typeof entries>>) {
+async function stagedLines(
+  repo: Repo,
+  snapshot: Awaited<ReturnType<typeof entries>>,
+  signal?: AbortSignal,
+) {
   const files = snapshot.entries;
   if (
     snapshot.truncated ||
@@ -120,6 +128,8 @@ async function stagedLines(repo: Repo, snapshot: Awaited<ReturnType<typeof entri
         ...files.map((e) => e.path),
       ],
       32 * 1024,
+      false,
+      { signal },
     );
     if (result.truncated) return;
     const fields = filename.decode(result.bytes).split("\0");
@@ -161,7 +171,11 @@ async function safeRead<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-async function pushUpstream(repo: Repo, ref: string): Promise<GitPushUpstream | undefined> {
+async function pushUpstream(
+  repo: Repo,
+  ref: string,
+  signal?: AbortSignal,
+): Promise<GitPushUpstream | undefined> {
   try {
     const result = await runGit(
       repo.file,
@@ -174,6 +188,8 @@ async function pushUpstream(repo: Repo, ref: string): Promise<GitPushUpstream | 
         ref,
       ],
       2048,
+      false,
+      { signal },
     );
     if (result.truncated) return;
     const [local, oid, remote, target] = filename.decode(result.bytes).trimEnd().split("\0");
@@ -190,27 +206,28 @@ async function pushUpstream(repo: Repo, ref: string): Promise<GitPushUpstream | 
   }
 }
 
-export function readGitStatus(cwd: string): Promise<GitWorktreeStatus> {
+export function readGitStatus(cwd: string, signal?: AbortSignal): Promise<GitWorktreeStatus> {
   return safeRead(async () => {
-    const repo = await openRepo(cwd);
+    const repo = await openReadRepo(cwd, signal);
     if (!repo) return { isRepository: false, branch: null, entries: [], truncated: false };
     // Resolve upstream while status enumerates files, without delaying either branch.
     const [headInfo, changes] = await Promise.all([
-      runGit(repo.file, [...repo.args, "symbolic-ref", "--quiet", "HEAD"], 8192, true).then(
-        async (head) => {
-          if (head.truncated) throw unsupported();
-          if (head.code !== 0) return { branch: null };
-          const ref = filename.decode(head.bytes).replace(/\r?\n$/, "");
-          if (!ref.startsWith("refs/heads/")) throw unsupported();
-          const upstream = await pushUpstream(repo, ref);
-          return { branch: ref.slice(11), ...(upstream && { pushUpstream: upstream }) };
-        },
-      ),
-      entries(repo).then(async (snapshot) => ({
+      runGit(repo.file, [...repo.args, "symbolic-ref", "--quiet", "HEAD"], 8192, true, {
+        signal,
+      }).then(async (head) => {
+        if (head.truncated) throw unsupported();
+        if (head.code !== 0) return { branch: null };
+        const ref = filename.decode(head.bytes).replace(/\r?\n$/, "");
+        if (!ref.startsWith("refs/heads/")) throw unsupported();
+        const upstream = repo.mayHaveUpstream ? await pushUpstream(repo, ref, signal) : undefined;
+        return { branch: ref.slice(11), ...(upstream && { pushUpstream: upstream }) };
+      }),
+      entries(repo, "all", signal).then(async (snapshot) => ({
         snapshot,
-        lines: await stagedLines(repo, snapshot),
+        lines: await stagedLines(repo, snapshot, signal),
       })),
     ]);
+    signal?.throwIfAborted();
     const { snapshot, lines } = changes;
     return {
       isRepository: true,
@@ -226,18 +243,26 @@ export function readGitDiff(
   selection: GitDiffSelection,
   ignoreWhitespaceChanges = false,
   onUnstageCandidate?: (candidate: import("./unstage.ts").GitUnstageCandidate) => void,
+  options?: { signal: AbortSignal; listedModification: boolean; strictUtf8?: boolean },
 ): Promise<GitWorktreeDiff> {
   return safeRead(async () => {
     if (typeof ignoreWhitespaceChanges !== "boolean") throw unsupported();
     const { path, group } = selection ?? {};
     if (!allowedPath(path) || (group !== "staged" && group !== "unstaged")) throw stale();
-    const repo = await openRepo(cwd);
+    const signal = options?.signal;
+    const repo = await openReadRepo(cwd, signal);
     if (!repo) throw stale();
     await checkFileParents(repo.root, path);
-    const current = await entries(repo);
-    const entry = current.entries.find((e) => e.path === path && e.group === group);
-    if (!entry) throw stale();
-    if (!["A", "D", "M", "T"].includes(entry.status)) throw unsupported();
+    // Only an unstaged modification from this window's complete list can use
+    // the raw patch as its live check. Never take this shortcut for writes.
+    const verifyModification = group === "unstaged" && options?.listedModification;
+    const needsFullStatus = group === "staged" && onUnstageCandidate !== undefined;
+    const current = verifyModification
+      ? undefined
+      : await entries(repo, needsFullStatus ? "all" : "tracked", signal);
+    const entry = current?.entries.find((e) => e.path === path && e.group === group);
+    if (!verifyModification && !entry) throw stale();
+    if (entry && !["A", "D", "M", "T"].includes(entry.status)) throw unsupported();
     // Even a literal pathspec can select descendants in a file-to-directory replacement.
     const args = [
       ...repo.args,
@@ -263,6 +288,8 @@ export function readGitDiff(
           path,
         ],
         maxPatch + 8192,
+        false,
+        { signal },
       );
     function parsePatch(patch: Awaited<ReturnType<typeof readPatch>>) {
       const headerEnd = patch.bytes.indexOf(0);
@@ -275,7 +302,8 @@ export function readGitDiff(
         pathEnd < 0 ||
         patch.bytes[pathEnd + 1] !== 0 ||
         !patch.bytes.subarray(headerEnd + 1, pathEnd).equals(Buffer.from(path)) ||
-        !header
+        !header ||
+        (verifyModification && header[5] !== "M")
       )
         throw stale();
       return {
@@ -293,6 +321,7 @@ export function readGitDiff(
       if (
         group !== "staged" ||
         !onUnstageCandidate ||
+        !current ||
         current.truncated ||
         baseline.truncated ||
         entry?.status !== "M" ||
@@ -322,7 +351,7 @@ export function readGitDiff(
     ) {
       if (baseline.truncated) throw unsupported();
       if (
-        entry.status !== "M" ||
+        (!verifyModification && entry?.status !== "M") ||
         original.status !== "M" ||
         !original.sameMode ||
         !original.body.includes("\n@@ ")
@@ -343,7 +372,10 @@ export function readGitDiff(
     )
       offerUnstage();
     return {
-      text: new TextDecoder().decode(body.subarray(0, maxPatch), { stream: truncated }),
+      text: new TextDecoder("utf-8", { fatal: options?.strictUtf8 }).decode(
+        body.subarray(0, maxPatch),
+        { stream: truncated },
+      ),
       truncated,
     };
   });

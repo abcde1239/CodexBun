@@ -1,4 +1,5 @@
-import { sharedProjectRead } from "./sharedProjectRead.ts";
+import { gitPreviewReads } from "./gitPreviewReads.ts";
+import { sharedProjectRead } from "../../platform/sharedProjectRead.ts";
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import type { Workspace } from "@shared/workspace/workspace.ts";
@@ -35,14 +36,8 @@ import {
 } from "../../platform/process/commandProcess.ts";
 import { createProjectTerminals } from "../../tools/terminal/project.ts";
 import type { ProjectFileRequest } from "@shared/workspace/projectFiles.ts";
-import { readGitStatus, readGitDiff } from "../../tools/git/worktree.ts";
+import { createWorktreeReader } from "../../tools/git/worktreeReader.ts";
 import { discoverRegisteredGitWorktreePaths } from "../../tools/git/repository.ts";
-import {
-  readGitComparisonHistory,
-  readGitComparisonPatch,
-  readGitComparisonRefs,
-  readGitComparisonStats,
-} from "../../tools/git/comparison.ts";
 import type { GitComparisonSelection, GitComparisonTip } from "@shared/git/gitComparison.ts";
 import {
   validWorktreeDirectoryPrefix,
@@ -107,6 +102,8 @@ export function createProjectTools({
       return directory;
     },
   });
+  const reader = createWorktreeReader();
+  const previewReads = gitPreviewReads();
   const gitPreviews = createGitUnstagePreviews();
   const gitConsentLifetime = new AbortController();
   const prGenerations = createPullRequestGenerations(gitConsentLifetime.signal);
@@ -123,9 +120,11 @@ export function createProjectTools({
   const environments = environmentStore(join(homedir(), ".codexbun", "environments"));
   const environmentConfig = environments.read;
   let gitWrite: Promise<unknown> | undefined;
-  const statuses = sharedProjectRead<Awaited<ReturnType<typeof readGitStatus>>>();
+  const statuses = sharedProjectRead<Awaited<ReturnType<typeof reader.status>>>();
   const directories = sharedProjectRead<Awaited<ReturnType<typeof readProjectDirectory>>>();
   function clearReads() {
+    previewReads.invalidateList();
+    reader.invalidateComparisons();
     statuses.clear();
     directories.clear();
   }
@@ -320,10 +319,15 @@ export function createProjectTools({
     verifyRegisteredGitWorktree,
     invalidateTerminal: terminal.invalidateTerminal,
     invalidatePreviews: () => {
+      reader.cancel();
+      previewReads.cancel();
       clearReads();
       gitPreviews.clear();
     },
     close() {
+      reader.cancel();
+      previewReads.cancel();
+      clearReads();
       gitConsentLifetime.abort();
       const stopped = operations.close();
       return Promise.all([
@@ -389,12 +393,12 @@ export function createProjectTools({
         return result.outcome === "archived";
       },
       getLocalChatWorktreeOptions: ({ workspacePath }: { workspacePath: string }) =>
-        readSelectedProject(workspacePath, async (cwd) => {
+        readSelectedProject(workspacePath, async (cwd, owner) => {
           requireWorktreeSupport();
           assertProjectRoot(cwd);
           if (!(await isBoundedGitRoot(cwd)))
             throw new Error("请在已登记的主 Git 仓库根目录中创建工作树。");
-          const { refs, truncated } = await readGitComparisonRefs(cwd);
+          const { refs, truncated } = await reader.compare(cwd, owner, { kind: "refs" });
           assertProjectRoot(cwd);
           return { branches: refs, truncated };
         }),
@@ -631,8 +635,10 @@ export function createProjectTools({
       ...terminal.handlers,
       async getGitWorktreeStatus({ workspacePath }: { workspacePath: string }) {
         return statuses.run(selectedProject(workspacePath), workspacePath, () =>
-          readSelectedProject(workspacePath, async (cwd) => {
-            const status = await readGitStatus(cwd);
+          readSelectedProject(workspacePath, async (cwd, owner) => {
+            const snapshot = previewReads.invalidateList();
+            const status = await reader.status(cwd);
+            if (isSelected(owner)) previewReads.remember(owner, status, snapshot);
             return process.platform === "win32" &&
               confirmBoundedGitMutation &&
               status.isRepository &&
@@ -643,7 +649,7 @@ export function createProjectTools({
           }),
         );
       },
-      getGitWorktreeDiff: ({
+      getGitWorktreeDiff: async ({
         workspacePath,
         selection,
         ignoreWhitespaceChanges,
@@ -653,14 +659,26 @@ export function createProjectTools({
         ignoreWhitespaceChanges?: boolean;
       }) => {
         const generation = gitPreviews.generation();
-        return readSelectedProject(workspacePath, async (cwd, owner) => {
-          let candidate: GitUnstageCandidate | undefined;
-          const diff = await readGitDiff(cwd, selection, ignoreWhitespaceChanges, (value) => {
-            candidate = value;
-          });
-          const ticket = candidate && isSelected(owner) && gitPreviews.issue(generation, candidate);
-          return ticket ? { ...diff, unstageTicket: ticket } : diff;
-        });
+        const selected = selectedProject(workspacePath);
+        return previewReads.run(selected, selection?.path, (signal, listedModification) =>
+          readSelectedProject(workspacePath, async (cwd, owner) => {
+            if (selected !== owner) throw new Error("项目已切换，请重新打开项目工具。");
+            let candidate: GitUnstageCandidate | undefined;
+            const diff = await reader.diff(
+              cwd,
+              selection,
+              ignoreWhitespaceChanges,
+              (value) => {
+                candidate = value;
+              },
+              { signal, listedModification },
+            );
+            signal.throwIfAborted();
+            const ticket =
+              candidate && isSelected(owner) && gitPreviews.issue(generation, candidate);
+            return ticket ? { ...diff, unstageTicket: ticket } : diff;
+          }),
+        );
       },
       async runBoundedGitMutation(this: void, request: GitBoundedMutationRequest) {
         if (!request || writeBlocked() || pendingToolReads)
@@ -750,21 +768,29 @@ export function createProjectTools({
         return task;
       },
       getGitComparisonRefs: ({ workspacePath }: { workspacePath: string }) =>
-        readSelectedProject(workspacePath, readGitComparisonRefs),
+        readSelectedProject(workspacePath, (cwd, owner) =>
+          reader.compare(cwd, owner, { kind: "refs" }),
+        ),
       getGitComparisonHistory: ({
         workspacePath,
         tip,
       }: {
         workspacePath: string;
         tip: GitComparisonTip;
-      }) => readSelectedProject(workspacePath, (cwd) => readGitComparisonHistory(cwd, tip)),
+      }) =>
+        readSelectedProject(workspacePath, (cwd, owner) =>
+          reader.compare(cwd, owner, { kind: "history", tip }),
+        ),
       getGitComparisonStats: ({
         workspacePath,
         selection,
       }: {
         workspacePath: string;
         selection: GitComparisonSelection;
-      }) => readSelectedProject(workspacePath, (cwd) => readGitComparisonStats(cwd, selection)),
+      }) =>
+        readSelectedProject(workspacePath, (cwd, owner) =>
+          reader.compare(cwd, owner, { kind: "stats", selection }),
+        ),
       getGitComparisonPatch: ({
         workspacePath,
         selection,
@@ -774,9 +800,9 @@ export function createProjectTools({
         selection: GitComparisonSelection;
         path: string;
       }) =>
-        readSelectedProject(workspacePath, async (cwd) => {
+        readSelectedProject(workspacePath, async (cwd, owner) => {
           assertProjectRoot(cwd);
-          const patch = await readGitComparisonPatch(cwd, selection, path);
+          const patch = await reader.compare(cwd, owner, { kind: "patch", selection, path });
           assertProjectRoot(cwd);
           return patch;
         }),

@@ -26,6 +26,9 @@ import {
   hostToolPreferences,
   resourceManager,
 } from "@host/workspace/resources/resourceManagement.ts";
+import { externalAgentRequests } from "@host/app/window/rpc/externalAgentRequests.ts";
+import { createAgentProfiles } from "@host/workspace/resources/agentProfiles.ts";
+import { createDesktopToolRegistration } from "@host/codex/turns/desktopToolRegistration.ts";
 import { windowApprovals } from "@host/workspace/turns/windowApprovals.ts";
 import type { DesktopConversationEvent } from "@shared/conversation/conversation.ts";
 import type { HostApproval, HostChoice } from "@shared/conversation/hostApproval.ts";
@@ -1252,4 +1255,145 @@ test("switching projects invalidates a side chat web approval even while the sid
   expect(lookup).not.toHaveBeenCalled();
   side.finish();
   await reply;
+});
+
+test("the foreground model and summary share an approved delegation; duplicate tool receipts never resend", async () => {
+  const { store, path } = fixture();
+  const threadId = "11111111-1111-4111-8111-111111111111";
+  const parent = mockEngine(threadId);
+  vi.mocked(openConversation).mockImplementationOnce(async (options) => parent.engine(options));
+  const window = new AbortController();
+  const changed = vi.fn();
+  const show = vi.fn<(request: HostApproval) => Promise<HostChoice>>().mockResolvedValue("once");
+  const { ask } = windowApprovals(show, vi.fn(), window.signal);
+  const profiles = createAgentProfiles(path, {
+    get: async () => JSON.stringify(["https://peer.example/", "fixture"]),
+    set: async () => {},
+    delete: async () => true,
+  });
+  const bridge = externalAgentRequests(
+    {
+      bindExternalChildren: (root, parent, lease) => host.bindExternalChildren(root, parent, lease),
+    },
+    path,
+    window.signal,
+    profiles,
+    changed,
+  );
+  const host = createConcurrentWindowWorkspace(
+    async () => [],
+    { onEvent() {}, projectAgentTools: (root) => bridge.forProject(root, ask) },
+    vi.fn(),
+    store,
+  );
+  cleanups.push(
+    () => host.close(),
+    () => window.abort(),
+    () => {
+      vi.unstubAllGlobals();
+    },
+  );
+  expect(bridge.forProject(path, ask)).toBeUndefined();
+  const sent = vi.fn();
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    if (!init.body)
+      return Response.json({
+        name: "Peer",
+        capabilities: { streaming: false },
+        supportedInterfaces: [
+          { protocolBinding: "JSONRPC", protocolVersion: "1.0", url: "https://peer.example/" },
+        ],
+      });
+    if (typeof init.body !== "string") throw Error("Expected JSON");
+    const { id, params } = JSON.parse(init.body);
+    sent(params.message);
+    return Response.json({
+      id,
+      jsonrpc: "2.0",
+      result: {
+        task: {
+          id: "remote",
+          contextId: "session",
+          status: { state: "TASK_STATE_COMPLETED" },
+          artifacts: [{ parts: [{ text: "done" }] }],
+        },
+      },
+    });
+  });
+  await bridge.externalAgentSettings({ action: "toggle", enabled: true });
+  const {
+    profiles: [profile],
+  } = await bridge.externalAgentSettings({
+    action: "add",
+    address: "https://peer.example",
+    bearer: "fixture",
+  });
+  await host.getConversationHistory({ workspacePath: path });
+  host.submitMessage({
+    workspacePath: path,
+    expectedThreadId: null,
+    requestId: "main",
+    text: "delegate",
+    permissionMode: "full-access",
+  });
+  const tools = await parent.opened;
+  await vi.waitFor(() => expect(parent.sendMessage).toHaveBeenCalledOnce());
+  const registration = createDesktopToolRegistration({
+    managementTools: tools,
+    localChat: false,
+    ephemeral: false,
+  });
+  const { managementToolNames } = registration.snapshot(true, false);
+  expect(managementToolNames.has("external_agent")).toBe(true);
+  const turn = createDesktopToolTurn(threadId, managementToolNames, registration.call!);
+  const turnId = `turn-${threadId}`;
+  turn.bind(turnId);
+  const send = {
+    threadId,
+    turnId,
+    callId: "send",
+    tool: "external_agent",
+    arguments: { action: "send", profileId: profile.id, text: "Check the result" },
+  };
+  const invoke = (callId: string, args: object) =>
+    turn.request({ ...send, callId, arguments: args }, window.signal);
+  try {
+    const [first, duplicate] = await Promise.all([
+      invoke("send", send.arguments),
+      invoke("send", send.arguments),
+    ]);
+    expect(first.success).toBe(true);
+    expect(first).toEqual(duplicate);
+    expect(show).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        route: { kind: "a2a", workspacePath: path, threadId },
+        allowSession: false,
+        details: expect.stringContaining("Check the result"),
+      }),
+    );
+    const { delegationId } = JSON.parse(first.contentItems[0].text);
+    const scope = { workspacePath: path, parentThreadId: threadId };
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(2));
+    expect(changed).toHaveBeenCalledWith(scope);
+    const summary = await bridge.externalAgentTask({
+      ...scope,
+      action: "list",
+      detailId: delegationId,
+    });
+    expect(summary.rows).toMatchObject([
+      { delegationId, state: "completed", result: { text: "done" } },
+    ]);
+    const result = await invoke("get", { action: "get", id: delegationId });
+    expect(JSON.parse(result.contentItems[0].text)).toMatchObject({
+      state: "completed",
+      result: { text: "done" },
+    });
+    await bridge.externalAgentSettings({ action: "toggle", enabled: false });
+    expect((await invoke("disabled", send.arguments)).success).toBe(false);
+    expect(sent).toHaveBeenCalledOnce();
+    expect(show).toHaveBeenCalledOnce();
+  } finally {
+    turn.close();
+    parent.finish();
+  }
 });

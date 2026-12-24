@@ -7,6 +7,7 @@ export type AgentHandle = {
   scope: string;
   profileId: string;
   delegationId: string;
+  previousId?: string;
   taskId: string;
   contextId?: string;
 };
@@ -29,6 +30,10 @@ export function recoveryJournal(directory: string) {
             typeof r.scope === "string" &&
             typeof r.profileId === "string" &&
             /^a2a:[a-f0-9-]{36}$/.test(r.delegationId) &&
+            (r.previousId === undefined ||
+              (typeof r.previousId === "string" &&
+                /^a2a:[a-f0-9-]{36}$/.test(r.previousId) &&
+                r.previousId !== r.delegationId)) &&
             typeof r.taskId === "string" &&
             r.taskId.length > 0 &&
             r.taskId.length <= 512 &&

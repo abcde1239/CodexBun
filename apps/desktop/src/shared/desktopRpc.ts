@@ -691,6 +691,7 @@ export type DesktopRPC = {
       appUpdateChanged: null;
       cliUpdateChanged: import("./app/cliManagement.ts").CliUpdateNotice;
       agentDiagnosticsChanged: DiagnosticsStatus;
+      externalAgentChanged: import("./conversation/externalAgents.ts").AgentScope;
       desktopResourcesChanged: null;
       desktopNoticeAdded: import("./app/notifications.ts").DesktopNotice;
       scopedComputerChanged: { enabled: boolean };

@@ -51,7 +51,7 @@ test("inbound grant is isolated from other listeners, browser origins and invali
     { contextId: { foreign: true } },
     { parts: [{ url: "file:///private" }] },
     { role: "ROLE_AGENT" },
-    { parts: [{ text: "x".repeat(16385) }] },
+    { parts: [{ text: "界".repeat(180000) }] },
   ])
     expect(await a.rpc("SendMessage", { message: { ...message, ...invalid } })).toMatchObject({
       error: { code: -32602 },
@@ -92,8 +92,9 @@ test("outbound client consumes the authenticated card, stream and task query", a
   }));
   vi.stubGlobal("fetch", send);
   const peer = await connectLocalPeer({ address: origin, bearer: token }, owner.signal);
-  const result = await runLocalTask(peer, "hello", owner.signal, () => {});
-  expect(result).toMatchObject({ state: "completed", text: "HELLO" });
+  const long = "审查🔍\n".repeat(18000) + "end";
+  const result = await runLocalTask(peer, long, owner.signal, () => {});
+  expect(result).toMatchObject({ state: "completed", text: long.toUpperCase() });
   expect(await peer.query("get", result.taskId!, owner.signal)).toMatchObject({
     id: result.taskId,
   });
@@ -292,3 +293,19 @@ test.each(["SendMessage", "SendStreamingMessage"])(
     owner.abort();
   },
 );
+
+test("long reviews outlive the short deadline but still honor explicit cancellation", async () => {
+  vi.useFakeTimers();
+  const owner = new AbortController();
+  const gate = Promise.withResolvers<{ state: "canceled" }>();
+  const execute = vi.fn<InboundExecutor>(() => gate.promise);
+  const tasks = inboundTasks(execute, owner.signal);
+  const task = tasks.submit("review", "审查".repeat(18000));
+  await vi.advanceTimersByTimeAsync(90001);
+  expect(tasks.get(task.id).state).toBe("working");
+  tasks.cancel(task.id);
+  expect(execute.mock.calls[0][0].signal.aborted).toBe(true);
+  gate.resolve({ state: "canceled" });
+  expect((await tasks.wait(task.id, owner.signal)).state).toBe("canceled");
+  owner.abort();
+});

@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
-import { sharedProjectRead } from "@host/workspace/projects/sharedProjectRead.ts";
+import { sharedProjectRead } from "@host/platform/sharedProjectRead.ts";
 it("shares only simultaneous reads for the same project owner and page", async () => {
   const reads = sharedProjectRead<number>();
   const owner = {};

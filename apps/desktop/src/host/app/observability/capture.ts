@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import type { ExecutionObservation } from "../../orchestration/execution/observation.ts";
 
-export const kinds = [
+export const previousKinds = [
   "submitted",
   "accepted",
   "queued",
@@ -17,6 +17,7 @@ export const kinds = [
   "reconciled",
   "delivery",
 ] as const satisfies readonly ExecutionObservation["kind"][];
+export const kinds = [...previousKinds, "connection", "child"] as const;
 // The legacy started alias is accepted on input, but has no live source.
 export const connectedKinds = kinds.filter((kind) => kind !== "started");
 const origins = ["desktop", "desktop-child", "mobile", "sidechat"] as const;
@@ -77,6 +78,7 @@ type Trace = {
   waitLoss?: true;
   operations?: Map<string, CorrelatedOperation>;
   openOperations?: number;
+  openTools?: number;
 };
 
 type CorrelatedOperation = {
@@ -88,7 +90,7 @@ type CorrelatedOperation = {
 
 export const observationLimit = 4096;
 const traceLimit = 256;
-export const ruleVersion = 4;
+export const ruleVersion = 5;
 
 function member<T extends string>(values: readonly T[], value: unknown): T | undefined {
   return typeof value === "string" && (values as readonly string[]).includes(value)
@@ -163,6 +165,7 @@ export function createCapture(now: () => number, limit = observationLimit, trace
       : (id: string) => createHmac("sha256", operationSalt).update(id).digest("hex").slice(0, 32);
   const pendingQueue = new Map<string | number, { id: number; at: number; parent: number }>();
   const retired = retiredIdentities();
+  let highestRetired = 0;
   const events = counters(kinds);
   const turnOutcomes = outcomes.filter((value) => value !== "unregistered");
   const results = counters(turnOutcomes);
@@ -184,11 +187,17 @@ export function createCapture(now: () => number, limit = observationLimit, trace
   let itemIds = 0;
   let retainedOperations = 0;
   let queueIds = 0;
+  // Item starts are not proof that a process ran. Keep refused and uncertain
+  // launches separate from matched results, including after trace retirement.
+  let toolStarts = 0;
+  let notExecuted = 0;
+  let pendingTools = 0;
   let submitted = 0;
   let accepted = 0;
   let unresolved = 0;
   let queueCancelled = 0;
   let unlinked = 0;
+  let unlinkedTerminals = 0;
   let traceEvictions = 0;
   let correlationLoss = 0;
   let incomplete = 0;
@@ -202,7 +211,12 @@ export function createCapture(now: () => number, limit = observationLimit, trace
   }
 
   function retireTrace(key: number, trace: Trace) {
+    highestRetired = Math.max(highestRetired, key);
     retired(key, true);
+    // A forced eviction loses ownership of future receipts, unlike routine
+    // reclamation of a settled trace. Keep that gap after open gauges shrink.
+    if (!settled(trace) || trace.openOperations) correlationLoss++;
+    pendingTools -= trace.openTools ?? 0;
     retainedOperations -= trace.operations?.size ?? 0;
     traces.delete(key);
     traceEvictions++;
@@ -223,7 +237,9 @@ export function createCapture(now: () => number, limit = observationLimit, trace
   function getTrace(key: number, origin: (typeof origins)[number], complete: boolean) {
     const existing = traces.get(key);
     if (existing) return existing.origin === origin ? existing : undefined;
-    if (retired(key, false)) return;
+    // A key above every retired identity is provably fresh. Only older,
+    // out-of-order keys need the bounded replay filter (which can collide).
+    if (key <= highestRetired && retired(key, false)) return;
     if (traces.size === tracesMax) {
       // Prefer dropping settled traces before active tool or user waits.
       let victim: [number, Trace] | undefined;
@@ -320,7 +336,12 @@ export function createCapture(now: () => number, limit = observationLimit, trace
         pendingQueue.delete(queueKey);
       }
     }
-    if (!trace && !queue) unlinked++;
+    if (!trace && !queue) {
+      unlinked++;
+      // Once a trace has retired, a late receipt cannot safely revise its
+      // aggregate. Preserve the counts but withdraw the rate as evidence.
+      if (kind === "terminal" || kind === "reconciled") unlinkedTerminals++;
+    }
 
     let missing = (kind === "queued" || kind === "dispatched") && queue === undefined;
     if (trace) {
@@ -374,6 +395,7 @@ export function createCapture(now: () => number, limit = observationLimit, trace
           break;
         case "tool":
         case "compaction":
+        case "child":
         case "wait":
         case "approval":
         case "question": {
@@ -409,6 +431,11 @@ export function createCapture(now: () => number, limit = observationLimit, trace
             retainedOperations++;
           }
           if (phase === "start") {
+            if (kind === "tool") {
+              trace.openTools = (trace.openTools ?? 0) + 1;
+              toolStarts++;
+              pendingTools++;
+            }
             trace.openOperations = (trace.openOperations ?? 0) + 1;
             if (user) {
               trace.waitCount = (trace.waitCount ?? 0) + 1;
@@ -418,11 +445,16 @@ export function createCapture(now: () => number, limit = observationLimit, trace
           }
           const at = known?.at;
           if (known) {
+            if (kind === "tool") {
+              trace.openTools = (trace.openTools ?? 1) - 1;
+              pendingTools--;
+            }
             known.at = undefined;
             trace.openOperations = (trace.openOperations ?? 1) - 1;
           }
           if (kind === "tool") {
             if (outcome === "denied" || outcome === "rejected" || outcome === "unregistered") {
+              if (at !== undefined) notExecuted++;
               unstartedTool[outcome]++;
             } else if (
               at !== undefined &&
@@ -531,6 +563,8 @@ export function createCapture(now: () => number, limit = observationLimit, trace
           { metric: "logical_submissions", count: submitted, accepted, recovered },
           {
             metric: "turn_fault_rate",
+            available: unlinkedTerminals === 0 && normal + acceptedResults.failed > 0,
+            unlinkedTerminals,
             numerator: acceptedResults.failed,
             denominator: normal + acceptedResults.failed,
             accepted,
@@ -542,7 +576,10 @@ export function createCapture(now: () => number, limit = observationLimit, trace
             metric: "tool_success_rate",
             numerator: tools.success + tools.completed,
             denominator: knownTool(tools),
-            started: knownTool(tools),
+            started: toolStarts,
+            pending: pendingTools,
+            notExecuted,
+            unknown: toolStarts - knownTool(tools) - pendingTools - notExecuted,
             outcomes: { ...tools },
             operations: { ...toolOperations },
           },

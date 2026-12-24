@@ -106,7 +106,7 @@ function remember(
 }
 
 // Only UUID thread identities are case-insensitive. Item IDs remain opaque.
-function childId(value: string) {
+export function executionChildId(value: string) {
   return isCodexThreadId(value) ? value.toLowerCase() : value;
 }
 
@@ -189,10 +189,12 @@ export function observeExecutionReference(
         event.itemId,
       );
     case "childThreadsCreated":
-      for (const id of event.childThreadIds) refs = remember(refs, "child", childId(id), "unknown");
+      for (let i = 0; i < event.childThreadIds.length && !full(refs); i++) {
+        refs = remember(refs, "child", executionChildId(event.childThreadIds[i]), "unknown");
+      }
       return refs;
     case "subAgentCompleted":
-      completeChild(refs, childId(event.childThreadId), event.itemId);
+      completeChild(refs, executionChildId(event.childThreadId), event.itemId);
       return refs;
     default:
       return refs;

@@ -1,3 +1,4 @@
+import { agentDeadlineMs } from "../../../shared/conversation/agentText.ts";
 import { taskState, taskKey } from "./protocol.ts";
 export { taskState, taskKey, type TaskState } from "./protocol.ts";
 import {
@@ -27,10 +28,13 @@ export async function sendLocalAgentMessage({
   signal,
   ...peer
 }: LocalPeer & { text: string; signal: AbortSignal }) {
-  const owner = AbortSignal.any([signal, AbortSignal.timeout(90000)]);
+  const owner = AbortSignal.any([signal, AbortSignal.timeout(agentDeadlineMs(text))]);
   const connection = await connectLocalPeer(peer, owner);
   return {
     card: connection.card,
-    ...receipt(await readReply(await connection.send(text, owner, false)), connection.modern),
+    ...receipt(
+      await readReply(await connection.send(text, owner, false), owner),
+      connection.modern,
+    ),
   };
 }

@@ -34,6 +34,8 @@ export type AgentCardInspection =
       streaming: boolean;
       authenticationDeclared: boolean;
       skillCount: number;
+      skillNames?: string[];
+      acceptedOutputModes?: string[];
     };
 
 type Selection = { protocol: Protocol; url: URL; tenant?: string };
@@ -56,6 +58,23 @@ function isLabelToken(value: unknown): value is string {
     value.length <= MAX_LABEL_LENGTH &&
     !/[\s\p{Cc}\p{Cf}\p{Cs}]/u.test(value)
   );
+}
+
+// Labels are routing hints, never commands or permission claims. Do not persist
+// arbitrary descriptions, examples, endpoints or per-skill security declarations.
+export function skillLabels(values: unknown): string[] {
+  if (!isBoundedArray(values, MAX_SKILLS)) return [];
+  const names = new Set<string>();
+  for (const value of values) {
+    if (typeof value !== "string" || value.length > 64 || /[\p{Cc}\p{Cf}\p{Cs}]|:\/\//u.test(value))
+      continue;
+    const name = value.trim();
+    if (!name || names.has(name)) continue;
+    if (Buffer.byteLength(JSON.stringify([...names, name])) > 256) break;
+    names.add(name);
+    if (names.size === 6) break;
+  }
+  return [...names];
 }
 
 function parseEndpoint(value: unknown, allowLoopbackHttp: boolean): URL | undefined {
@@ -170,6 +189,17 @@ function declaresRequirement(value: unknown, protocol: Protocol): boolean | unde
   return declared;
 }
 
+// Only negotiate representations the local reader can consume. Older cards
+// may omit modes or use the bare "text" spelling instead of a MIME type.
+function modes(value: unknown) {
+  if (value === undefined) return [];
+  if (!isBoundedArray(value, 64) || !value.every(isLabelToken)) return;
+  return (value as string[]).map((mode) => mode.toLowerCase());
+}
+function supports(modes: string[], type: string) {
+  return modes.includes(type) || modes.includes("*/*") || modes.includes(type.split("/")[0] + "/*");
+}
+
 /**
  * Inspect bounded JSON text offline, not the full Agent Card schema.
  * Compatibility does not grant permission or verify identity or authentication.
@@ -207,6 +237,27 @@ export function inspectAgentCard(json: string, options: Options = {}): AgentCard
   const skills = card.skills === undefined ? [] : card.skills;
   if (!isBoundedArray(skills, MAX_SKILLS)) return invalid("invalid-card");
 
+  const extensions = capabilities?.extensions ?? [];
+  if (!isBoundedArray(extensions, 64)) return invalid("invalid-card");
+  for (const extension of extensions) {
+    if (
+      !isRecord(extension) ||
+      (extension.required !== undefined && typeof extension.required !== "boolean")
+    )
+      return invalid("invalid-card");
+    if (extension.required) return unsupported();
+  }
+  const inputs = modes(card.defaultInputModes);
+  const outputs = modes(card.defaultOutputModes);
+  if (!inputs || !outputs) return invalid("invalid-card");
+  if (inputs.length && !inputs.includes("text") && !supports(inputs, "text/plain"))
+    return unsupported();
+  const acceptedOutputModes = ["text/plain", "text/markdown", "application/json"].filter((type) =>
+    supports(outputs, type),
+  );
+  if (outputs.includes("text")) acceptedOutputModes.push("text");
+  if (outputs.length && !acceptedOutputModes.length) return unsupported();
+
   const securityKey = protocol === "1.0" ? "securityRequirements" : "security";
   const schemes = declaresSchemes(card.securitySchemes);
   const requirements = declaresRequirement(card[securityKey], protocol);
@@ -220,6 +271,10 @@ export function inspectAgentCard(json: string, options: Options = {}): AgentCard
   }
 
   const source = parseEndpoint(options.trustedSourceUrl, allowLoopbackHttp);
+  const skillNames =
+    source?.origin === url.origin
+      ? skillLabels(skills.map((skill) => (isRecord(skill) ? skill.name : undefined)))
+      : [];
   const origin = !source ? "unknown" : source.origin === url.origin ? "same" : "cross";
   return {
     status: origin === "same" ? "compatible" : "approval-required",
@@ -231,5 +286,7 @@ export function inspectAgentCard(json: string, options: Options = {}): AgentCard
     streaming: streaming === true,
     authenticationDeclared,
     skillCount: skills.length,
+    ...(acceptedOutputModes.length && { acceptedOutputModes }),
+    ...(skillNames.length && { skillNames }),
   };
 }

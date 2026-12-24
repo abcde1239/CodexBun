@@ -149,3 +149,19 @@ test("a merged page with contradictory child owners does not pick the last claim
   expect(refs?.items?.size ?? 0).toBe(0);
   expect([...refs!.host!.values()]).toStrictEqual([childUnknown, otherUnknown]);
 });
+
+test("a saturated child list stops scanning but existing parent items still settle", () => {
+  const ids = Array.from({ length: 128 }, (_, i) => `child-${i}`);
+  Object.defineProperty(ids, 127, {
+    get() {
+      throw Error("read beyond reference budget");
+    },
+  });
+  const record = live([
+    { ...tool, status: "inProgress", stage: "started" },
+    { ...spawn, childThreadIds: ids },
+    tool,
+  ]);
+  expect(record.host.references).toHaveLength(127);
+  expect(record.turn.items).toEqual([{ type: "mcpToolCall", id: itemId, status: "failed" }]);
+});

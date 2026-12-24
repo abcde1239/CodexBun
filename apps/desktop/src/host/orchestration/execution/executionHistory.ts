@@ -15,6 +15,7 @@ import {
   type TurnExecutionView,
 } from "./executionRecord.ts";
 import {
+  executionChildId,
   mergeExecutionReferences,
   observeExecutionReference,
   type ExecutionReferences,
@@ -38,15 +39,16 @@ export function readHistoryExecution(
     if (event.type !== "childThreadsCreated") continue;
     // Only the original V2 spawn carries this passive receipt. Never replay it.
     const completion = readHistoryChildCompletion(event);
+    if (!completion) continue;
+    const child = executionChildId(completion.childThreadId);
     if (
-      completion &&
       completion.threadId === turn.threadId &&
       completion.turnId === turn.turnId &&
-      event.childThreadIds.includes(completion.childThreadId) &&
-      refs?.host?.has(`child:${completion.childThreadId}`) &&
-      !completions?.has(completion.childThreadId)
+      event.childThreadIds.some((id) => executionChildId(id) === child) &&
+      refs?.host?.has(`child:${child}`) &&
+      !completions?.has(child)
     )
-      (completions ??= new Map()).set(completion.childThreadId, completion);
+      (completions ??= new Map()).set(child, completion);
   }
   // A passive receipt is attached to the spawn, not its chronological position.
   // Never let it take an id belonging to a visible item later in the page.

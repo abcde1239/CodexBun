@@ -1,3 +1,7 @@
+import {
+  emitExecutionObservation,
+  observeExecutionActivity,
+} from "@host/orchestration/execution/observation.ts";
 import { diagnosticVersion } from "@host/app/observability/diagnosticVersion.ts";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -5,7 +9,7 @@ import { join } from "node:path";
 import { unzipSync } from "fflate";
 import { afterEach, expect, test } from "vite-plus/test";
 import { createDiagnostics } from "@host/app/observability/diagnostics.ts";
-import { verifyExport } from "@host/app/observability/verifyExport.ts";
+import { editableTemplate, verifyExport } from "@host/app/observability/verifyExport.ts";
 import { assessOfflineJsonl } from "@host/app/observability/offlineAssessment.ts";
 
 const directories: string[] = [];
@@ -155,8 +159,12 @@ test("verifies a real export and creates only blank, trace-owned assessment temp
       { task: mobile.trace, decisions: [], criteria: [], necessarySteps: [] },
       {
         task: desktop.trace,
-        decisions: attempts.map((attempt) => ({
+        decisions: attempts.map((attempt, index) => ({
           attempt,
+          receipt:
+            index === 0
+              ? { operation: "command", outcome: "completed" }
+              : { operation: "mcp", outcome: "failed" },
           selection: { observed: "unknown" },
           target: { observed: "unknown" },
           parameters: { observed: "unknown" },
@@ -167,6 +175,27 @@ test("verifies a real export and creates only blank, trace-owned assessment temp
     ],
   });
   expect(JSON.stringify(result)).not.toContain("PRIVATE_COMMAND");
+});
+
+test("receipts follow attempt IDs, never editable verdicts or ordering", async () => {
+  const { directory } = await exportFixture();
+  const verified = await verifyExport(directory);
+  if (!verified.complete) throw new Error("Expected complete archive");
+  const task = verified.templates[1];
+  const evaluate = (decisions: unknown[]) =>
+    assessOfflineJsonl(
+      new TextEncoder().encode(JSON.stringify({ ...task, decisions })),
+      verified.templates,
+    );
+  expect(() => evaluate(task.decisions)).toThrow(/Invalid/);
+  const reversed = editableTemplate(task).decisions.reverse();
+  const report = JSON.parse(evaluate(reversed).split("\n")[0]);
+  expect(report.decisions.map((entry: { receipt: unknown }) => entry.receipt)).toEqual([
+    { operation: "mcp", outcome: "failed" },
+    { operation: "command", outcome: "completed" },
+  ]);
+  expect(report.toolAccuracy.value).toBeNull();
+  expect(report.taskCompletion.status).toBe("not-evaluable");
 });
 
 test("partial production ring counts a retained pair, not the orphan end or aggregate metrics", async () => {
@@ -416,7 +445,7 @@ test("long attempts, overlapping user waits and replayed stages reconcile and fi
   if (!verified.complete) throw new Error("Expected a verified export");
   const [template] = verified.templates;
   expect(template.decisions).toHaveLength(1200);
-  const encoded = new TextEncoder().encode(JSON.stringify(template));
+  const encoded = new TextEncoder().encode(JSON.stringify(editableTemplate(template)));
   expect(encoded.byteLength).toBeGreaterThan(128 * 1024);
   const [task, batch] = assessOfflineJsonl(encoded, verified.templates)
     .trim()
@@ -465,12 +494,30 @@ test.each(["open", "gap", "overflow"] as const)(
   },
 );
 
-test("an otherwise clean v3 export remains readable but cannot authorize assessment", async () => {
+test.each([3, 4])("reads v%i using its original evidence rules", async (version) => {
   const { contents, directory } = await exportFixture();
   const manifest = JSON.parse(new TextDecoder().decode(contents["manifest.json"]));
-  manifest.ruleVersion = 3;
-  delete manifest.loss.openTurns;
+  manifest.ruleVersion = version;
+  manifest.capabilities.executionKinds = manifest.capabilities.executionKinds.filter(
+    (kind: string) => kind !== "connection" && kind !== "child",
+  );
+  if (version === 3) delete manifest.loss.openTurns;
+  const metrics = rows(contents["metrics.jsonl"]);
+  const events = metrics.find((row) => row.metric === "events")!;
+  const turn = metrics.find((row) => row.metric === "turn_fault_rate")!;
+  Reflect.deleteProperty(turn, "available");
+  Reflect.deleteProperty(turn, "unlinkedTerminals");
+  const counts = Reflect.get(events, "counts");
+  Reflect.deleteProperty(counts, "child");
+  Reflect.deleteProperty(counts, "connection");
+  const tool = metrics.find((row) => row.metric === "tool_success_rate")!;
+  for (const key of ["unknown", "pending", "notExecuted"]) Reflect.deleteProperty(tool, key);
+  await writeFile(join(directory, "metrics.jsonl"), jsonl(metrics));
   await writeFile(join(directory, "manifest.json"), JSON.stringify(manifest));
+  if (version === 4) {
+    expect(await verifyExport(directory)).toMatchObject({ status: "complete" });
+    return;
+  }
   expect(await verifyExport(directory)).toEqual({
     status: "incomplete",
     complete: false,
@@ -495,4 +542,86 @@ test("diagnostics retain the release channel but discard arbitrary local metadat
   expect(diagnosticVersion("codex-cli 0.179.0-beta.2+local")).toBe("0.179.0-beta.2");
   expect(diagnosticVersion("v1.2.3-rc1")).toBe("1.2.3-rc1");
   expect(diagnosticVersion("1.2.3-user-name")).toBeUndefined();
+});
+
+test("connection notices and child receipts round-trip without synthetic waits or tool calls", async () => {
+  const { directory } = await exportFixture({ empty: true });
+  const d = createDiagnostics();
+  d.setEnabled(true);
+  const read = d.readExecutionObserver;
+  const facts = { conversation: { threadId: "t" }, turnId: "a" };
+  emitExecutionObservation(read, facts, "submitted");
+  emitExecutionObservation(read, facts, "accepted");
+  for (let i = 0; i < 2; i++)
+    observeExecutionActivity(read, facts, {
+      type: "connection",
+      threadId: "t",
+      turnId: "a",
+      connection: { label: "PRIVATE", detail: "PRIVATE" },
+    });
+  observeExecutionActivity(read, facts, {
+    type: "childThreadsCreated",
+    threadId: "t",
+    turnId: "a",
+    childThreadIds: ["PRIVATE_CHILD", "PRIVATE_CHILD", "private_child"],
+  });
+  const done = {
+    type: "subAgentCompleted",
+    threadId: "t",
+    turnId: "a",
+    childThreadId: "private_child",
+    itemId: "private",
+  } as const;
+  observeExecutionActivity(read, facts, { ...done, turnId: "other" });
+  observeExecutionActivity(read, facts, { ...done, childThreadId: "PRIVATE_CHILD" });
+  observeExecutionActivity(read, facts, done);
+  emitExecutionObservation(read, facts, "terminal", 10, "completed");
+  const zip = join(directory, "retry.zip");
+  expect(await d.export({}, zip, { includeDetails: true })).toEqual({ status: "exported" });
+  const contents = unzipSync(await readFile(zip));
+  for (const name of ["manifest.json", "metrics.jsonl", "spans.jsonl"])
+    await writeFile(join(directory, name), contents[name]);
+  const notices = rows(contents["spans.jsonl"]).filter((row) => row.kind === "connection");
+  expect(notices).toHaveLength(2);
+  for (const notice of notices) {
+    expect(notice).not.toHaveProperty("phase");
+    expect(notice).not.toHaveProperty("durationMs");
+  }
+  const children = rows(contents["spans.jsonl"]).filter((row) => row.kind === "child");
+  expect(children).toHaveLength(4);
+  expect(children[1].item).not.toBe(children[0].item);
+  expect(children[3].item).toBe(children[1].item);
+  expect(children[0]).toMatchObject({
+    phase: "start",
+    trace: notices[0].trace,
+    item: expect.any(String),
+  });
+  expect(children[2]).toMatchObject({
+    phase: "end",
+    trace: notices[0].trace,
+    item: children[0].item,
+  });
+  expect(new TextDecoder().decode(contents["spans.jsonl"])).not.toMatch(/private/i);
+  const verified = await verifyExport(directory);
+  if (!verified.complete) throw new Error("Expected verified child receipt");
+  const template = editableTemplate(verified.templates[0]);
+  expect(template.childReview?.children).toEqual(
+    children.slice(0, 2).map(({ item }) => ({ child: item, reviewed: false })),
+  );
+  expect(
+    assessOfflineJsonl(new TextEncoder().encode(JSON.stringify(template)), verified.templates),
+  ).toContain('"reviewed":0');
+  expect(verified).toMatchObject({
+    status: "complete",
+    toolSuccess: { numerator: 0, denominator: 0 },
+  });
+});
+
+test("a fabricated pending start cannot pass as a complete export even with balanced totals", async () => {
+  const { directory, contents } = await exportFixture();
+  const metrics = rows(contents["metrics.jsonl"]);
+  const tool = metrics.find((row) => row.metric === "tool_success_rate")!;
+  Object.assign(tool, { started: 3, pending: 1 });
+  await writeFile(join(directory, "metrics.jsonl"), jsonl(metrics));
+  expect(await verifyExport(directory)).toMatchObject({ status: "invalid" });
 });

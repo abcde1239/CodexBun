@@ -141,3 +141,28 @@ test("migrates question preferences and applies background-only completion to bo
   expect(deliver).toHaveBeenCalledTimes(3);
   expect(feed.snapshot().latest).toBe(3);
 });
+
+test("delegation notices route to the original parent and respect child and focus preferences", async () => {
+  root = await mkdtemp(join(tmpdir(), "codexbun-notify-"));
+  const deliver = vi.fn(),
+    box = desktopNotifications(join(root, "notices.json"), deliver);
+  box.set({ ...defaultDesktopNotifications, enabled: true, backgroundCompletion: true });
+  box.delegated("project", "original", "completed", false);
+  expect(deliver).not.toHaveBeenCalled();
+  box.set({ key: "subagents", checked: true });
+  box.delegated("project", "original", "completed", true);
+  expect(deliver).not.toHaveBeenCalled();
+  for (const status of ["completed", "question", "failed", "auth"] as const) {
+    box.delegated("project", "original", status, false);
+    expect(box.resolve(deliver.mock.calls.at(-1)![3])).toMatchObject({
+      workspacePath: "project",
+      threadId: "original",
+      title: expect.stringMatching(/^A2A · /),
+    });
+  }
+  expect(deliver).toHaveBeenCalledTimes(4);
+  expect(new Set(deliver.mock.calls.map((call) => call[0])).size).toBe(4);
+  box.set({ key: "questions", checked: false });
+  box.delegated("project", "original", "question", false);
+  expect(deliver).toHaveBeenCalledTimes(4);
+});

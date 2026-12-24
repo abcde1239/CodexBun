@@ -1,3 +1,4 @@
+import { verifiedHistoryPage } from "@host/codex/threads/projectThreads/historyPages.ts";
 import { realpathSync } from "node:fs";
 import { expect, it, vi } from "vite-plus/test";
 import { readProjectThreadHistory } from "@host/codex/threads/projectThreads.ts";
@@ -145,4 +146,87 @@ it("defers large completed command results without handing out cross-thread hand
   expect(() => vault.lookup(workspace, threadId, key)).toThrow();
   vault.reset();
   expect(() => vault.lookup(workspace, threadId, key)).toThrow();
+});
+
+it("does not repopulate a refreshed head from a slower page of another size", async () => {
+  const turn = (id: string) => ({
+    id,
+    itemsView: "full",
+    items: [],
+    status: "completed",
+    durationMs: 12,
+  });
+  const slow = Promise.withResolvers<{ data: ReturnType<typeof turn>[] }>();
+  const request = vi
+    .fn()
+    .mockReturnValueOnce(slow.promise)
+    .mockResolvedValue({ data: [turn("current")] });
+  const server = { request, close: async () => {} };
+  const meta = { id: threadId, updatedAt: 1234, status: { type: "notLoaded" } };
+  const load = (fresh = false) =>
+    verifiedHistoryPage(
+      server,
+      workspace,
+      threadId,
+      true,
+      new AbortController().signal,
+      { limit: fresh ? 4 : 1, fresh },
+      async () => meta,
+      async () => meta,
+    );
+  const old = load();
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+  await load(true);
+  slow.resolve({ data: [turn("old")] });
+  await old;
+  expect((await load())?.thread.turns).toEqual([turn("current")]);
+  await load();
+  expect(request).toHaveBeenCalledTimes(3);
+});
+it("does not cache an in-progress turn just because it contains elapsed time", async () => {
+  const { read, request } = fixture("inProgress", true);
+  await read();
+  await read();
+  expect(request.mock.calls.filter(([method]) => method === "thread/turns/list")).toHaveLength(2);
+});
+
+it("rechecks a cache hit invalidated during ownership confirmation even at the same timestamp", async () => {
+  const turn = (id: string) => ({
+    id,
+    itemsView: "full",
+    items: [],
+    status: "completed",
+    durationMs: 12,
+  });
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({ data: [turn("old")] })
+    .mockResolvedValue({ data: [turn("current")] });
+  const server = { request, close: async () => {} };
+  const meta = { id: threadId, updatedAt: 1234, status: { type: "notLoaded" } };
+  const gate = Promise.withResolvers<typeof meta>();
+  const checking = Promise.withResolvers<void>();
+  const load = (fresh = false, verify = async () => meta) =>
+    verifiedHistoryPage(
+      server,
+      workspace,
+      threadId,
+      true,
+      new AbortController().signal,
+      { limit: 1, fresh },
+      async () => meta,
+      verify,
+    );
+  await load();
+  let checks = 0;
+  const cached = load(false, async () => {
+    if (++checks !== 2) return meta;
+    checking.resolve();
+    return gate.promise;
+  });
+  await checking.promise;
+  await load(true);
+  gate.resolve(meta);
+  expect((await cached)?.thread.turns).toEqual([turn("current")]);
+  expect(request).toHaveBeenCalledTimes(3);
 });

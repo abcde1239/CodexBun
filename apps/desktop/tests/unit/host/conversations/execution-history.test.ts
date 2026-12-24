@@ -321,3 +321,22 @@ test("a passive child result cannot steal the id of a history item after the spa
     { kind: "child", id: agentThreadId, status: "unknown" },
   ]);
 });
+
+test("passive history matches UUID casing but not opaque child IDs", () => {
+  for (const child of ["abcdef01-2222-4222-8222-222222222222", "opaque"]) {
+    const turn = loaded({
+      events: [{ ...scope, type: "childThreadsCreated", childThreadIds: [child] }],
+    });
+    const record = readHistoryExecution(workspacePath, turn, () => ({
+      ...scope,
+      type: "subAgentCompleted",
+      childThreadId: child.toUpperCase(),
+      itemId: "Receipt",
+    }));
+    expect(record.host.references).toEqual([
+      child === "opaque"
+        ? { kind: "child", id: child, status: "unknown" }
+        : { kind: "child", id: child, status: "closed", itemId: "Receipt" },
+    ]);
+  }
+});

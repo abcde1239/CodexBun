@@ -191,6 +191,9 @@ it("binds control to the live operation, thread and permission and deduplicates 
     await expect(
       h.dispatch({ ...control, text: { ...text, mode: "full-access" } }),
     ).rejects.toThrow();
+    const uncommitted = vi.fn().mockRejectedValue(new Error("commit failed"));
+    await expect(h.dispatch(control, uncommitted)).rejects.toThrow("commit failed");
+    expect(steerTurn).not.toHaveBeenCalled();
     await Promise.all([h.dispatch(control), h.dispatch(control)]);
     expect(steerTurn).toHaveBeenCalledExactlyOnceWith(
       {
@@ -202,6 +205,11 @@ it("binds control to the live operation, thread and permission and deduplicates 
       },
       text.id,
     );
+    const lost = { ...control, text: { ...text, id: "unique-control-000002" } };
+    steerTurn.mockRejectedValueOnce(new Error("lost reply"));
+    await expect(h.dispatch(lost)).rejects.toThrow("lost reply");
+    await expect(h.dispatch(lost)).rejects.toThrow("lost reply");
+    expect(steerTurn).toHaveBeenCalledTimes(2);
     await expect(h.dispatch({ ...control, text: { ...text, text: "changed" } })).rejects.toThrow();
     await h.dispatch({
       ...control,

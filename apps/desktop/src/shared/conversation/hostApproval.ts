@@ -1,4 +1,4 @@
-export type ApprovalRoute = { workspacePath: string; threadId: string };
+export type ApprovalRoute = { kind?: "a2a"; workspacePath: string; threadId: string };
 export type HostApproval = {
   type: "hostApproval";
   id: string;

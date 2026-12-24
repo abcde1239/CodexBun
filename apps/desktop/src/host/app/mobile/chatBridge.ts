@@ -500,6 +500,7 @@ export function chatBridge(
     onReplay?: () => void,
     diagnostics?: { observe: ExecutionObserver; onTrace: (traceKey: number) => void },
   ) {
+    owner.signal.throwIfAborted();
     if (input.action === "createProject" || input.action === "createThread") {
       if (!creation || typeof input.text !== "string" || !isOp(input.op)) throw Error();
       const { op, text: name, action } = input;
@@ -715,8 +716,17 @@ export function chatBridge(
         return prior.result;
       }
       if (actions.size >= 256) throw Error();
+      const operationId = input.op;
       const apply = async () => {
-        await commitRoute?.();
+        try {
+          await commitRoute?.();
+          owner.signal.throwIfAborted();
+          if (operations.get(operationId) !== item || item.turn !== target.turnId) throw Error();
+        } catch (error) {
+          // Only pre-dispatch failures are safe to retry. A lost host reply is not.
+          actions.delete(control.id);
+          throw error;
+        }
         if (control.action === "interrupt" && host.interruptTurn) await host.interruptTurn(target);
         else if (control.action === "steer" && host.steerTurn)
           await host.steerTurn({ ...target, text: control.text }, control.id);
@@ -789,8 +799,7 @@ export function chatBridge(
       const { path, line, endLine } = projectMarkdownTarget(href, r.path);
       if (!path || (image && !projectImageExtension.test(path))) throw Error("rejected");
       const preview = await readProjectFilePreview(r.path, path);
-      if (directory.route(route) !== r || !store.savedPaths().includes(r.path)) throw Error();
-      rejectArchivedRoute(store.projectThreads(r.path), r.id);
+      assertRoute(route, r);
       if (image && !("imageUrl" in preview)) throw Error("rejected");
       if ("documentText" in preview)
         return { relativePath: preview.relativePath, text: preview.documentText, document: true };
@@ -801,8 +810,7 @@ export function chatBridge(
       if (!host.listMobileResources || (kind !== "apps" && kind !== "plugins" && kind !== "skills"))
         throw Error();
       const catalog = await host.listMobileResources({ workspacePath: r.path, kind }, r.id);
-      if (directory.route(input.route as string) !== r) throw Error();
-      rejectArchivedRoute(store.projectThreads(r.path), r.id);
+      assertRoute(route, r);
       return mobileCatalog(catalog);
     }
     if (input.action === "history" || input.action === "timeline") {
@@ -993,8 +1001,8 @@ export function chatBridge(
         const history = before ? await load(before) : tail;
         const original =
           last && history.find((t) => editKey(entry.route, t, last) === options.editKey);
-        if (!original || !last || directory.route(entry.route) !== r) throw Error();
-        rejectArchivedRoute(store.projectThreads(r.path), r.id);
+        if (!original || !last) throw Error();
+        assertRoute(entry.route, r);
         editFrom = {
           turnId: original.turnId,
           expectedLastTurnId: last,
@@ -1009,9 +1017,7 @@ export function chatBridge(
           entry.value.failureReason = "permission-changed";
           throw Error();
         }
-        if (directory.route(entry.route) !== r || !store.savedPaths().includes(r.path))
-          throw Error();
-        rejectArchivedRoute(store.projectThreads(r.path), r.id);
+        assertRoute(entry.route, r);
       }
       if (options.permissionMode === "full-access" && !fullAccessAvailable()) {
         entry.value.failureReason = "permission-changed";
@@ -1067,6 +1073,7 @@ export function chatBridge(
       }
       host.submitMessage(submission, "mobile", ...(commitSend ? ([commitSend] as const) : []));
     } catch {
+      owner.signal.throwIfAborted();
       entry.value.status = "failed";
       if (!entry.turn) entry.value.submissionRejected = true;
       retainTerminal(op, entry);
@@ -1101,13 +1108,14 @@ export function chatBridge(
     return outgoingProgress(entry.value, entry.route, r.path);
   }
   function observe(message: DesktopConversationEvent) {
+    if (owner.signal.aborted) return;
     if (message.sideChat) {
       if ("threadId" in message.event && typeof message.event.threadId === "string")
         approvals.markSideThread(message.workspacePath, message.event.threadId);
       approvals.observe(message);
       return;
     }
-    const questionCount = owner.signal.aborted ? undefined : questions.observe(message);
+    const questionCount = questions.observe(message);
     activities = updateActivity(activities, message, Date.now());
     responses.observe(message, desktopFocused());
     approvals.observe(message);

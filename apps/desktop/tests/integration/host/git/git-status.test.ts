@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { expect, test, vi } from "vite-plus/test";
+import { openRepo } from "@host/tools/git/repository.ts";
 import * as gitProcess from "@host/tools/git/process.ts";
 import { readGitStatus, readGitDiff } from "@host/tools/git/worktree";
 import { cmd, repo } from "./readFixture";
@@ -62,6 +63,40 @@ test("ignores whitespace only in the requested preview, keeping status, index an
   expect(files.map((path) => readFileSync(path))).toEqual(before);
 }, 20_000);
 
+test("skips untracked enumeration for working diffs but checks full status before offering unstage", async () => {
+  const root = repo();
+  const path = "tracked.txt";
+  const file = join(root, path);
+  writeFileSync(file, "base\n");
+  cmd(root, "add", path);
+  cmd(root, "commit", "-qm", "base");
+  writeFileSync(file, "edit\n");
+  const offer = vi.fn();
+  const realGit = gitProcess.runGit;
+  const spy = vi.spyOn(gitProcess, "runGit").mockImplementation(async (exe, args, ...options) => {
+    const result = await realGit(exe, args, ...options);
+    if (!args.includes("status") || !args.includes("--untracked-files=all")) return result;
+    // Model the 1,000-row cutoff without creating a thousand files on disk.
+    const tail = Array.from({ length: 1000 }, (_, i) => `?? output/${i}\0`).join("");
+    return { ...result, bytes: Buffer.concat([result.bytes, Buffer.from(tail)]) };
+  });
+  try {
+    const working = await readGitDiff(root, { path, group: "unstaged" }, false, offer);
+    expect(working.text).toContain("+edit");
+    expect(spy.mock.calls.find(([, args]) => args.includes("status"))?.[1]).toContain(
+      "--untracked-files=no",
+    );
+    cmd(root, "add", path);
+    const staged = await readGitDiff(root, { path, group: "staged" }, false, offer);
+    expect(staged.text).toContain("+edit");
+    expect(offer).not.toHaveBeenCalled();
+  } finally {
+    spy.mockRestore();
+  }
+  await readGitDiff(root, { path, group: "staged" }, false, offer);
+  expect(offer).toHaveBeenCalledOnce();
+}, 20_000);
+
 test("does not report a disappearing diff as a whitespace-only change", async () => {
   const root = repo();
   const path = "stale.txt";
@@ -117,6 +152,49 @@ test("separates both sides of an unborn index and reads literal Unicode/option-l
   await expect(readGitDiff(root, { path: file, group: "unstaged" })).rejects.toThrow(
     /matching current/,
   );
+});
+
+test("reuses only identical preview config bytes, never a write check or a rejected revision", async () => {
+  const root = repo();
+  const config = join(root, ".git", "config");
+  const base = readFileSync(config, "utf8");
+  const replace = (section: string) => {
+    writeFileSync(config, `${base}\n[${section}]\n name = example\n`);
+    utimesSync(config, 1700000000, 1700000000);
+  };
+  replace("user");
+  const spy = vi.spyOn(gitProcess, "runGit");
+  const parses = () => spy.mock.calls.filter(([, args]) => args[0] === "config").length;
+  try {
+    await readGitStatus(root);
+    await readGitStatus(root);
+    expect(parses()).toBe(1);
+    await openRepo(root);
+    expect(parses()).toBe(2);
+    replace("test");
+    for (let i = 0; i < 2; i++)
+      await expect(readGitStatus(root)).rejects.toThrow(/Unsupported Git repository/);
+    expect(parses()).toBe(4);
+  } finally {
+    spy.mockRestore();
+  }
+}, 20_000);
+
+test("stops a preview if the config changes while Git parses its snapshot", async () => {
+  const root = repo();
+  const config = join(root, ".git", "config");
+  const realGit = gitProcess.runGit;
+  const spy = vi.spyOn(gitProcess, "runGit").mockImplementation(async (exe, args, ...options) => {
+    const result = await realGit(exe, args, ...options);
+    if (args[0] === "config") writeFileSync(config, "[test]\n name = replacement\n");
+    return result;
+  });
+  try {
+    await expect(readGitStatus(root)).rejects.toThrow(/Unsupported Git repository/);
+    expect(spy).toHaveBeenCalledTimes(1);
+  } finally {
+    spy.mockRestore();
+  }
 });
 
 test("does not execute project Git, fsmonitor, diff or textconv; rejects config includes and clean filters", async () => {
@@ -269,3 +347,68 @@ test("summary distinguishes an empty text addition from binary or incomplete num
 });
 
 // The worktree tests do not cover commit graph selection, immutable endpoints, or tree-to-tree stats.
+
+test("listed working modifications use live raw patches without trusting stale file state", async () => {
+  const root = repo();
+  const path = "file.txt";
+  const file = join(root, path);
+  writeFileSync(file, "old\n");
+  cmd(root, "add", path);
+  cmd(root, "commit", "-qm", "base");
+  writeFileSync(file, "listed\n");
+  const spy = vi.spyOn(gitProcess, "runGit");
+  const offer = vi.fn();
+  const options = { signal: new AbortController().signal, listedModification: true };
+  const preview = () => readGitDiff(root, { path, group: "unstaged" }, false, offer, options);
+  try {
+    expect((await readGitStatus(root)).branch).toBe("main");
+    expect(spy.mock.calls.some(([, args]) => args.includes("for-each-ref"))).toBe(false);
+    spy.mockClear();
+    writeFileSync(file, "current\n");
+    expect((await preview()).text).toContain("+current");
+    expect(spy.mock.calls.some(([, args]) => args.includes("status"))).toBe(false);
+    writeFileSync(file, "old\n");
+    await expect(preview()).rejects.toThrow(/No matching/);
+    rmSync(file);
+    await expect(preview()).rejects.toThrow(/No matching/);
+    expect(offer).not.toHaveBeenCalled();
+  } finally {
+    spy.mockRestore();
+  }
+}, 20_000);
+
+test("status scan sees changes between invocations without updating the index or local config", async () => {
+  const root = repo();
+  const tracked = join(root, "tracked.txt");
+  const added = join(root, "新文件.txt");
+  writeFileSync(tracked, "base\n");
+  cmd(root, "add", "tracked.txt");
+  cmd(root, "commit", "-qm", "base");
+  const metadata = () => ["index", "config"].map((name) => readFileSync(join(root, ".git", name)));
+  const before = metadata();
+  const spy = vi.spyOn(gitProcess, "runGit");
+  try {
+    expect((await readGitStatus(root)).entries).toEqual([]);
+    writeFileSync(tracked, "updated\n");
+    writeFileSync(added, "new\n");
+    expect((await readGitStatus(root)).entries).toEqual(
+      expect.arrayContaining([
+        { path: "tracked.txt", group: "unstaged", status: "M" },
+        { path: "新文件.txt", group: "untracked", status: "?" },
+      ]),
+    );
+    rmSync(added);
+    rmSync(tracked);
+    expect((await readGitStatus(root)).entries).toEqual([
+      { path: "tracked.txt", group: "unstaged", status: "D" },
+    ]);
+    for (const [, args] of spy.mock.calls) {
+      expect(args.includes("core.fscache=true")).toBe(
+        process.platform === "win32" && args.includes("status"),
+      );
+    }
+    expect(metadata()).toEqual(before);
+  } finally {
+    spy.mockRestore();
+  }
+}, 60000);

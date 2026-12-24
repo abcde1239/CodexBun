@@ -1,3 +1,4 @@
+import type { ExternalAgentTools } from "../resources/externalAgentTool.ts";
 import {
   browserAvailabilityContext,
   conversationInstructions,
@@ -160,6 +161,7 @@ export function createWorkspaceRuntime(
     sidebarCatalog?: ReturnType<typeof createThreadCatalog>;
     detachedReviews?: ReturnType<typeof createDetachedReviews>;
     onDetachedReviewEvent?: (message: DetachedReviewEvent) => void;
+    projectAgentTools?: (path: string) => ExternalAgentTools | undefined;
     themeTool?: import("../../platform/toolContract.ts").DesktopTools["call"];
     desktopToolEnabled?: (name: string) => boolean;
     computerWindowEnabled?: () => boolean;
@@ -1209,6 +1211,12 @@ export function createWorkspaceRuntime(
                   },
                 };
               },
+              !childScope &&
+                mode !== "read-only" &&
+                !state.active?.origin &&
+                !state.active?.dispatch
+                ? options.projectAgentTools?.(workspace.path)
+                : undefined,
             ),
           }
         : {}),

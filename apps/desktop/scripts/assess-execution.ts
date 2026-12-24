@@ -1,5 +1,7 @@
+import { assessmentOptions } from "../src/host/app/observability/assessmentRequirements.ts";
+import { readArtifactSnapshots } from "../src/host/app/observability/artifactSnapshots.ts";
 import { assessOfflineFile } from "../src/host/app/observability/offlineAssessment.ts";
-import { verifyExport } from "../src/host/app/observability/verifyExport.ts";
+import { editableTemplate, verifyExport } from "../src/host/app/observability/verifyExport.ts";
 
 const [mode, input, file, ...extra] = process.argv.slice(2);
 try {
@@ -14,18 +16,35 @@ try {
         process.stderr.write("Verified export has no assessable submissions.\n");
         process.exitCode = 1;
       } else {
-        process.stdout.write(templates.map((task) => JSON.stringify(task) + "\n").join(""));
+        process.stdout.write(
+          templates.map((task) => JSON.stringify(editableTemplate(task)) + "\n").join(""),
+        );
       }
     }
-  } else if (mode === "--against" && input && file && !extra.length) {
+  } else if (mode === "--against" && input && file) {
     const verified = await verifyExport(input);
     if (!verified.complete || !verified.templates) throw new Error();
-    process.stdout.write(await assessOfflineFile(file, verified.templates));
-  } else if (mode && !mode.startsWith("--") && input === undefined) {
-    process.stdout.write(await assessOfflineFile(mode));
+    const { files, requirements } = assessmentOptions(extra);
+    process.stdout.write(
+      await assessOfflineFile(
+        file,
+        verified.templates,
+        await readArtifactSnapshots(files),
+        requirements,
+      ),
+    );
+  } else if (
+    mode &&
+    !mode.startsWith("--") &&
+    (!input || input === "--artifact" || input === "--require-delivery")
+  ) {
+    const { files, requirements } = assessmentOptions(process.argv.slice(3));
+    process.stdout.write(
+      await assessOfflineFile(mode, undefined, await readArtifactSnapshots(files), requirements),
+    );
   } else {
     process.stderr.write(
-      "Usage: bun apps/desktop/scripts/assess-execution.ts <assessments.jsonl> | --verify <export-dir> | --template <export-dir> | --against <export-dir> <assessments.jsonl>\n",
+      "Usage: bun apps/desktop/scripts/assess-execution.ts <assessments.jsonl> [--artifact <task> <slot> <path>] | --verify <export-dir> | --template <export-dir> | --against <export-dir> <assessments.jsonl> [--artifact <task> <slot> <path>] [--require-delivery <task> <slot> <sha256>] [--require-check <task> <attempt> <slot> <sha256>]\n",
     );
     process.exitCode = 2;
   }

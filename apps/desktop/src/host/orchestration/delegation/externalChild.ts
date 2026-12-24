@@ -14,6 +14,7 @@ type ExternalObservation = {
     | "unknown";
   text: string;
   turnEnded: boolean;
+  partial?: boolean;
   confirmation?: "reply" | "query" | "unconfirmed";
   cancelRequested?: boolean;
 };
@@ -63,7 +64,7 @@ export function externalChild(
     cancelRequested: !!value.cancelRequested,
     ...(text ? { preview: text.slice(0, 240) } : {}),
     ...(text && value.turnEnded && (state === "completed" || state === "waiting-input")
-      ? { result: { text: text.slice(0, 16384), truncated: text.length > 16384 } }
+      ? { result: { text, truncated: !!value.partial } }
       : {}),
   };
 }

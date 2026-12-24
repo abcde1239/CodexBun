@@ -326,7 +326,7 @@ export async function openWorkspaceWindow(
     binary,
     owner: catalogOwner.signal,
   });
-  const { ask, confirmDesktopAction, confirmGitUnstage, confirmBoundedGitMutation } =
+  const { ask, askInbound, confirmDesktopAction, confirmGitUnstage, confirmBoundedGitMutation } =
     windowApprovals(
       (request) => rpc.request.reviewHostApproval(request, { maxRequestTime: 65000 }),
       (id) => rpc.send.dismissHostApproval({ id }),
@@ -341,6 +341,23 @@ export async function openWorkspaceWindow(
   const composerHandles = createComposerResourceHandles();
   const themeDirectory = join(Utils.paths.userData, "workbench-themes");
   const activityIndex = createActivityIndex();
+  const { forProject, ...agentRequests } = externalAgentRequests(
+    {
+      bindExternalChildren: (path, parent, lease) =>
+        workspace.bindExternalChildren(path, parent, lease),
+    },
+    Utils.paths.userData,
+    catalogOwner.signal,
+    undefined,
+    ({ workspacePath, parentThreadId }) => {
+      if (!catalogOwner.signal.aborted)
+        rpc.send.externalAgentChanged({ workspacePath, parentThreadId });
+    },
+    ({ workspacePath, parentThreadId }, status) => {
+      if (!catalogOwner.signal.aborted && !closing)
+        notices.delegated(workspacePath, parentThreadId, status, notificationFocused);
+    },
+  );
   const workspace = createConcurrentWindowWorkspace(
     () => projectPicker?.pick() ?? fallbackPicker(),
     {
@@ -348,6 +365,7 @@ export async function openWorkspaceWindow(
       onEvent: () => {},
       onUsage: stats.record,
       onFirstText: stats.firstText,
+      projectAgentTools: (path) => forProject(path, ask),
       desktopToolEnabled: hostToolPreferences(Utils.paths.userData).enabled,
       themeTool: createAgentThemeTool(
         themeDirectory,
@@ -499,7 +517,7 @@ export async function openWorkspaceWindow(
     () => !closing && !backgrounded,
     (text) => Utils.clipboardWriteText(text),
     (text, signal, name) =>
-      ask(`允许将来自「${name}」的 A2A 任务发送给当前供应商并返回结果？`, text, signal, false),
+      name ? askInbound(name, text, signal) : Promise.resolve("deny" as const),
     binary,
     Utils.paths.userData,
   );
@@ -509,7 +527,7 @@ export async function openWorkspaceWindow(
         ...chatRequests(workspace, join(Utils.paths.userData, "attachment-spool")),
         getActivitySnapshot: activityIndex.snapshot,
         inboundAgent: inbound.request,
-        ...externalAgentRequests(workspace, Utils.paths.userData, catalogOwner.signal),
+        ...agentRequests,
         ...agentDiagnosticsRequests({
           owner: diagnosticsOwner,
           available: () => !closing && !backgrounded,

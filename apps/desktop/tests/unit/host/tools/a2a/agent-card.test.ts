@@ -25,7 +25,7 @@ describe("inspectAgentCard", () => {
       provider: { organization: "Unverified Provider", url: "https://provider.example/" },
       capabilities: { streaming: true },
       securityRequirements: [{ schemes: { synthetic: { list: [] } } }],
-      skills: [{ id: "example", name: "Not in the summary" }],
+      skills: [{ id: "example", name: "Compare documents" }],
     });
     expect(inspectAgentCard(card, source)).toEqual({
       status: "compatible",
@@ -37,7 +37,31 @@ describe("inspectAgentCard", () => {
       streaming: true,
       authenticationDeclared: true,
       skillCount: 1,
+      skillNames: ["Compare documents"],
     });
+  });
+
+  it("only exposes short unique same-origin skill labels from either card format", () => {
+    const skills = [
+      "  Read  ",
+      "Read",
+      "https://private.example/",
+      "\u202eunsafe",
+      "分析",
+      ...Array(8)
+        .fill("x")
+        .map((x, i) => x + i),
+    ].map((name) => ({ name, description: "private example" }));
+    for (const make of [modern, legacy]) {
+      const card = make({ skills });
+      expect(inspectAgentCard(card, source)).toMatchObject({
+        skillNames: ["Read", "分析", "x0", "x1", "x2", "x3"],
+      });
+      expect(inspectAgentCard(card)).not.toHaveProperty("skillNames");
+      expect(
+        inspectAgentCard(card, { trustedSourceUrl: "https://elsewhere.example/" }),
+      ).not.toHaveProperty("skillNames");
+    }
   });
 
   it("does not reorder compatible interfaces to obtain a same-origin endpoint", () => {
@@ -241,4 +265,27 @@ describe("inspectAgentCard", () => {
       invalid("invalid-card"),
     );
   });
+});
+
+it("negotiates text and structured results without enabling required extensions or unsupported input", () => {
+  for (const make of [modern, legacy]) {
+    for (const payload of [
+      { defaultInputModes: ["image/png"] },
+      { defaultOutputModes: ["audio/*"] },
+      { capabilities: { extensions: [{ required: true, uri: "https://example.org/ext" }] } },
+    ])
+      expect(inspectAgentCard(make(payload), source)).toEqual(unsupported);
+    expect(
+      inspectAgentCard(
+        make({
+          defaultInputModes: ["text"],
+          defaultOutputModes: ["TEXT/*", "image/png", "application/json"],
+        }),
+        source,
+      ),
+    ).toMatchObject({ acceptedOutputModes: ["text/plain", "text/markdown", "application/json"] });
+    expect(inspectAgentCard(make({ defaultInputModes: [false] }), source)).toEqual(
+      invalid("invalid-card"),
+    );
+  }
 });

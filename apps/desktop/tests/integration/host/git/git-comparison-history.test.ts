@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vite-plus/test";
+import { createWindowWorkspace } from "@host/workspace/createWindowWorkspace.ts";
 import * as gitProcess from "@host/tools/git/process.ts";
 import {
   readGitComparisonHistory,
@@ -129,5 +130,39 @@ test("does not publish partial or malformed per-file comparison stats", async ()
     );
   } finally {
     spy.mockRestore();
+  }
+}, 20_000);
+
+test("shares concurrent history only after both live tips match, then rechecks a moved branch", async () => {
+  const root = repo();
+  cmd(root, "commit", "--allow-empty", "-qm", "base");
+  const oid = cmd(root, "rev-parse", "HEAD").toString().trim();
+  const api = createWindowWorkspace(async () => [root]);
+  const tip = { ref: "refs/heads/main", oid };
+  const history = () => api.getGitComparisonHistory({ workspacePath: root, tip });
+  const realGit = gitProcess.runGit;
+  const gate = Promise.withResolvers<void>();
+  let replies = 0;
+  const spy = vi.spyOn(gitProcess, "runGit").mockImplementation(async (file, args, ...options) => {
+    const result = await realGit(file, args, ...options);
+    if (args.includes("rev-parse") || args.includes("for-each-ref")) {
+      if (++replies === 4) gate.resolve();
+      await gate.promise;
+    }
+    return result;
+  });
+  try {
+    await api.selectWorkspace();
+    const [first, second] = await Promise.all([history(), history()]);
+    expect(first.commits[0].oid).toBe(oid);
+    expect(second).toEqual(first);
+    expect(replies).toBe(4);
+    cmd(root, "commit", "--allow-empty", "-qm", "new");
+    await expect(history()).rejects.toThrow("已失效");
+    expect(spy.mock.calls.filter(([, args]) => args.includes("log"))).toHaveLength(1);
+  } finally {
+    gate.resolve();
+    spy.mockRestore();
+    await api.close();
   }
 }, 20_000);

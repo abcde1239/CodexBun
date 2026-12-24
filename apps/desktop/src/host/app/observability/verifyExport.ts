@@ -2,7 +2,14 @@ import { diagnosticVersion } from "./diagnosticVersion.ts";
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { connectedKinds, kinds, observationLimit, outcomes, ruleVersion } from "./capture.ts";
+import {
+  connectedKinds,
+  kinds,
+  previousKinds,
+  observationLimit,
+  outcomes,
+  ruleVersion,
+} from "./capture.ts";
 const maxLineBytes = 2048;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -70,13 +77,45 @@ type InvalidReason =
   | "metric-mismatch";
 type IncompleteReason = "no-details" | "window-loss" | "legacy-rules";
 type Unknown = { observed: "unknown" };
-type Decision = { attempt: string; selection: Unknown; target: Unknown; parameters: Unknown };
+export type ToolReceipt = {
+  operation: (typeof operations)[number];
+  outcome: (typeof toolOutcomes)[number];
+};
+type Decision = {
+  attempt: string;
+  receipt: ToolReceipt;
+  selection: Unknown;
+  target: Unknown;
+  parameters: Unknown;
+};
 export type AssessmentTemplate = {
   task: string;
+  children?: string[];
   decisions: Decision[];
   criteria: [];
   necessarySteps: [];
 };
+/** Only editable fields belong in the review file. Re-read receipts from the archive. */
+export function editableTemplate(task: AssessmentTemplate) {
+  return {
+    task: task.task,
+    criteria: task.criteria,
+    necessarySteps: task.necessarySteps,
+    ...(task.children && {
+      childReview: {
+        coverage: "unknown",
+        effects: [],
+        children: task.children.map((child) => ({ child, reviewed: false })),
+      },
+    }),
+    decisions: task.decisions.map(({ attempt, selection, target, parameters }) => ({
+      attempt,
+      selection,
+      target,
+      parameters,
+    })),
+  };
+}
 type ToolSuccess = { numerator: number; denominator: number };
 export type ExportVerification = { toolSuccess: ToolSuccess } & (
   | { status: "complete"; complete: true; templates: AssessmentTemplate[]; reason?: never }
@@ -183,7 +222,8 @@ function readManifest(row: Record<string, unknown>) {
   ]);
   const { applicationVersion, engineVersion } = row;
   const legacy = row.ruleVersion === 3;
-  requireFact(legacy || row.ruleVersion === ruleVersion, "unsupported-format");
+  const lifecycle = row.ruleVersion === ruleVersion;
+  requireFact(legacy || row.ruleVersion === 4 || lifecycle, "unsupported-format");
   requireFact(
     typeof applicationVersion === "string" &&
       (applicationVersion === "unknown" ||
@@ -208,14 +248,17 @@ function readManifest(row: Record<string, unknown>) {
     engineVersionAvailable: engineVersion !== null,
     modelWaitAttribution: false,
   };
+  const expectedKinds = lifecycle
+    ? connectedKinds
+    : previousKinds.filter((kind) => kind !== "started");
   const declaredKinds: unknown = capabilities.executionKinds;
   requireFact(
     Object.keys(capabilities).length === Object.keys(expected).length + 1 &&
       Object.entries(expected).every(([name, value]) => capabilities[name] === value) &&
       Array.isArray(declaredKinds) &&
-      declaredKinds.length === connectedKinds.length &&
-      new Set(declaredKinds).size === connectedKinds.length &&
-      connectedKinds.every((kind) => declaredKinds.includes(kind)),
+      declaredKinds.length === expectedKinds.length &&
+      new Set(declaredKinds).size === expectedKinds.length &&
+      expectedKinds.every((kind) => declaredKinds.includes(kind)),
     "unsupported-format",
   );
   const aggregate = object(row.aggregateWindow);
@@ -229,7 +272,7 @@ function readManifest(row: Record<string, unknown>) {
   );
   const fields = legacy ? lossFields : ([...lossFields, "openTurns"] as const);
   const loss = counters(row.loss, fields);
-  if (row.detailWindow === null) return { upper, until, detail: undefined };
+  if (row.detailWindow === null) return { upper, until, lifecycle, detail: undefined };
   const detail = object(row.detailWindow);
   keys(detail, [
     "firstSequence",
@@ -251,10 +294,15 @@ function readManifest(row: Record<string, unknown>) {
   );
   const complete = overwritten === 0 && missing === 0 && fields.every((field) => loss[field] === 0);
   requireFact(detail.completeForAggregateWindow === complete, "invalid-evidence");
-  return { upper, until, detail: { overwritten, missing, complete: complete && !legacy, legacy } };
+  return {
+    upper,
+    until,
+    lifecycle,
+    detail: { lifecycle, overwritten, missing, complete: complete && !legacy, legacy },
+  };
 }
 
-function readMetrics(rows: Record<string, unknown>[]) {
+function readMetrics(rows: Record<string, unknown>[], lifecycle: boolean) {
   const byMetric = new Map<string, Record<string, unknown>>();
   for (const row of rows) {
     requireFact(member(metrics, row.metric));
@@ -318,17 +366,34 @@ function readMetrics(rows: Record<string, unknown>[]) {
     "numerator",
     "denominator",
     "started",
+    ...(lifecycle ? ["pending", "unknown", "notExecuted"] : []),
     "outcomes",
     "operations",
   ]);
+  const coverage = lifecycle ? counts(tool, ["pending", "unknown", "notExecuted"]) : undefined;
+  const totals = counts(tool, ["numerator", "denominator", "started"]);
+  if (coverage)
+    requireFact(
+      totals.started ===
+        totals.denominator + coverage.pending + coverage.unknown + coverage.notExecuted,
+      "invalid-evidence",
+    );
   const turn = metric("turn_fault_rate", [
     "numerator",
     "denominator",
     "accepted",
     "unresolved",
+    ...(lifecycle ? ["available", "unlinkedTerminals"] : []),
     "outcomes",
     "acceptedOutcomes",
   ]);
+  const unlinkedTerminals = lifecycle ? counts(turn, ["unlinkedTerminals"]).unlinkedTerminals : 0;
+  if (lifecycle)
+    requireFact(
+      count(turn.denominator) &&
+        turn.available === (unlinkedTerminals === 0 && turn.denominator > 0),
+      "invalid-evidence",
+    );
   const unstarted = object(metric("unstarted_tool_outcomes", ["outcomes"]).outcomes);
   keys(unstarted, unstartedOutcomes);
   requireFact(
@@ -341,11 +406,13 @@ function readMetrics(rows: Record<string, unknown>[]) {
 
   return {
     tool: {
-      ...counts(tool, ["numerator", "denominator", "started"]),
+      ...totals,
+      coverage,
       outcomes: counters(tool.outcomes, toolOutcomes),
       operations: counters(tool.operations, operations),
     },
     turn: {
+      unlinkedTerminals,
       ...counts(turn, ["numerator", "denominator", "accepted", "unresolved"]),
       outcomes: counters(turn.outcomes, turnOutcomes),
       acceptedOutcomes: counters(turn.acceptedOutcomes, turnOutcomes),
@@ -360,7 +427,13 @@ function readMetrics(rows: Record<string, unknown>[]) {
       rejected: unstarted.rejected,
       unregistered: unstarted.unregistered ?? 0,
     },
-    events: counters(metric("events", ["counts"]).counts, kinds),
+    events: lifecycle
+      ? counters(metric("events", ["counts"]).counts, kinds)
+      : {
+          ...counters(metric("events", ["counts"]).counts, previousKinds),
+          child: 0,
+          connection: 0,
+        },
     first: role("first_tool_attempt_success_rate"),
     retry: role("retry_tool_attempt_success_rate"),
     approvals: counters(metric("approvals", ["outcomes"]).outcomes, choiceOutcomes),
@@ -395,6 +468,8 @@ function readSpans(
 ) {
   const eventCounts = increments(kinds);
   const toolCounts = increments(toolOutcomes);
+  let toolStarts = 0;
+  let notExecuted = 0;
   const byOperation = increments(operations);
   const traces = new Map<string, TraceOwner>();
   const unstarted = increments(unstartedOutcomes);
@@ -480,6 +555,7 @@ function readSpans(
     } = row;
     requireFact(
       member(kinds, kind) &&
+        (window.lifecycle || member(previousKinds, kind)) &&
         member(origins, origin) &&
         count(offsetMs) &&
         offsetMs >= offset &&
@@ -573,9 +649,36 @@ function readSpans(
         queueWait.push(durationMs);
       }
     }
+    if (kind === "connection") {
+      requireFact(
+        !item &&
+          !attempt &&
+          !parent &&
+          phase === undefined &&
+          operation === undefined &&
+          outcome === undefined &&
+          durationMs === undefined &&
+          attemptRole === undefined,
+        "invalid-evidence",
+      );
+      continue;
+    }
+    if (kind === "child")
+      requireFact(
+        !parent &&
+          outcome === undefined &&
+          durationMs === undefined &&
+          operation === undefined &&
+          attemptRole === undefined,
+        "invalid-evidence",
+      );
     const stage =
       !window.legacy &&
-      (kind === "approval" || kind === "question" || kind === "wait" || kind === "compaction");
+      (kind === "approval" ||
+        kind === "question" ||
+        kind === "wait" ||
+        kind === "child" ||
+        kind === "compaction");
     requireFact(kind === "tool" || (!attempt && (stage || !item)), "invalid-evidence");
     if (kind !== "tool" && !stage) continue;
     if (kind === "tool") requireFact(operation !== undefined, "invalid-format");
@@ -606,6 +709,11 @@ function readSpans(
     if (kind !== "tool") {
       if (phase === "end") requireFact(known || priorGap || incomplete, "invalid-evidence");
       if (window.complete) {
+        if (kind === "child" && known) {
+          const template = templates.get(trace);
+          requireFact(template, "ownership-conflict");
+          (template.children ??= []).push(item);
+        }
         if (kind === "compaction" && known)
           compaction.push(durationMs ?? offsetMs - known.startedAt);
         if (kind === "approval" || kind === "question") {
@@ -625,11 +733,14 @@ function readSpans(
       continue;
     }
     requireFact(operation !== undefined, "invalid-format");
+    if (phase === "start") toolStarts++;
     const confirmed = phase === "end" && member(toolOutcomes, outcome);
     if (!attempt) {
       if (phase === "end") {
-        if (member(unstartedOutcomes, outcome)) unstarted[outcome]++;
-        else requireFact(incomplete && (!confirmed || !known), "invalid-evidence");
+        if (member(unstartedOutcomes, outcome)) {
+          if (known) notExecuted++;
+          unstarted[outcome]++;
+        } else requireFact(incomplete && (!confirmed || !known), "invalid-evidence");
       }
       continue;
     }
@@ -646,6 +757,7 @@ function readSpans(
     if (role === "retry") retry[outcome]++;
     templates.get(trace)?.decisions.push({
       attempt,
+      receipt: { operation, outcome },
       selection: { observed: "unknown" },
       target: { observed: "unknown" },
       parameters: { observed: "unknown" },
@@ -668,6 +780,8 @@ function readSpans(
   return {
     eventCounts,
     toolCounts,
+    toolStarts,
+    notExecuted,
     byOperation,
     toolSuccess: { numerator, denominator: numerator + toolCounts.failed },
     templates: [...templates.values()],
@@ -732,9 +846,15 @@ function reconcile(metric: ReturnType<typeof readMetrics>, sample: ReturnType<ty
   }
   const { toolSuccess } = sample;
   requireFact(
-    metric.tool.numerator === toolSuccess.numerator &&
+    metric.turn.unlinkedTerminals === 0 &&
+      metric.tool.numerator === toolSuccess.numerator &&
       metric.tool.denominator === toolSuccess.denominator &&
-      metric.tool.started === toolSuccess.denominator &&
+      (metric.tool.coverage
+        ? metric.tool.started === sample.toolStarts &&
+          metric.tool.coverage.notExecuted === sample.notExecuted &&
+          metric.tool.coverage.pending === 0 &&
+          metric.tool.coverage.unknown === 0
+        : metric.tool.started === toolSuccess.denominator) &&
       equal(toolOutcomes, metric.tool.outcomes, sample.toolCounts) &&
       equal(operations, metric.tool.operations, sample.byOperation) &&
       equal(kinds, metric.events, sample.eventCounts) &&
@@ -770,7 +890,7 @@ export async function verifyExport(directory: string): Promise<ExportVerificatio
     requireFact(!/^[\\/]{2}/.test(directory), "invalid-input");
     const root = await realpath(directory);
     requireFact(!/^[\\/]{2}/.test(root) && (await lstat(root)).isDirectory(), "invalid-input");
-    const { upper, until, detail } = readManifest(
+    const { upper, until, detail, lifecycle } = readManifest(
       json(await readText(join(root, "manifest.json"), 8192)),
     );
     const metric = readMetrics(
@@ -778,6 +898,7 @@ export async function verifyExport(directory: string): Promise<ExportVerificatio
         await readText(join(root, "metrics.jsonl"), metrics.length * maxLineBytes),
         metrics.length,
       ),
+      lifecycle,
     );
     if (!detail)
       return {

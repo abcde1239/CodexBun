@@ -100,3 +100,15 @@ test.each(["workspace owner revocation", "explicit user denial"] as const)(
     }
   },
 );
+
+test("long A2A approvals show the complete payload without relaxing other approvals", async () => {
+  const signal = new AbortController().signal;
+  const present = vi.fn<(request: HostApproval) => Promise<HostChoice>>().mockResolvedValue("once");
+  const approvals = windowApprovals(present, vi.fn(), signal);
+  const text = "审查代码\n".repeat(9000) + "tail";
+  expect(await approvals.ask("Other", text, signal)).toBe("deny");
+  expect(await approvals.askInbound("Peer", text, signal)).toBe("once");
+  expect(present).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ details: text, allowSession: false }),
+  );
+});

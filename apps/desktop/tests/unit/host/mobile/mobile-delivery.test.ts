@@ -22,12 +22,17 @@ const turn = { threadId, turnId: "turn" };
 const op = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
 const source = { workspacePath, requestId: op };
 
-function fixture() {
+function fixture(readThreadPermission?: () => Promise<"auto-review">) {
   const decideCommandApproval = vi.fn();
   const submitMessage = vi.fn();
   const catalog = { activeThreadId: threadId, threads: [{ id: threadId, title: "Chat" }] };
   const bridge = chatBridge(
-    { getProjectThreads: async () => catalog, submitMessage, decideCommandApproval },
+    {
+      getProjectThreads: async () => catalog,
+      submitMessage,
+      decideCommandApproval,
+      readThreadPermission,
+    },
     { savedPaths: () => [workspacePath], projectThreads: () => catalog },
     vi.fn(),
   );
@@ -194,7 +199,7 @@ it.each(["enabled", "revoked"])(
       expect(text("spans.jsonl")).not.toContain("So far");
     } finally {
       final.resolve("completed");
-      bridge.close();
+      await bridge.close();
       read.mockRestore();
       vi.unstubAllGlobals();
       await rm(folder, { recursive: true, force: true });
@@ -225,7 +230,7 @@ it("keeps the final answer in both live timeline and plain reply after long comm
     expect(value.timeline?.at(-1)).toMatchObject({ text: "Done", work: { durationMs: 100 } });
     expect(value.reply.endsWith("Done")).toBe(true);
   } finally {
-    bridge.close();
+    await bridge.close();
   }
 });
 
@@ -312,7 +317,7 @@ it.each(["refresh", "shutdown"])(
         text: "decline",
       };
       const result = bridge.dispatch(decision, async () => {
-        if (race === "shutdown") bridge.close();
+        if (race === "shutdown") await bridge.close();
         else await list();
       });
       if (race === "shutdown") {
@@ -324,7 +329,30 @@ it.each(["refresh", "shutdown"])(
       expect(decideCommandApproval).toHaveBeenCalledOnce();
       expect(await list()).toHaveLength(1);
     } finally {
-      bridge.close();
+      await bridge.close();
     }
   },
 );
+
+it("does not submit a late permission result or accept new dispatches after shutdown", async () => {
+  const permission = Promise.withResolvers<"auto-review">();
+  const check = vi.fn(() => permission.promise);
+  const { bridge, submitMessage } = fixture(check);
+  const [project] = (await bridge.dispatch({ action: "projects" })) as { id: string }[];
+  const [thread] = (await bridge.dispatch({ action: "threads", route: project.id })) as {
+    id: string;
+  }[];
+  const pending = bridge.dispatch({
+    action: "send",
+    route: thread.id,
+    op,
+    text: "Hello",
+    options: { followSessionPermission: true, permissionMode: "auto-review" },
+  });
+  expect(check).toHaveBeenCalledOnce();
+  await bridge.close();
+  permission.resolve("auto-review");
+  await expect(pending).rejects.toThrow();
+  await expect(bridge.dispatch({ action: "projects" })).rejects.toThrow();
+  expect(submitMessage).not.toHaveBeenCalled();
+});

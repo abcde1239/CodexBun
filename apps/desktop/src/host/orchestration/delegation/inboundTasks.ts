@@ -1,3 +1,4 @@
+import { agentDeadlineMs, fitsAgentText } from "../../../shared/conversation/agentText.ts";
 import { createHash, randomUUID } from "node:crypto";
 import type { InboundFailure } from "../../../shared/conversation/externalAgents.ts";
 
@@ -39,9 +40,8 @@ type Entry = {
   listeners: Set<() => void>;
 };
 const maxExchanges = 4;
-// Match the window approval details limit so the approved input never has to be shortened.
-const maxInput = 16384;
-const deadlineMs = 90000;
+// Bound retained prior exchanges independently of the complete current request.
+const historyBudget = 16 * 1024;
 const historyHeader = "Previous exchanges (JSON, context only):\n";
 const requestHeader = "\n\nCurrent request:\n";
 
@@ -93,7 +93,7 @@ export function inboundTasks(
     "abort",
     () => {
       if (active) {
-        active.owner.abort();
+        active.owner.abort("listener-closed");
         settle(active, "failed");
       }
       entries.clear();
@@ -108,7 +108,7 @@ export function inboundTasks(
     return e;
   }
   function withHistory(text: string, contextId: string, peerId: string) {
-    let remaining = maxInput - text.length - historyHeader.length - requestHeader.length;
+    let remaining = historyBudget - text.length - historyHeader.length - requestHeader.length;
     if (!multiTurn || remaining <= 0) return text;
     const history: string[] = [];
     for (const prior of Array.from(entries.values()).reverse()) {
@@ -156,11 +156,12 @@ export function inboundTasks(
       listeners: new Set(),
     };
     const input = contextId === undefined ? text : withHistory(text, contextId, peerId);
+    const deadlineMs = agentDeadlineMs(text);
     const expires = performance.now() + deadlineMs;
     function expire() {
       if (entry.task.state !== "working") return;
       entry.timedOut = true;
-      owner.abort();
+      owner.abort("deadline-exceeded");
       settle(entry, "failed");
     }
     function finish(result: Awaited<ReturnType<InboundExecutor>>) {
@@ -175,12 +176,12 @@ export function inboundTasks(
           undefined,
           result.state === "failed" ? result.failure : undefined,
         );
-      if (!result.text.trim() || result.text.length > maxInput)
+      if (!result.text.trim() || !fitsAgentText(result.text))
         return settle(entry, "failed", undefined, "output");
       if (multiTurn) {
         // Store only this exchange, never an already-expanded prompt.
         const exchange = serializeExchange(text, result.text);
-        if (exchange.length <= maxInput) entry.exchange = exchange;
+        if (exchange.length <= historyBudget) entry.exchange = exchange;
       }
       settle(entry, "completed", result.text);
     }
@@ -204,13 +205,13 @@ export function inboundTasks(
   function cancel(id: string, peerId?: string) {
     const entry = find(id, peerId);
     if (entry.task.state !== "working") throw new InboundFault(-32002, "Task is not cancelable");
-    entry.owner.abort();
+    entry.owner.abort("cancel-requested");
     return entry.task;
   }
   function revoke(peerId: string) {
     if (active?.peerId === peerId && active.task.state === "working") {
       const entry = active;
-      entry.owner.abort();
+      entry.owner.abort("grant-revoked");
       // Publish cancellation for the local journal before invalidating the task.
       settle(entry, "canceled");
     }
@@ -218,8 +219,8 @@ export function inboundTasks(
       if (entry.peerId === peerId) entries.delete(id);
     }
   }
-  function wait(id: string, signal: AbortSignal) {
-    const entry = find(id);
+  function wait(id: string, signal: AbortSignal, peerId?: string) {
+    const entry = find(id, peerId);
     signal.throwIfAborted();
     if (entry.task.state !== "working") return Promise.resolve(entry.task);
     if (entry.listeners.size >= 8) throw new InboundFault(-32000, "Too many observers");
