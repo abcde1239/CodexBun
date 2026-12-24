@@ -524,8 +524,9 @@ test("Git preload warms the hidden project pane and refresh replaces its specula
   expect(getGitWorktreeDiff).toHaveBeenCalledTimes(1);
   vi.mocked(getGitWorktreeDiff).mockResolvedValue({ text: "fresh diff", truncated: false });
   await named("刷新 Git 状态");
-  expect(el.querySelector(`${panel("changes")} .git-worktree-detail pre`)).toBeNull();
-  await click("button.git-worktree-row");
+  expect(find(`${panel("changes")} .git-worktree-detail pre`).textContent).not.toContain(
+    "kept diff",
+  );
   expect(find(`${panel("changes")} .git-worktree-detail pre`).textContent).toContain("fresh diff");
   expect(getGitWorktreeDiff).toHaveBeenCalledTimes(2);
   await render(false, "B", false, true);
@@ -616,7 +617,7 @@ test("denied save rolls back runtime, cancel restores saved controls; reset remo
   });
   try {
     await pressName("保存项目偏好");
-    expect(el.textContent).toContain("未能保存");
+    expect(document.querySelector(".app-notifications")?.textContent).toContain("未能保存");
     expect(getGitWorktreeStatus).not.toHaveBeenCalled();
   } finally {
     fail.mockRestore();

@@ -1,3 +1,4 @@
+import { useNotification } from "@renderer/features/app/components/Notification";
 import { SettingsSwitchRow } from "../controls/SettingsSwitchRow";
 import { useRef, useState } from "react";
 import type { CodexProjectAction, CodexProjectExchange } from "@shared/workspace/workspace";
@@ -12,13 +13,13 @@ export function CodexProjectSettings({
 }) {
   const [data, setData] = useState<CodexProjectExchange>();
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  const [notice, notify] = useNotification();
   const pending = useRef(false);
   async function run(action?: CodexProjectAction) {
     if (pending.current || (action && blocked)) return;
     pending.current = true;
     setBusy(true);
-    setMessage("");
+    notify();
     try {
       const { request } = await getDesktopRpc();
       let skipped = 0;
@@ -28,13 +29,14 @@ export function CodexProjectSettings({
       }
       setData(await request.listCodexProjects(undefined, { maxRequestTime: 125000 }));
       if (action)
-        setMessage(
+        notify(
           skipped
             ? `设置已保存。已有 ${skipped} 条会话无法核对或属于其他项目，已跳过。`
             : "设置已保存。",
+          skipped ? "warning" : "success",
         );
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "无法读取或更新 Codex 项目。");
+      notify(error instanceof Error ? error.message : "无法读取或更新 Codex 项目。");
     } finally {
       pending.current = false;
       setBusy(false);
@@ -107,7 +109,7 @@ export function CodexProjectSettings({
         ),
       )}
       {data && !data.codex.length && !data.local.length && <p>两个客户端均无已登记项目。</p>}
-      {message && <p role="status">{message}</p>}
+      {notice}
     </section>
   );
 }

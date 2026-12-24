@@ -1,3 +1,4 @@
+import { invalidateWorktree } from "@renderer/services/projectTools/worktreeChanges";
 import { Notification } from "@renderer/features/app/components/Notification";
 import { messages } from "../locale";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -80,6 +81,7 @@ export function FileEditor({
       await (
         await getDesktopRpc()
       ).request.saveProjectFile({ workspacePath, relativePath: path, original, text: submitted });
+      invalidateWorktree(workspacePath);
       const draft = drafts.get(key);
       if (draft?.original === original) {
         if (draft.text === submitted) drafts.delete(key);

@@ -1,3 +1,4 @@
+import { invalidateWorktree } from "@renderer/services/projectTools/worktreeChanges";
 import { AskInSideChat } from "@renderer/interactions/selection/TextSelection";
 import { Notification } from "@renderer/features/app/components/Notification";
 import { useSentBubble } from "@renderer/features/threads/hooks/useSentBubble";
@@ -260,7 +261,11 @@ export function Chat({
   // Project only a correlated main-chat owner. Stream updates do not change this row's lease.
   useLayoutEffect(() => {
     if (runningThreadId === undefined) return;
-    return publishRunningThread?.(workspacePath, runningThreadId);
+    const release = publishRunningThread?.(workspacePath, runningThreadId);
+    return () => {
+      release?.();
+      invalidateWorktree(workspacePath);
+    };
   }, [publishRunningThread, runningThreadId, workspacePath]);
   const [peekOwner, setPeekOwner] = useState<InterruptTurn | null>(null);
   const peekButton = useRef<HTMLButtonElement>(null);

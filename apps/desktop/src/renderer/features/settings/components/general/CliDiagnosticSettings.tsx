@@ -1,4 +1,4 @@
-import { Notification } from "@renderer/features/app/components/Notification";
+import { Notification, useNotification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CliDiagnostic } from "@shared/app/cliDiagnostic";
@@ -12,16 +12,16 @@ export function CliDiagnosticSettings() {
   const [attempt, retry] = useState(0);
   const [result, setResult] = useState<CliDiagnostic>();
   const [error, setError] = useState(false);
-  const [copyStatus, setCopyStatus] = useState("");
+  const [notice, notify] = useNotification();
   const [changing, setChanging] = useState(false);
   const [pathError, setPathError] = useState("");
   const pending = useRef(false);
   const refreshDiagnostic = useCallback(() => {
     setResult(undefined);
     setError(false);
-    setCopyStatus("");
+    notify();
     retry((value) => value + 1);
-  }, []);
+  }, [notify]);
   async function choose(action: "choose" | "reset") {
     if (!result?.selection || result.selection.locked || pending.current) return;
     pending.current = true;
@@ -90,9 +90,9 @@ export function CliDiagnosticSettings() {
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(installCommand);
-                  setCopyStatus("已复制安装命令。");
+                  notify("已复制安装命令。", "success");
                 } catch {
-                  setCopyStatus("无法写入剪贴板，请手动复制上方命令。");
+                  notify("无法写入剪贴板，请手动复制上方命令。");
                 }
               }}
             />
@@ -100,7 +100,6 @@ export function CliDiagnosticSettings() {
           <p>
             运行 <code dir="ltr">codex --version</code> 确认安装后，重新检测。
           </p>
-          <span role="status">{copyStatus}</span>
         </>
       )}
       {result?.selection && (
@@ -133,6 +132,7 @@ export function CliDiagnosticSettings() {
           </div>
         </div>
       )}
+      {notice}
       {pathError && <Notification type="error">{pathError}</Notification>}
       {result && (
         <dl className="settings-facts">

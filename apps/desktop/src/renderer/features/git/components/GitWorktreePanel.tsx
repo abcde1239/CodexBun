@@ -2,7 +2,7 @@ import { Notification } from "@renderer/features/app/components/Notification";
 import { gitMessages as copy } from "../locale";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { RepositoryActions } from "./RepositoryActions";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { GitEntry, GitGroup } from "@shared/git/gitWorktree";
 import type { GitBoundedMutation } from "@shared/git/gitBoundedMutation";
 import { runBoundedGitMutation } from "@renderer/services/projectTools/gitWorktree";
@@ -55,11 +55,6 @@ function WorkspacePanel({
   onOpenRegisteredWorktree,
   onOpenTerminal,
 }: Props) {
-  const { status, detail, refresh, refreshing, select, collapse } = useGitWorktree(
-    workspacePath,
-    preloadFirstDiff,
-    visible,
-  );
   const close = useRef<HTMLButtonElement>(null);
   const selectedButton = useRef<HTMLButtonElement>(null);
   const detailId = useId();
@@ -78,10 +73,18 @@ function WorkspacePanel({
     phase: "busy" | "done" | "cancelled" | "error";
     text: string;
   }>();
-  const writesAvailable = status.phase === "ready" && status.value.boundedWrites;
   const writing = unstage.busy || mutation?.phase === "busy";
-  const busy = refreshing || writing;
-  const pending = () => refreshing || unstage.isPending() || writePending.current;
+  const { status, detail, refresh, refreshing, stale, refreshError, select, collapse } =
+    useGitWorktree(workspacePath, preloadFirstDiff, visible, writing);
+  const byGroup = useMemo(() => {
+    const groups: Record<GitGroup, GitEntry[]> = { staged: [], unstaged: [], untracked: [] };
+    if (status.phase === "ready")
+      for (const entry of status.value.entries) groups[entry.group].push(entry);
+    return groups;
+  }, [status]);
+  const writesAvailable = status.phase === "ready" && status.value.boundedWrites;
+  const busy = stale || writing;
+  const pending = () => stale || unstage.isPending() || writePending.current;
   async function mutate(action: GitBoundedMutation) {
     if (pending()) return false;
     writePending.current = true;
@@ -177,9 +180,10 @@ function WorkspacePanel({
         <button
           type="button"
           ref={refreshButton}
-          aria-disabled={writing}
+          aria-disabled={writing || refreshing}
+          aria-busy={refreshing}
           onClick={() => {
-            if (unstage.isPending() || writePending.current) return;
+            if (refreshing || unstage.isPending() || writePending.current) return;
             unstage.clear();
             setMutation(undefined);
             void refresh();
@@ -217,14 +221,19 @@ function WorkspacePanel({
             <LoadingSkeleton scene="changes" label={copy.loadingStatus} />
           </div>
         )}
-        {status.phase === "error" && <Notification type="error">{status.message}</Notification>}
+        {visible !== false && refreshError && (
+          <Notification type="error">{refreshError}</Notification>
+        )}
         {status.phase === "ready" &&
           (!status.value.isRepository ? (
             <p role="status">{copy.notRepositoryRoot}</p>
           ) : (
             <>
               <div className="git-extra-actions" hidden={!more}>
-                <RepositoryActions workspacePath={workspacePath} visible={more} />
+                <RepositoryActions
+                  workspacePath={workspacePath}
+                  visible={more && visible !== false}
+                />
                 {writesAvailable && (
                   <GitMutationForms
                     workspacePath={workspacePath}
@@ -276,7 +285,7 @@ function WorkspacePanel({
                 </div>
               )}
               {groupOrder.map((group) => {
-                const entries = status.value.entries.filter((entry) => entry.group === group);
+                const entries = byGroup[group];
                 if (!entries.length) return null;
                 return (
                   <section key={group} aria-label={groups[group]} className="git-worktree-group">
@@ -303,6 +312,7 @@ function WorkspacePanel({
                         const expanded = detail?.group === group && detail.path === entry.path;
                         const ticket =
                           expanded &&
+                          !detail?.stale &&
                           detail?.read.phase === "ready" &&
                           group === "staged" &&
                           entry.status === "M" &&
@@ -323,9 +333,10 @@ function WorkspacePanel({
                                 aria-expanded={expanded}
                                 aria-controls={expanded ? detailId : undefined}
                                 ref={expanded ? selectedButton : undefined}
-                                aria-disabled={busy}
+                                aria-disabled={writing || refreshing}
                                 onClick={() => {
-                                  if (pending()) return;
+                                  if (writing || refreshing) return;
+                                  if (refreshError && !expanded) void refresh();
                                   if (expanded) collapse();
                                   else select({ group, path: entry.path });
                                 }}
@@ -364,6 +375,7 @@ function WorkspacePanel({
                                 {detail.read.phase === "ready" && (
                                   <>
                                     {writesAvailable &&
+                                      !detail.stale &&
                                       !ignoreWhitespace &&
                                       group === "unstaged" &&
                                       entry.status === "M" &&

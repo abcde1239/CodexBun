@@ -81,7 +81,11 @@ test("bounded, failed and stale writes cannot replace saved text; undo/reload re
     throw new Error("quota");
   });
   await click("保存准备片段");
-  expect(host.textContent).toContain("原片段未被替换");
+  expect(
+    [...document.querySelectorAll('.app-notification [role="alert"]')]
+      .map((item) => item.textContent)
+      .join(),
+  ).toContain("原片段未被替换");
   expect(area().value).toBe("retry me");
   await click("撤销片段修改");
   expect(area().value).toBe(limit);
@@ -95,5 +99,5 @@ test("bounded, failed and stale writes cannot replace saved text; undo/reload re
   expect(area().value).toBe("other window");
   writeText.mockRejectedValueOnce(new Error("denied"));
   await click("复制已保存片段");
-  expect(host.textContent).toContain("手动选择并复制");
+  expect(document.querySelector(".app-notifications")?.textContent).toContain("手动选择并复制");
 });

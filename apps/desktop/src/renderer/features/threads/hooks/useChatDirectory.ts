@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
 import type { ChatDirectoryEntry } from "@shared/workspace/workspace";
 
-export function useChatDirectory(open: boolean, searching: boolean) {
+export function useChatDirectory(open: boolean, searching: boolean, refreshKey?: string) {
   const [rows, setRows] = useState<ChatDirectoryEntry[]>([]);
   useEffect(() => {
     if (!open) return;
@@ -24,6 +24,6 @@ export function useChatDirectory(open: boolean, searching: boolean) {
     return () => {
       current = false;
     };
-  }, [open, searching]);
+  }, [open, searching, refreshKey]);
   return rows;
 }

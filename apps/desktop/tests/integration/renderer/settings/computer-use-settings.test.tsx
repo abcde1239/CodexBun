@@ -475,9 +475,9 @@ test("requires confirmation before promoting a read grant and stops only the dis
     const task = host.querySelector('[aria-label="本次电脑任务"]')!;
     await act(async () => task.querySelector("button")!.click());
     expect(request.stopActiveComputerTask).toHaveBeenCalledExactlyOnceWith({ id: "task-to-stop" });
-    expect(document.querySelector('.app-notification [role="status"]')?.textContent).toContain(
-      "这项电脑任务已结束",
-    );
+    expect(
+      document.querySelector('.app-notification[data-type="info"] [role="status"]')?.textContent,
+    ).toContain("这项电脑任务已结束");
     expect(task.querySelector("button")).toBeNull();
   } finally {
     await act(async () => root.unmount());

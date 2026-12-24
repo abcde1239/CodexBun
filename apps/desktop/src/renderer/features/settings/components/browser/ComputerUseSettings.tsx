@@ -259,7 +259,13 @@ function GrantDialog({ onDismiss }: { onDismiss: () => void }) {
             );
           })}
       </div>
-      {(pending || notice) && <p role="status">{pending ? "正在更新权限…" : notice}</p>}
+      {pending ? (
+        <LoadingSkeleton scene="control" label="正在更新权限" />
+      ) : notice ? (
+        <Notification type="success" duration={2500} onClose={() => setNotice("")}>
+          {notice}
+        </Notification>
+      ) : null}
       {confirm?.kind === "capability" && (
         <dialog
           ref={confirmation}

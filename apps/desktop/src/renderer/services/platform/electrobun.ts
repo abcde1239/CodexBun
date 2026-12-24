@@ -92,6 +92,9 @@ async function connect() {
         agentDiagnosticsChanged: (detail) => {
           window.dispatchEvent(new CustomEvent("codexbun-agent-diagnostics", { detail }));
         },
+        externalAgentChanged: (detail) => {
+          window.dispatchEvent(new CustomEvent("external-agent-change", { detail }));
+        },
         desktopResourcesChanged: publishResourceChange,
         desktopNoticeAdded: publishDesktopNotice,
         scopedComputerChanged: (detail) => {

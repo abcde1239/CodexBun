@@ -1,4 +1,4 @@
-import { Notification } from "@renderer/features/app/components/Notification";
+import { Notification, useNotification } from "@renderer/features/app/components/Notification";
 import { type ReactNode, useEffect, useState } from "react";
 import { LoadingIndicator } from "@renderer/features/app/components/LoadingIndicator";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
@@ -28,7 +28,7 @@ export function DefaultEnvironmentSettings({ children }: { children?: ReactNode 
   const [config, setConfig] = useState<EnvironmentDefaults>();
   const [attempt, retry] = useState(0);
   const [busy, setBusy] = useState(true);
-  const [message, setMessage] = useState("");
+  const [notice, notify] = useNotification();
   useEffect(() => {
     let current = true;
     void getDesktopRpc()
@@ -42,7 +42,7 @@ export function DefaultEnvironmentSettings({ children }: { children?: ReactNode 
         },
         () => {
           if (current) {
-            setMessage(generalPageMessages.environmentReadError);
+            notify(generalPageMessages.environmentReadError);
             setBusy(false);
           }
         },
@@ -50,18 +50,18 @@ export function DefaultEnvironmentSettings({ children }: { children?: ReactNode 
     return () => {
       current = false;
     };
-  }, [attempt]);
+  }, [attempt, notify]);
 
   async function save(next: EnvironmentDefaults) {
     if (busy) return;
     setBusy(true);
-    setMessage("");
+    notify();
     try {
       setConfig(await (await getDesktopRpc()).request.saveDefaultEnvironment({ config: next }));
-      setMessage(generalPageMessages.environmentSaved);
+      notify(generalPageMessages.environmentSaved, "success");
     } catch {
       setConfig(undefined);
-      setMessage(generalPageMessages.environmentSaveError);
+      notify(generalPageMessages.environmentSaveError);
     } finally {
       setBusy(false);
     }
@@ -79,7 +79,7 @@ export function DefaultEnvironmentSettings({ children }: { children?: ReactNode 
           onClick={() => {
             setConfig(undefined);
             setBusy(true);
-            setMessage("");
+            notify();
             retry((n) => n + 1);
           }}
         />
@@ -129,7 +129,7 @@ export function DefaultEnvironmentSettings({ children }: { children?: ReactNode 
           <LoadingSkeleton scene="settings-pair" label={generalPageMessages.loadingEnvironment} />
         </div>
       )}
-      {message && <p role="status">{message}</p>}
+      {notice}
     </section>
   );
 }

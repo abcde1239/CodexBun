@@ -64,6 +64,7 @@ type SideChatRoute = {
   threadId?: string;
   label: string;
   externalTask?: ExternalTaskRoute;
+  externalTaskActivation?: number;
 };
 
 type SkillTab = `file:skill:${string}`;
@@ -267,10 +268,13 @@ function WorkspaceTools({
         JSON.stringify([task.scope.workspacePath, task.scope.parentThreadId, task.delegationId]),
       )}`;
       const label = `A2A · ${task.name}`;
+      // An explicit open resets this tab to its routed record; tab-bar selection does not.
       setSideChats((routes) =>
-        routes.get(tab)?.label === label
-          ? routes
-          : new Map(routes).set(tab, { externalTask: task, label }),
+        new Map(routes).set(tab, {
+          externalTask: task,
+          externalTaskActivation: (routes.get(tab)?.externalTaskActivation ?? 0) + 1,
+          label,
+        }),
       );
       openTab(tab);
     },
@@ -653,6 +657,7 @@ function WorkspaceTools({
             {task ? (
               task.scope.parentThreadId === parentThreadId ? (
                 <ExternalTaskPanel
+                  key={route.externalTaskActivation}
                   task={task}
                   active={visible && active === tab}
                   blocked={projectSelectionPending}

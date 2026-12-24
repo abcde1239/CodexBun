@@ -1,3 +1,4 @@
+import { useNotification } from "@renderer/features/app/components/Notification";
 import { SettingsIconButton } from "../controls/SettingsIconButton";
 import { useId, useRef, useState } from "react";
 import {
@@ -10,6 +11,7 @@ import "./project-environment.css";
 export function ProjectSetupSnippet({ path }: { path: string }) {
   const saved = useSavedSetupSnippet(path);
   const [edit, setEdit] = useState<{ base: string; text: string } | null>(null);
+  const [notice, notify] = useNotification();
   const [feedback, setFeedback] = useState("");
   const conflict = !!edit && edit.base !== saved;
   const text = edit?.text ?? saved ?? "";
@@ -26,16 +28,17 @@ export function ProjectSetupSnippet({ path }: { path: string }) {
     if (result === "saved") {
       focusSnippet();
       setEdit(null);
-      setFeedback(edit.text ? "已保存准备片段。" : "已清除准备片段。");
-    } else setFeedback(result === "invalid" ? "片段过长，未保存。" : "未能保存；原片段未被替换。");
+      notify(edit.text ? "已保存准备片段。" : "已清除准备片段。", "success");
+    } else if (result === "invalid") setFeedback("片段过长，未保存。");
+    else notify("未能保存；原片段未被替换。");
   }
   async function copy() {
     if (dirty || !saved || conflict) return;
     try {
       await navigator.clipboard.writeText(saved);
-      setFeedback("已复制准备片段，未执行。");
+      notify("已复制准备片段，未执行。", "success");
     } catch {
-      setFeedback("无法写入剪贴板，可在文本框中手动选择并复制。");
+      notify("无法写入剪贴板，可在文本框中手动选择并复制。");
     }
   }
   return (
@@ -71,6 +74,7 @@ export function ProjectSetupSnippet({ path }: { path: string }) {
           if (saved !== null) {
             setEdit({ base: edit?.base ?? saved, text: e.currentTarget.value });
             setFeedback("");
+            notify();
           }
         }}
       />
@@ -83,6 +87,7 @@ export function ProjectSetupSnippet({ path }: { path: string }) {
               focusSnippet();
               setEdit(null);
               setFeedback("");
+              notify();
             }}
           >
             {conflict ? "重新载入片段" : "撤销片段修改"}
@@ -99,6 +104,7 @@ export function ProjectSetupSnippet({ path }: { path: string }) {
           )}
         </div>
       )}
+      {notice}
       <p role="status" className="environment-settings-note">
         {saved === null
           ? "当前无法读取准备片段，未覆盖本地数据。"

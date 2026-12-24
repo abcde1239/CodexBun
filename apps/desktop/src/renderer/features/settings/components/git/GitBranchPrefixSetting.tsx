@@ -1,3 +1,4 @@
+import { useNotification } from "@renderer/features/app/components/Notification";
 import { useId, useRef, useState } from "react";
 import {
   normalizeBranchPrefix,
@@ -13,7 +14,8 @@ export function GitBranchPrefixSetting() {
   const help = useId();
   const messageId = useId();
   const [edit, setEdit] = useState<{ base: string; text: string }>();
-  const [notice, setNotice] = useState<{ kind: "invalid" | "error" | "saved"; text: string }>();
+  const [failure, notify] = useNotification();
+  const [notice, setNotice] = useState<{ kind: "invalid" | "saved"; text: string }>();
   const prefix = edit ? normalizeBranchPrefix(edit.text) : saved;
   const dirty = !!edit && prefix !== edit.base;
   const stale = dirty && edit.base !== saved;
@@ -30,6 +32,7 @@ export function GitBranchPrefixSetting() {
     <form
       onSubmit={(event) => {
         event.preventDefault();
+        notify();
         if (!dirty || stale || composing.current) return;
         if (prefix === null) {
           setNotice({ kind: "invalid", text: "请输入有效的分支目录名，例如 feature/。" });
@@ -40,10 +43,12 @@ export function GitBranchPrefixSetting() {
           finishEdit();
           setNotice({ kind: "saved", text: "已保存分支前缀。" });
         } catch {
-          setNotice({ kind: "error", text: "无法保存分支前缀，请重试。" });
+          setNotice(undefined);
+          notify("无法保存分支前缀，请重试。");
         }
       }}
     >
+      {failure}
       <label className="settings-center-form-row git-settings-prefix-row">
         <span>
           <strong>新分支前缀</strong>
@@ -62,6 +67,7 @@ export function GitBranchPrefixSetting() {
           onChange={(event) => {
             setEdit({ base: dirty ? edit.base : saved, text: event.target.value });
             setNotice(undefined);
+            notify();
           }}
           onBlur={() => {
             if (!dirty) setEdit(undefined);
@@ -80,6 +86,7 @@ export function GitBranchPrefixSetting() {
                 event.nativeEvent.keyCode === 229)
             ) {
               event.preventDefault();
+              notify();
             }
           }}
         />
@@ -108,6 +115,7 @@ export function GitBranchPrefixSetting() {
               onClick={() => {
                 finishEdit();
                 setNotice(undefined);
+                notify();
               }}
             >
               {stale ? "重新载入" : "取消"}

@@ -1,3 +1,4 @@
+import { useNotification } from "@renderer/features/app/components/Notification";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReviewSymbolRequest, ReviewSymbolResult } from "@shared/workspace/projectReview";
 import { navigateReviewSymbol } from "@renderer/services/conversations/projectReview";
@@ -39,6 +40,7 @@ export function ReviewSymbolNavigation({
   const [index, setIndex] = useState(0);
   const [result, setResult] = useState<ReviewSymbolResult>();
   const [selected, setSelected] = useState(0);
+  const [notice, notify] = useNotification();
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const sequence = useRef(0);
@@ -53,6 +55,7 @@ export function ReviewSymbolNavigation({
     setResult(undefined);
     setSelected(0);
     setMessage("");
+    notify();
     setBusy(false);
   }
   async function query(action: ReviewSymbolRequest["action"]) {
@@ -78,8 +81,7 @@ export function ReviewSymbolNavigation({
           : "未找到匹配位置。") + (response.partial ? "仅显示已读取的部分项目结果。" : ""),
       );
     } catch {
-      if (id === sequence.current)
-        setMessage("查询失败，请确认项目、文件内容和代码导航设置后重试。");
+      if (id === sequence.current) notify("查询失败，请确认项目、文件内容和代码导航设置后重试。");
     } finally {
       if (id === sequence.current) setBusy(false);
     }
@@ -95,6 +97,7 @@ export function ReviewSymbolNavigation({
       }}
     >
       <summary>代码导航</summary>
+      {notice}
       {expanded && (
         <div className="review-symbol-controls">
           {symbols.length ? (

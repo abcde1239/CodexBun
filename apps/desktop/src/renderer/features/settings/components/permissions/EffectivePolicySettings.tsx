@@ -1,4 +1,4 @@
-import { Notification } from "@renderer/features/app/components/Notification";
+import { Notification, useNotification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { useEffect, useState } from "react";
 import {
@@ -55,7 +55,7 @@ function PolicyPanel({ workspacePath, onRevealUserConfig }: Props) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [revealing, setRevealing] = useState(false);
-  const [locationStatus, setLocationStatus] = useState("");
+  const [notice, notify] = useNotification();
   useEffect(() => {
     let current = true;
     void getDesktopRpc()
@@ -118,14 +118,15 @@ function PolicyPanel({ workspacePath, onRevealUserConfig }: Props) {
               disabled={revealing}
               onClick={async () => {
                 setRevealing(true);
-                setLocationStatus("");
+                notify();
                 try {
                   const found = await onRevealUserConfig();
-                  setLocationStatus(
+                  notify(
                     found ? "已请求在文件管理器中定位配置文件。" : "未找到用户 config.toml。",
+                    found ? "success" : "error",
                   );
                 } catch {
-                  setLocationStatus("无法定位用户 config.toml，请检查配置目录和文件权限。");
+                  notify("无法定位用户 config.toml，请检查配置目录和文件权限。");
                 } finally {
                   setRevealing(false);
                 }
@@ -134,7 +135,7 @@ function PolicyPanel({ workspacePath, onRevealUserConfig }: Props) {
               打开位置
             </button>
           </div>
-          <span role="status">{locationStatus}</span>
+          {notice}
         </>
       )}
       <div className="settings-heading-actions">

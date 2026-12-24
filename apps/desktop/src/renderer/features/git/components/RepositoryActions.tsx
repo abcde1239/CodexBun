@@ -1,3 +1,4 @@
+import { invalidateWorktree } from "@renderer/services/projectTools/worktreeChanges";
 import { Notification } from "@renderer/features/app/components/Notification";
 import { gitMessages as copy } from "../locale";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
@@ -6,7 +7,7 @@ import {
   useBranchPrefix,
 } from "@renderer/features/settings/preferences/gitBranchPrefix";
 import { useGitLeasePushPreference } from "@renderer/features/settings/preferences/gitDiffPreference";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
 import type {
   RepositoryState,
@@ -55,6 +56,14 @@ export function RepositoryActions({
       live = false;
     };
   }, [workspacePath, refresh, visible]);
+  const settled = useCallback(
+    (result: Operation) => {
+      setOperation(result);
+      setRefresh((r) => r + 1);
+      invalidateWorktree(workspacePath);
+    },
+    [workspacePath],
+  );
   async function run(action: RepositoryAction) {
     if (busy) return;
     setBusy(true);
@@ -63,7 +72,8 @@ export function RepositoryActions({
       const result = await (
         await getDesktopRpc()
       ).request.startRepositoryAction({ workspacePath, action }, { maxRequestTime: 90000 });
-      if (result) setOperation(result);
+      if (result?.status === "running") setOperation(result);
+      else if (result) settled(result);
     } catch (e) {
       setError(e instanceof Error ? e.message : copy.operationFailed);
     } finally {
@@ -169,10 +179,7 @@ export function RepositoryActions({
           key={operation.id}
           workspacePath={workspacePath}
           initial={operation}
-          settled={(result) => {
-            setOperation(result);
-            setRefresh((r) => r + 1);
-          }}
+          settled={settled}
         />
       )}
       <GitHubBrowser

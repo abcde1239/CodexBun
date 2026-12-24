@@ -67,10 +67,14 @@ test("missing CLI exposes a manually copyable install command and clears it afte
   expect(host.querySelector("code")?.textContent).toBe("npm install -g @openai/codex");
   expect(writeText).not.toHaveBeenCalled();
   await click("复制 Codex CLI 安装命令");
-  expect(host.textContent).toContain("手动复制");
+  expect(
+    [...document.querySelectorAll('.app-notification [role="alert"]')]
+      .map((item) => item.textContent)
+      .join(),
+  ).toContain("手动复制");
   await click("复制 Codex CLI 安装命令");
   expect(writeText).toHaveBeenLastCalledWith("npm install -g @openai/codex");
-  expect(host.textContent).toContain("已复制安装命令");
+  expect(document.querySelector(".app-notifications")?.textContent).toContain("已复制安装命令");
   await click("重新检测 Codex CLI");
   expect(host.textContent).toContain("1.0.0");
   expect(host.textContent).not.toContain("npm install");
@@ -96,10 +100,16 @@ test("native config location remains accessible on an engine error and distingui
   );
   expect(reveal).not.toHaveBeenCalled();
   await click("在文件管理器中定位用户 config.toml");
-  expect(host.textContent).toContain("未找到用户 config.toml");
+  expect(
+    [...document.querySelectorAll('.app-notification [role="alert"]')]
+      .map((item) => item.textContent)
+      .join(),
+  ).toContain("未找到用户 config.toml");
   await click("在文件管理器中定位用户 config.toml");
   expect(reveal.mock.calls).toEqual([[], []]);
-  expect(host.textContent).toContain("已请求在文件管理器中定位");
+  expect(document.querySelector(".app-notifications")?.textContent).toContain(
+    "已请求在文件管理器中定位",
+  );
 });
 
 test("selecting and resetting the CLI re-read its launch source and preserve host-pinned paths", async () => {

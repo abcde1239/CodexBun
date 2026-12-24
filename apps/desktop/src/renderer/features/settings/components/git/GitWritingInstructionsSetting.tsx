@@ -1,3 +1,4 @@
+import { useNotification } from "@renderer/features/app/components/Notification";
 import { useId, useRef, useState } from "react";
 import type { gitWritingInstructions } from "../../preferences/gitWritingInstructions";
 import "./git-settings-editors.css";
@@ -16,7 +17,8 @@ export function GitWritingInstructionsSetting({
   const saved = preference.useValue();
   const textarea = useRef<HTMLTextAreaElement>(null);
   const [edit, setEdit] = useState<{ base: string; text: string }>();
-  const [notice, setNotice] = useState<{ kind: "error" | "saved"; text: string }>();
+  const [failure, notify] = useNotification();
+  const [savedMessage, setSavedMessage] = useState("");
   const field = useId();
   const help = useId();
   const dirty = !!edit && edit.text.trim() !== edit.base;
@@ -26,8 +28,8 @@ export function GitWritingInstructionsSetting({
       ? "无法读取已保存的" + subject + "指令。"
       : stale
         ? "指令已在其他窗口更改，请重新载入。"
-        : notice?.text;
-  const showSaved = saved !== null && !stale && notice?.kind === "saved";
+        : savedMessage;
+  const showSaved = saved !== null && !stale && Boolean(savedMessage);
 
   function finishEdit() {
     setEdit(undefined);
@@ -40,16 +42,19 @@ export function GitWritingInstructionsSetting({
       method="post"
       onSubmit={(event) => {
         event.preventDefault();
+        notify();
         if (!dirty || stale || saved === null) return;
         try {
           preference.save(edit.base, edit.text.trim());
           finishEdit();
-          setNotice({ kind: "saved", text: "已保存" + subject + "指令。" });
+          setSavedMessage("已保存" + subject + "指令。");
         } catch {
-          setNotice({ kind: "error", text: "无法保存指令，请重新载入后再试。" });
+          setSavedMessage("");
+          notify("无法保存指令，请重新载入后再试。");
         }
       }}
     >
+      {failure}
       <div className="settings-text-field">
         <div className="git-settings-writing-header">
           <div className="git-settings-writing-label">
@@ -82,7 +87,8 @@ export function GitWritingInstructionsSetting({
                   type="button"
                   onClick={() => {
                     finishEdit();
-                    setNotice(undefined);
+                    setSavedMessage("");
+                    notify();
                   }}
                 >
                   {stale ? "重新载入" : "取消修改"}
@@ -110,7 +116,8 @@ export function GitWritingInstructionsSetting({
           onChange={(event) => {
             if (saved !== null)
               setEdit({ base: dirty ? edit.base : saved, text: event.target.value });
-            setNotice(undefined);
+            setSavedMessage("");
+            notify();
           }}
           onBlur={() => {
             if (!dirty) setEdit(undefined);

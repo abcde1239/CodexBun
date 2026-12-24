@@ -1,28 +1,33 @@
+import { useNotification } from "@renderer/features/app/components/Notification";
 import { gitMessages as copy } from "../locale";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { getDesktopRpc } from "@renderer/services/platform/electrobun";
 export function CloneRepository() {
   const [url, setUrl] = useState(""),
     [name, setName] = useState(""),
-    [busy, setBusy] = useState(false),
-    [message, setMessage] = useState("");
+    [busy, setBusy] = useState(false);
+  const active = useRef<symbol | null>(null);
+  const [notice, notify] = useNotification();
   return (
     <details className="environment-editor">
       <summary>{copy.cloneRepository}</summary>
       <form
         onSubmit={async (e) => {
           e.preventDefault();
-          if (busy) return;
+          if (active.current) return;
+          active.current = Symbol();
           setBusy(true);
-          setMessage("");
+          notify();
           try {
             const result = await (
               await getDesktopRpc()
             ).request.cloneRepository({ url, name }, { maxRequestTime: 300000 });
-            setMessage(result ? copy.cloneDone(result.path) : copy.cloneCancelled);
+            if (result) notify(copy.cloneDone(result.path), "success");
+            else notify();
           } catch (error) {
-            setMessage(error instanceof Error ? error.message : copy.cloneFailed);
+            notify(error instanceof Error ? error.message : copy.cloneFailed);
           } finally {
+            active.current = null;
             setBusy(false);
           }
         }}
@@ -39,20 +44,24 @@ export function CloneRepository() {
         {busy && (
           <button
             type="button"
-            onClick={() =>
-              void getDesktopRpc()
-                .then((rpc) => rpc.request.cancelRepositoryClone())
-                .then(
-                  () => setMessage(copy.cloneStopRequested),
-                  () => setMessage(copy.cloneStopFailed),
-                )
-            }
+            onClick={async () => {
+              const attempt = active.current;
+              if (!attempt) return;
+              try {
+                const rpc = await getDesktopRpc();
+                if (active.current !== attempt) return;
+                await rpc.request.cancelRepositoryClone();
+                if (active.current === attempt) notify(copy.cloneStopRequested, "info");
+              } catch {
+                if (active.current === attempt) notify(copy.cloneStopFailed);
+              }
+            }}
           >
             {copy.stopClone}
           </button>
         )}
       </form>
-      {message && <p role="status">{message}</p>}
+      {notice}
     </details>
   );
 }

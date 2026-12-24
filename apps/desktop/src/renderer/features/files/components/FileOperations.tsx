@@ -1,3 +1,5 @@
+import { invalidateWorktree } from "@renderer/services/projectTools/worktreeChanges";
+import { useNotification } from "@renderer/features/app/components/Notification";
 import { messages } from "../locale";
 import { ToolIcon } from "@renderer/features/projectTools/components/ToolIcon";
 import { useState } from "react";
@@ -16,7 +18,7 @@ export function FileOperations({
 }) {
   const [kind, setKind] = useState<FileMutation["kind"]>("create");
   const [path, setPath] = useState("");
-  const [message, setMessage] = useState("");
+  const [notice, notify] = useNotification();
   const [busy, setBusy] = useState(false);
   return (
     <details className="file-operations">
@@ -32,11 +34,11 @@ export function FileOperations({
             (kind === "rename" || kind === "delete") &&
             (!selected || hasFileDraft(workspacePath, selected))
           ) {
-            setMessage(messages.saveOrDiscardFirst);
+            notify(messages.saveOrDiscardFirst, "warning");
             return;
           }
           setBusy(true);
-          setMessage("");
+          notify();
           try {
             const rpc = await getDesktopRpc();
             let action: FileMutation;
@@ -57,12 +59,13 @@ export function FileOperations({
               { maxRequestTime: 90000 },
             );
             if (result) {
-              setMessage(messages.operationDone);
+              invalidateWorktree(workspacePath);
+              notify(messages.operationDone, "success");
               changed(kind === "directory" ? undefined : result.path);
               setPath("");
-            } else setMessage(messages.operationCanceled);
+            }
           } catch (error) {
-            setMessage(error instanceof Error ? error.message : messages.operationFailed);
+            notify(error instanceof Error ? error.message : messages.operationFailed);
           } finally {
             setBusy(false);
           }
@@ -104,7 +107,7 @@ export function FileOperations({
             {busy ? messages.working : messages.runOperation}
           </button>
         </fieldset>
-        {message && <p role="status">{message}</p>}
+        {notice}
       </form>
     </details>
   );

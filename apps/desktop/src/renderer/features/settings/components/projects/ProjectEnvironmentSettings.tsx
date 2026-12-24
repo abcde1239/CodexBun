@@ -1,3 +1,4 @@
+import { useNotification } from "@renderer/features/app/components/Notification";
 import { SettingsIconButton } from "../controls/SettingsIconButton";
 import { useState } from "react";
 import type { Workspace } from "@shared/workspace/workspace";
@@ -30,6 +31,7 @@ function Editor({ path }: { path: string }) {
   const [edit, setEdit] = useState<{ base: ProjectWorkProfile; next: ProjectWorkProfile } | null>(
     null,
   );
+  const [notice, notify] = useNotification();
   const [message, setMessage] = useState("");
   const { landing, preload } = profileValues(edit?.next ?? saved);
   const conflict = edit !== null && edit.base !== saved;
@@ -37,23 +39,21 @@ function Editor({ path }: { path: string }) {
   function change(next: ProjectWorkProfile) {
     setEdit({ base: edit?.base ?? saved, next });
     setMessage("");
+    notify();
   }
   function cancel() {
     setEdit(null);
     setMessage("");
+    notify();
   }
   function apply() {
     if (!edit || !dirty || conflict) return;
     const result = saveProjectWorkProfile(path, edit.base, edit.next);
     if (result === "saved") {
       setEdit(null);
-      setMessage("已保存项目偏好。");
-    } else
-      setMessage(
-        result === "stale"
-          ? "项目偏好已更改，请重新载入。"
-          : "未能保存；已生效的设置保持不变。可重试或取消。",
-      );
+      notify("已保存项目偏好。", "success");
+    } else if (result === "stale") setMessage("项目偏好已更改，请重新载入。");
+    else notify("未能保存；已生效的设置保持不变。可重试或取消。");
   }
   return (
     <>
@@ -103,6 +103,7 @@ function Editor({ path }: { path: string }) {
           </button>
         </div>
       </div>
+      {notice}
       <p role="status">
         {conflict
           ? "此项目的设置已在其他窗口更改，请重新载入。"

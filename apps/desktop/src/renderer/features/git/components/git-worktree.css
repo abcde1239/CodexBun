@@ -274,3 +274,15 @@
     color: GrayText;
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .git-worktree-heading button[aria-busy="true"] > span {
+    display: inline-block;
+    animation: git-refresh-spin 900ms linear infinite;
+  }
+}
+@keyframes git-refresh-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}

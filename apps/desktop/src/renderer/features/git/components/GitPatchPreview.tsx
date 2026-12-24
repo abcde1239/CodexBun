@@ -1,12 +1,12 @@
 import { gitMessages as copy } from "../locale";
-import { memo, useState, type CSSProperties } from "react";
+import { memo, useMemo, useState, type CSSProperties } from "react";
 import type { GitWorktreeDiff } from "@shared/git/gitWorktree";
 import { numberedGitPatch, splitGitPatch } from "../utils/numberedGitPatch";
 import "./git-patch-layout.css";
 
 export const GitPatchPreview = memo(function GitPatchPreview({ text, truncated }: GitWorktreeDiff) {
   const [split, setSplit] = useState(false);
-  const rows = numberedGitPatch(text, truncated);
+  const rows = useMemo(() => numberedGitPatch(text, truncated), [text, truncated]);
   if (!rows) return <pre aria-label={copy.fileDiff}>{text}</pre>;
   const digits = Math.max(
     2,

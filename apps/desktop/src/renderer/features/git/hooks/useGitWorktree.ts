@@ -1,3 +1,4 @@
+import { onWorktreeChange } from "@renderer/services/projectTools/worktreeChanges";
 import { gitMessages as copy } from "../locale";
 import { usePageVisible } from "@renderer/services/platform/usePageVisible";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -37,7 +38,12 @@ type PreloadedDiff = DiffRequest & {
 const preloadFreshForMs = 5_000;
 
 // Changing the selection or display preference invalidates only the preview.
-export function useGitWorktree(workspacePath: string, preloadFirstDiff = false, visible = true) {
+export function useGitWorktree(
+  workspacePath: string,
+  preloadFirstDiff = false,
+  visible = true,
+  writing = false,
+) {
   const { enabled: ignoreWhitespace } = useGitDiffPreference();
   const [status, setStatus] = useState<Read<GitWorktreeStatus>>({ phase: "loading" });
   const [selection, setSelection] = useState<GitDiffSelection | null>(null);
@@ -47,7 +53,9 @@ export function useGitWorktree(workspacePath: string, preloadFirstDiff = false, 
   const started = useRef(false);
   const statusVersion = useRef(0);
   const statusReadAt = useRef<number>(null);
-  const shown = useRef(false);
+  const reading = useRef(false);
+  const [dirty, setDirty] = useState(false);
+  const [refreshError, setRefreshError] = useState("");
   const warmed = useRef<{ status: typeof status; ignoreWhitespace: boolean }>(null);
   const preloadedDiff = useRef<PreloadedDiff>(null);
   const preloadExpiry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -55,17 +63,32 @@ export function useGitWorktree(workspacePath: string, preloadFirstDiff = false, 
     () => selection && { workspacePath, selection, ignoreWhitespace },
     [workspacePath, selection, ignoreWhitespace],
   );
+  // A retained patch is for reading only, never a source of a write ticket.
+  const retained =
+    request &&
+    result?.read.phase === "ready" &&
+    request.workspacePath === result.request.workspacePath &&
+    request.ignoreWhitespace === result.request.ignoreWhitespace &&
+    request.selection.path === result.request.selection.path &&
+    request.selection.group === result.request.selection.group;
+  const stale = refreshing || dirty || !!refreshError;
   const detail = request && {
     ...request.selection,
-    read: result?.request === request ? result.read : ({ phase: "loading" } as const),
+    stale: stale || result?.request !== request,
+    read:
+      result && (result.request === request || retained)
+        ? result.read
+        : ({ phase: "loading" } as const),
   };
 
   const refresh = useCallback(async () => {
+    if (reading.current) return;
+    reading.current = true;
+    setDirty(false);
+    setRefreshError("");
     const version = ++statusVersion.current;
     preloadedDiff.current = null;
     statusReadAt.current = null;
-    setSelection(null);
-    setResult(null);
     setRefreshing(true);
     setStatus((previous) => (previous.phase === "ready" ? previous : { phase: "loading" }));
     try {
@@ -73,21 +96,38 @@ export function useGitWorktree(workspacePath: string, preloadFirstDiff = false, 
       if (version === statusVersion.current) {
         statusReadAt.current = Date.now();
         setStatus({ phase: "ready", value });
+        // A new selection identity revalidates the patch even for an unchanged M flag.
+        setSelection((previous) =>
+          previous &&
+          value.isRepository &&
+          value.entries.some(
+            (entry) => entry.group === previous.group && entry.path === previous.path,
+          )
+            ? { ...previous }
+            : null,
+        );
       }
     } catch (cause) {
       if (version === statusVersion.current) {
         statusReadAt.current = Date.now();
-        setStatus({ phase: "error", message: gitReadError(copy.readWorktreeFailed, cause) });
+        const message = gitReadError(copy.readWorktreeFailed, cause);
+        setRefreshError(message);
+        setStatus((previous) =>
+          previous.phase === "ready" ? previous : { phase: "error", message },
+        );
       }
     } finally {
-      if (version === statusVersion.current) setRefreshing(false);
+      if (version === statusVersion.current) {
+        reading.current = false;
+        setRefreshing(false);
+      }
     }
   }, [workspacePath]);
 
   useEffect(() => {
     return () => {
       started.current = false;
-      shown.current = false;
+      reading.current = false;
       statusVersion.current++;
     };
   }, [refresh]);
@@ -104,41 +144,64 @@ export function useGitWorktree(workspacePath: string, preloadFirstDiff = false, 
     return () => clearTimeout(timer);
   }, [refresh, visible, pageVisible]);
 
-  useEffect(() => {
-    if (!pageVisible || !visible || shown.current) return;
-    shown.current = true;
-    // An old speculative status is not the initial visible snapshot. After
-    // the first open, tab switches keep the same explicit-refresh behavior.
-    const since = statusReadAt.current;
-    if (since !== null && Date.now() - since > preloadFreshForMs) void refresh();
-  }, [refresh, visible, pageVisible]);
+  useEffect(
+    () =>
+      onWorktreeChange((path) => {
+        if (path === workspacePath && started.current) setDirty(true);
+      }),
+    [workspacePath],
+  );
 
   useEffect(() => {
-    if (!pageVisible || !preloadFirstDiff || status.phase !== "ready" || !status.value.isRepository)
+    if (!pageVisible || !visible) return;
+    const checkAge = () => {
+      const since = statusReadAt.current;
+      if (since !== null && Date.now() - since > preloadFreshForMs) setDirty(true);
+    };
+    checkAge();
+    window.addEventListener("focus", checkAge);
+    return () => window.removeEventListener("focus", checkAge);
+  }, [visible, pageVisible]);
+
+  useEffect(() => {
+    if (writing || !dirty || !visible || !pageVisible || refreshing) return;
+    const timer = setTimeout(() => void refresh(), 150);
+    return () => clearTimeout(timer);
+  }, [dirty, visible, pageVisible, refreshing, refresh, writing]);
+
+  useEffect(() => {
+    if (
+      stale ||
+      !pageVisible ||
+      !preloadFirstDiff ||
+      status.phase !== "ready" ||
+      !status.value.isRepository
+    )
       return;
     if (warmed.current?.status === status && warmed.current.ignoreWhitespace === ignoreWhitespace)
       return;
     warmed.current = { status, ignoreWhitespace };
+    if (selection) return;
     const entries = status.value.entries;
     const entry =
       entries.find(({ group }) => group === "staged") ??
       entries.find(({ group }) => group === "unstaged");
     if (!entry || entry.group === "untracked") return;
-    const selection = { path: entry.path, group: entry.group };
+    const first = { path: entry.path, group: entry.group };
     const cached: PreloadedDiff = {
       workspacePath,
-      selection,
+      selection: first,
       ignoreWhitespace,
       startedAt: Date.now(),
       // A failed speculative read never changes the visible panel. A real
       // selection can still retry through the regular error-reporting path.
-      read: getGitWorktreeDiff(workspacePath, selection, ignoreWhitespace).catch(() => undefined),
+      read: getGitWorktreeDiff(workspacePath, first, ignoreWhitespace).catch(() => undefined),
     };
     preloadedDiff.current = cached;
     preloadExpiry.current = setTimeout(() => {
       preloadedDiff.current = null;
     }, preloadFreshForMs + 1);
-  }, [pageVisible, ignoreWhitespace, preloadFirstDiff, status, workspacePath]);
+  }, [selection, stale, pageVisible, ignoreWhitespace, preloadFirstDiff, status, workspacePath]);
   useEffect(
     () => () => {
       clearTimeout(preloadExpiry.current);
@@ -149,7 +212,11 @@ export function useGitWorktree(workspacePath: string, preloadFirstDiff = false, 
   );
 
   useEffect(() => {
-    if (!request) return;
+    if (!request) {
+      setResult(null);
+      return;
+    }
+    if (stale || !visible || !pageVisible || result?.request === request) return;
     let active = true;
     void (async () => {
       try {
@@ -183,7 +250,7 @@ export function useGitWorktree(workspacePath: string, preloadFirstDiff = false, 
     return () => {
       active = false;
     };
-  }, [request]);
+  }, [request, stale, visible, pageVisible, result]);
 
   function select(next: GitDiffSelection) {
     setSelection({ ...next });
@@ -192,5 +259,5 @@ export function useGitWorktree(workspacePath: string, preloadFirstDiff = false, 
     setSelection(null);
     setResult(null);
   }
-  return { status, detail, refresh, refreshing, select, collapse };
+  return { status, detail, refresh, refreshing, stale, refreshError, select, collapse };
 }

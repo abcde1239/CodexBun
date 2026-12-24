@@ -1,3 +1,4 @@
+import { useNotification } from "@renderer/features/app/components/Notification";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { SettingsIconButton } from "../controls/SettingsIconButton";
 import { SettingsSelect } from "../controls/SettingsSelect";
@@ -16,7 +17,7 @@ export function EnvironmentActions({ workspacePath }: { workspacePath: string })
   const [config, setConfig] = useState<EnvironmentConfig>(),
     [saved, setSaved] = useState<EnvironmentConfig>(),
     [reading, setReading] = useState(true),
-    [message, setMessage] = useState(""),
+    [notice, notify] = useNotification(),
     [busy, setBusy] = useState(false),
     [operation, setOperation] = useState<Operation>(),
     [refresh, setRefresh] = useState(0);
@@ -33,12 +34,12 @@ export function EnvironmentActions({ workspacePath }: { workspacePath: string })
             setConfig(result);
             setSaved(result);
             setReading(false);
-            setMessage("");
+            notify();
           }
         },
         (e) => {
           if (live) {
-            setMessage(e.message);
+            notify(e instanceof Error && e.message ? e.message : "无法读取环境配置，请重试。");
             setReading(false);
           }
         },
@@ -46,7 +47,7 @@ export function EnvironmentActions({ workspacePath }: { workspacePath: string })
     return () => {
       live = false;
     };
-  }, [workspacePath, refresh]);
+  }, [workspacePath, refresh, notify]);
   return (
     <section className="project-environment-actions">
       <div className="settings-heading-actions">
@@ -57,6 +58,7 @@ export function EnvironmentActions({ workspacePath }: { workspacePath: string })
           disabled={busy || reading || dirty}
           onClick={() => {
             heading.current?.focus();
+            notify();
             setReading(true);
             setRefresh((r) => r + 1);
           }}
@@ -65,11 +67,7 @@ export function EnvironmentActions({ workspacePath }: { workspacePath: string })
         />
       </div>
       {reading && <LoadingSkeleton scene="settings-pair" label="正在读取环境配置" />}
-      {message && (
-        <p role="status" className="environment-settings-note">
-          {message}
-        </p>
-      )}
+      {notice}
       {config && (
         <fieldset disabled={busy || reading} className="environment-fields">
           <SettingsSelectRow
@@ -204,7 +202,7 @@ export function EnvironmentActions({ workspacePath }: { workspacePath: string })
                         );
                         if (result) setOperation(result);
                       } catch (e) {
-                        setMessage(e instanceof Error ? e.message : "运行失败。");
+                        notify(e instanceof Error && e.message ? e.message : "运行失败。");
                       } finally {
                         setBusy(false);
                       }
@@ -228,7 +226,7 @@ export function EnvironmentActions({ workspacePath }: { workspacePath: string })
                   onClick={() => {
                     heading.current?.focus();
                     setConfig(saved);
-                    setMessage("");
+                    notify();
                   }}
                 >
                   撤销环境修改
@@ -246,9 +244,9 @@ export function EnvironmentActions({ workspacePath }: { workspacePath: string })
                       ).request.saveProjectEnvironment({ workspacePath, config });
                       setConfig(result);
                       setSaved(result);
-                      setMessage("已保存环境配置。");
+                      notify("已保存环境配置。", "success");
                     } catch (e) {
-                      setMessage(e instanceof Error ? e.message : "保存失败。");
+                      notify(e instanceof Error && e.message ? e.message : "保存失败。");
                     } finally {
                       setBusy(false);
                     }

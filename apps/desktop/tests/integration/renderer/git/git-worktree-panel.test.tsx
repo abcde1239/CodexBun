@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { invalidateWorktree } from "@renderer/services/projectTools/worktreeChanges";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
@@ -66,12 +67,12 @@ function PreferenceToggle() {
     </button>
   );
 }
-function render(path = "fixture-a") {
+function render(path = "fixture-a", visible = true) {
   return act(async () =>
     root.render(
       <>
         <PreferenceToggle />
-        <GitWorktreePanel workspacePath={path} onClose={onClose} />
+        <GitWorktreePanel visible={visible} workspacePath={path} onClose={onClose} />
       </>,
     ),
   );
@@ -84,7 +85,9 @@ function button(label: string) {
   return found;
 }
 function select(group: string) {
-  const entry = element.querySelector<HTMLButtonElement>(`section[aria-label="${group}"] button`);
+  const entry = element.querySelector<HTMLButtonElement>(
+    `section[aria-label="${group}"] button.git-worktree-row`,
+  );
   if (!entry) throw new Error(`No selectable entry: ${group}`);
   return act(async () => entry.click());
 }
@@ -187,20 +190,17 @@ test("same path in two groups has independent selection; late staged failure can
   expect(diff).toHaveBeenCalledTimes(2);
 });
 
-test("refresh discards pending diff and older status reads without auto-reading more files", async () => {
+test("refresh invalidates pending diffs and collapses removed files without reading other patches", async () => {
   const oldDiff = Promise.withResolvers<GitWorktreeDiff>();
   const oldStatus = Promise.withResolvers<GitWorktreeStatus>();
   diff.mockReturnValueOnce(oldDiff.promise);
-  status
-    .mockResolvedValueOnce(sample)
-    .mockReturnValueOnce(oldStatus.promise)
-    .mockResolvedValueOnce({ ...sample, branch: null, entries: [] });
+  status.mockResolvedValueOnce(sample).mockReturnValueOnce(oldStatus.promise);
   await render();
   await select("已暂存");
   await click("刷新 Git 状态");
   await click("刷新 Git 状态");
   await act(async () => {
-    oldStatus.resolve(sample);
+    oldStatus.resolve({ ...sample, branch: null, entries: [] });
     oldDiff.resolve({ text: "obsolete patch", truncated: false });
   });
   expect(element.textContent).toContain("尚无文件更改");
@@ -366,4 +366,114 @@ test("the Git worktree form forwards the selected creation steps and shows a par
   expect(document.querySelector('.app-notification [role="status"]')?.textContent).toContain(
     "fixture-target。可通过项目选择器打开。已跳过环境初始化。",
   );
+});
+
+test("a burst of refreshes shares one status read and preserves the expanded patch node", async () => {
+  const pending = Promise.withResolvers<GitWorktreeStatus>();
+  diff
+    .mockResolvedValueOnce({ text: "before", truncated: false })
+    .mockResolvedValue({ text: "after", truncated: false });
+  await render();
+  await select("未暂存");
+  const preview = element.querySelector("pre");
+  expect(preview?.textContent).toBe("before");
+  status.mockReturnValue(pending.promise);
+  status.mockClear();
+  for (let i = 0; i < 10; i++) await click("刷新 Git 状态");
+  const calls = status.mock.calls.length;
+  const kept = element.querySelector("pre") === preview;
+  await act(async () => pending.resolve(sample));
+  expect({ calls, kept, patch: element.querySelector("pre")?.textContent }).toEqual({
+    calls: 1,
+    kept: true,
+    patch: "after",
+  });
+  expect(element.querySelector("pre")).toBe(preview);
+  expect(diff).toHaveBeenCalledTimes(2);
+});
+
+test("a failed refresh leaves the last patch readable without enabling stale writes", async () => {
+  status.mockResolvedValue({ ...sample, boundedWrites: true });
+  diff.mockResolvedValue({ text: "@@ -1 +1 @@\n-old\n+new", truncated: false });
+  await render();
+  await select("未暂存");
+  expect(element.querySelector(".git-worktree-detail .git-worktree-mutation")).not.toBeNull();
+  status.mockRejectedValueOnce(new Error("offline"));
+  await click("刷新 Git 状态");
+  expect(element.querySelector(".git-worktree-detail")?.textContent).toContain("new");
+  expect(document.querySelector('.app-notification [role="alert"]')?.textContent).toContain(
+    "offline",
+  );
+  expect(element.querySelector(".git-worktree-detail .git-worktree-mutation")).toBeNull();
+  await click("刷新 Git 状态");
+  expect(element.querySelector(".git-worktree-detail .git-worktree-mutation")).not.toBeNull();
+});
+
+test("hidden worktrees coalesce matching changes and retain a trailing invalidation during a read", async () => {
+  vi.useFakeTimers();
+  try {
+    await render();
+    await render("fixture-a", false);
+    await act(async () => {
+      for (let i = 0; i < 20; i++) invalidateWorktree("fixture-a");
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(status).toHaveBeenCalledTimes(1);
+    const pending = Promise.withResolvers<GitWorktreeStatus>();
+    status.mockReturnValueOnce(pending.promise);
+    await render();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(status).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      invalidateWorktree("fixture-a");
+      pending.resolve(sample);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(status).toHaveBeenCalledTimes(3);
+    await act(async () => {
+      invalidateWorktree("fixture-b");
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60000);
+    });
+    expect(status).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("an immediately completed branch operation reconciles the branch and files", async () => {
+  vi.useFakeTimers();
+  try {
+    repoRpc.getRepositoryState.mockResolvedValue({
+      branch: "main",
+      branches: ["main"],
+      remotes: [],
+    });
+    repoRpc.startRepositoryAction.mockResolvedValue({
+      id: "checkout",
+      status: "completed",
+      exitCode: 0,
+      output: "",
+      truncated: false,
+    });
+    await render();
+    await click("更多 Git 操作");
+    status.mockResolvedValueOnce({ ...sample, branch: "main", entries: [] });
+    await click("切换分支");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(status).toHaveBeenCalledTimes(2);
+    expect(element.querySelector(".git-worktree-branch")?.textContent).toBe("main");
+    expect(element.textContent).toContain("尚无文件更改");
+  } finally {
+    vi.useRealTimers();
+  }
 });

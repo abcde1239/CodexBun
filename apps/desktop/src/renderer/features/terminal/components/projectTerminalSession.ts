@@ -1,3 +1,4 @@
+import { invalidateWorktree } from "@renderer/services/projectTools/worktreeChanges";
 import { confirmViewAction } from "@renderer/services/platform/hostApprovals";
 import { terminalMessages as copy } from "../locale";
 import type { IDisposable, ITheme, Terminal } from "@xterm/xterm";
@@ -75,6 +76,13 @@ export function attachProjectTerminal(
   let started = false;
   let acceptsInput = false;
   let hasInput = false;
+  // An interactive shell has no reliable per-command completion signal.
+  let inputSinceVisit = false;
+  function flushWorktreeHint() {
+    if (!inputSinceVisit) return;
+    inputSinceVisit = false;
+    invalidateWorktree(workspacePath);
+  }
   let painted = false;
   let terminal: Terminal | undefined;
   let fit: FitAddon | undefined;
@@ -176,6 +184,7 @@ export function attachProjectTerminal(
       }
       if (scope === owner && page.exited) {
         retire();
+        flushWorktreeHint();
         update({ kind: "exited", exitCode: page.exitCode });
       }
     } catch {
@@ -237,6 +246,7 @@ export function attachProjectTerminal(
       inputNotice = undefined;
       if (scope) updateRunning();
     }
+    inputSinceVisit = true;
     if (!hasInput) {
       hasInput = true;
       options.onInput();
@@ -497,6 +507,7 @@ export function attachProjectTerminal(
       visible = next;
       if (!visible) cancelPaste();
       if (!next) {
+        flushWorktreeHint();
         stopPolling();
         return;
       }
@@ -510,6 +521,7 @@ export function attachProjectTerminal(
       void poll();
     },
     dispose() {
+      flushWorktreeHint();
       disposed = true;
       retire();
       resizeObserver?.disconnect();

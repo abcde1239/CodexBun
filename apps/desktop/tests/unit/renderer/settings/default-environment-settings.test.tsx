@@ -75,7 +75,11 @@ test("failed read and stale save require a fresh host value before editing again
   await refresh();
   save.mockRejectedValueOnce(Error("stale"));
   await choose("集成终端 Shell", "cmd");
-  expect(host.textContent).toContain("未能保存");
+  expect(
+    [...document.querySelectorAll('.app-notification [role="alert"]')]
+      .map((item) => item.textContent)
+      .join(),
+  ).toContain("未能保存");
   expect(field("集成终端 Shell")).toBeUndefined();
   await refresh();
   expect(field("集成终端 Shell").value).toBe("bash");

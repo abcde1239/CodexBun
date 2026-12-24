@@ -163,11 +163,7 @@ main {
   color: white;
   background: #c42b1c;
 }
-.window-control-status {
-  align-self: center;
-  color: var(--text-error);
-  font-size: 12px;
-}
+
 /* The native project sidebar occupies two independent tracks; collapsing the pane
    never removes the global controls or changes the conversation's grid item. */
 @media (width > 640px) {

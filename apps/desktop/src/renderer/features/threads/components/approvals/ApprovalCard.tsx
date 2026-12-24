@@ -210,7 +210,8 @@ function StandardApprovalCard({ approval, onDecide, editingDraft = false }: Appr
 
   const command = approval.type === "commandApprovalRequested";
   const host = approval.type === "hostApproval";
-  const plugin = host && !!approval.route;
+  const external = host && approval.route?.kind === "a2a";
+  const plugin = host && !!approval.route && !external;
   const similar = command && !!approval.similarCommandPrefix?.length;
   const session = plugin && approval.allowSession;
   const card = useRef<HTMLElement>(null);
@@ -255,13 +256,15 @@ function StandardApprovalCard({ approval, onDecide, editingDraft = false }: Appr
       <header className="approval-header">
         <span className="approval-kind">
           <ToolIcon name={command ? "terminal" : "file"} />
-          {plugin
-            ? messages.plugin
-            : host
-              ? messages.host
-              : command
-                ? messages.terminal
-                : messages.fileChange}
+          {external
+            ? "A2A"
+            : plugin
+              ? messages.plugin
+              : host
+                ? messages.host
+                : command
+                  ? messages.terminal
+                  : messages.fileChange}
         </span>
         <h4 id={heading} dir="auto">
           {host
