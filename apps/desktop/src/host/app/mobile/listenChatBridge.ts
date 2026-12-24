@@ -16,7 +16,7 @@ import { IncompleteDirectory, type MobileChatBridge } from "./chatBridge.ts";
 
 export function listenChatBridge(
   key: string | undefined,
-  bridge: MobileChatBridge,
+  bridge: Pick<MobileChatBridge, "dispatch" | "stream">,
   port = 8791,
   consumeCommit?: (ticket: string) => Promise<void>,
   readExecutionObserver?: ReadExecutionObserver,

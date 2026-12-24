@@ -1,4 +1,6 @@
 import { invalidateWorktree } from "@renderer/services/projectTools/worktreeChanges";
+import { appendQuote, quoteText } from "@renderer/interactions/selection/selectionSnapshot";
+import type { AgentScope } from "@shared/conversation/externalAgents";
 import { AskInSideChat } from "@renderer/interactions/selection/TextSelection";
 import { Notification } from "@renderer/features/app/components/Notification";
 import { useSentBubble } from "@renderer/features/threads/hooks/useSentBubble";
@@ -44,6 +46,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   ProjectLocation,
@@ -120,12 +123,15 @@ type ChatRoute = {
   onRetentionChange: (id: number, retained: boolean, parkedBytes?: number) => void;
 };
 
+export type ExternalAnswerDraft = (scope: AgentScope, text: string) => boolean;
+
 export function Chat({
   route,
   routeHistory,
   projectPicker,
   projectPickerDraft,
   draftHandoff,
+  externalAnswerDraft,
   verifyingPluginReference,
   onEditPendingDraft,
   interruptedBlankDrafts,
@@ -154,6 +160,7 @@ export function Chat({
   projectPicker?: ProjectPickerOptions;
   projectPickerDraft?: string;
   draftHandoff?: ChatDraftHandoff;
+  externalAnswerDraft?: RefObject<ExternalAnswerDraft | null>;
   verifyingPluginReference?: boolean;
   onEditPendingDraft?: (text: string) => void;
   interruptedBlankDrafts?: Map<string, string>;
@@ -680,6 +687,42 @@ export function Chat({
   const [planSelection, setPlanSelection] = useState<string>();
   const planSelected = planSelection === planScope;
   const commitDraftAvailable = !composerDisabled && !reviewTarget && !planSelected && !currentPeek;
+  useLayoutEffect(() => {
+    // Offer this write only from the confirmed foreground parent, never from a parked chat.
+    if (
+      !externalAnswerDraft ||
+      !registeredProject ||
+      !savedThreadId ||
+      savedThreadId !== historyThreadId ||
+      !commitDraftAvailable ||
+      draftStaged
+    )
+      return;
+    const append: ExternalAnswerDraft = (scope, text) => {
+      if (
+        scope.workspacePath !== workspacePath ||
+        scope.parentThreadId !== savedThreadId ||
+        !text.trim()
+      )
+        return false;
+      editDraft(appendQuote(visibleDraft, quoteText(text.replace(/\r\n?/g, "\n"))));
+      return true;
+    };
+    externalAnswerDraft.current = append;
+    return () => {
+      if (externalAnswerDraft.current === append) externalAnswerDraft.current = null;
+    };
+  }, [
+    externalAnswerDraft,
+    registeredProject,
+    savedThreadId,
+    historyThreadId,
+    workspacePath,
+    commitDraftAvailable,
+    draftStaged,
+    visibleDraft,
+    editDraft,
+  ]);
   useEffect(() => {
     const context = (event: Event) => {
       const detail = (

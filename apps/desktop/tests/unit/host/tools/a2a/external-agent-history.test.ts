@@ -14,7 +14,7 @@ import { createAgentProfiles } from "@host/workspace/resources/agentProfiles.ts"
 import { createExternalAgentSessions } from "@host/workspace/resources/externalAgentSessions.ts";
 import { createExternalDelegations } from "@host/workspace/resources/externalDelegations.ts";
 import { externalAgentHistory } from "@host/workspace/resources/externalAgentHistory.ts";
-import { scopeHash } from "@host/workspace/resources/agentRecovery.ts";
+import { recoveryJournal, scopeHash } from "@host/workspace/resources/agentRecovery.ts";
 import type { AgentRow } from "@shared/conversation/externalAgents.ts";
 
 const scope = { workspacePath: "project-private-path", parentThreadId: "conversation-private-id" };
@@ -54,14 +54,14 @@ function fixture(
     },
     delete: async ({ name }) => credentials.delete(name),
   });
-  const open = () => {
+  const open = (assertCurrent = () => {}) => {
     const ctrl = new AbortController();
     owners.push(ctrl);
     const settled = vi.fn();
     return {
       ...createExternalAgentSessions(
         (_, parentThreadId, lifetime) =>
-          createExternalDelegations({ parentThreadId, lifetime, assertCurrent() {} }),
+          createExternalDelegations({ parentThreadId, lifetime, assertCurrent }),
         dir,
         ctrl.signal,
         profiles,
@@ -437,6 +437,140 @@ test.each(["opt-out/re-enable", "forget", "no prior consent", "conflicting conte
       }
     }),
 );
+
+test.each(["forgotten", "replaced"])(
+  "a late recovery receipt cannot authorize continuation from a %s handle",
+  (change) =>
+    withDirectory(async (dir) => {
+      let contextId: string | undefined;
+      const f = fixture(dir, () => ({ contextId, text: "peer asks a question" }));
+      const reply = Promise.withResolvers<void>();
+      try {
+        const origin = f.open();
+        await origin.settings({ action: "toggle", enabled: true });
+        const {
+          profiles: [peer],
+        } = await origin.settings({ action: "add", address, bearer: token });
+        const id = await send(origin, peer.id, "original prompt");
+        await vi.waitFor(() => expect(origin.settled).toHaveBeenCalledTimes(1));
+        origin.close();
+        const reader = f.open();
+        f.block(reply.promise);
+        const get = { ...scope, action: "get", id } as const;
+        const pending = reader.task(get);
+        await vi.waitFor(() => expect(f.methods).toEqual(["SendMessage", "GetTask"]));
+        if (change === "forgotten") {
+          await f.open().task({ ...scope, action: "forget", id });
+        } else {
+          const journal = recoveryJournal(dir);
+          const [handle] = journal.read();
+          contextId = "replacement-context";
+          journal.change((r) => r.delegationId === id, { ...handle, contextId });
+        }
+        reply.resolve();
+        expect((await pending).rows.some((r) => r.canContinue)).toBe(false);
+        const list = await reader.task({ ...scope, action: "list" });
+        expect(list.rows).toEqual(
+          change === "forgotten"
+            ? []
+            : [expect.objectContaining({ recovered: true, canContinue: false })],
+        );
+        await expect(
+          reader.task({
+            ...scope,
+            action: "prepare",
+            profileId: peer.id,
+            text: "reply",
+            previousId: id,
+          }),
+        ).rejects.toThrow();
+        expect(f.methods).toEqual(["SendMessage", "GetTask"]);
+        if (change === "replaced") {
+          expect((await reader.task(get)).rows[0].canContinue).toBe(true);
+          expect(f.methods).toEqual(["SendMessage", "GetTask", "GetTask"]);
+        }
+      } finally {
+        reply.resolve();
+        f.close();
+      }
+    }),
+);
+
+test("peek returns newest live results without restoring or querying the peer", () =>
+  withDirectory(async (dir) => {
+    const f = fixture(dir);
+    try {
+      const api = f.open();
+      await api.settings({ action: "toggle", enabled: true });
+      const {
+        profiles: [peer],
+      } = await api.settings({ action: "add", address, bearer: token });
+      await api.settings({ action: "retainHistory", id: peer.id, enabled: true });
+      const lookupCount = f.request.mock.calls.length;
+      expect(api.peek(scope)).toEqual([]);
+      expect(f.request).toHaveBeenCalledTimes(lookupCount);
+      const first = await send(api, peer.id, "first prompt");
+      await vi.waitFor(() => expect(api.settled).toHaveBeenCalledTimes(1));
+      expect(await send(api, peer.id, "follow-up", first)).toBe(first);
+      await vi.waitFor(() => expect(api.settled).toHaveBeenCalledTimes(2));
+      const second = await send(api, peer.id, "new task");
+      await vi.waitFor(() => expect(api.settled).toHaveBeenCalledTimes(3));
+      const requestCount = f.request.mock.calls.length;
+      const rows = api.peek(scope);
+      expect(rows.map((r) => r.delegationId)).toEqual([second, first]);
+      expect(rows[0].result?.text).toBe(answer + "final-suffix");
+      expect(rows[0]).not.toHaveProperty("peerId");
+      expect(JSON.stringify(rows)).not.toContain("private-remote-");
+      rows[0].result!.text = "modified snapshot";
+      expect(api.peek(scope)[0].result?.text).toBe(answer + "final-suffix");
+      expect(api.peek({ ...scope, parentThreadId: "other" })).toEqual([]);
+      expect(api.peek({ ...scope, workspacePath: "other" })).toEqual([]);
+      api.close();
+      expect(api.peek(scope)).toEqual([]);
+      expect(f.open().peek(scope)).toEqual([]);
+      expect(f.request).toHaveBeenCalledTimes(requestCount);
+    } finally {
+      f.close();
+    }
+  }));
+
+test("peek suppresses a stale lease, disabled configuration or mismatched profile", () =>
+  withDirectory(async (dir) => {
+    const f = fixture(dir);
+    let current = true;
+    try {
+      const api = f.open(() => {
+        if (!current) throw Error("lease retired");
+      });
+      await api.settings({ action: "toggle", enabled: true });
+      const config = await api.settings({ action: "add", address, bearer: token });
+      const id = await send(api, config.profiles[0].id, "private prompt");
+      await vi.waitFor(() => expect(api.settled).toHaveBeenCalledTimes(1));
+      const requestCount = f.request.mock.calls.length;
+      const path = join(dir, "external-agents.v1.json");
+      expect(api.peek(scope)[0].delegationId).toBe(id);
+      current = false;
+      expect(api.peek(scope)).toEqual([]);
+      current = true;
+      writeFileSync(path, JSON.stringify({ ...config, enabled: false }));
+      expect(api.peek(scope)).toEqual([]);
+      writeFileSync(path, JSON.stringify({ ...config, profiles: [] }));
+      expect(api.peek(scope)).toEqual([]);
+      writeFileSync(
+        path,
+        JSON.stringify({
+          ...config,
+          profiles: [{ ...config.profiles[0], address: "http://127.0.0.1:4112/" }],
+        }),
+      );
+      expect(api.peek(scope)).toEqual([]);
+      writeFileSync(path, JSON.stringify(config));
+      expect(api.peek(scope)[0].delegationId).toBe(id);
+      expect(f.request).toHaveBeenCalledTimes(requestCount);
+    } finally {
+      f.close();
+    }
+  }));
 
 test("the local journal evicts older rows by scope and byte limit and ignores oversized snapshots", () =>
   withDirectory((dir) => {

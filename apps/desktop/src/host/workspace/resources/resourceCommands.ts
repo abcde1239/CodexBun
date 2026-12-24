@@ -111,6 +111,27 @@ export function createResourceCommands({
     return { owner, live, assertCurrent, assertConnectionCurrent };
   }
   return {
+    // A mobile observation must not replace a desktop review or start another engine.
+    async readMobileChildren(
+      this: void,
+      { workspacePath, parentThreadId, childIds }: ChildTasksRequest,
+      signal: AbortSignal,
+    ) {
+      const { live, assertCurrent, assertConnectionCurrent } = childRoute(
+        workspacePath,
+        parentThreadId,
+        childIds,
+      );
+      signal.throwIfAborted();
+      const before = assertCurrent();
+      const ids = childIds.filter((id) => !before || !isArchivedRoute(before, id));
+      if (!ids.length || !live?.inspectChildTasks) return [];
+      const tasks = await live.inspectChildTasks(ids, signal);
+      signal.throwIfAborted();
+      const after = assertCurrent();
+      assertConnectionCurrent();
+      return tasks.filter(({ id }) => ids.includes(id) && (!after || !isArchivedRoute(after, id)));
+    },
     async getChildTasks(
       this: void,
       { workspacePath, parentThreadId, childIds, review }: ChildTasksRequest,

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { AgentRow, AgentScope } from "@shared/conversation/externalAgents";
 import { agentTask, changed } from "../../services/conversations/externalAgents";
 import { AgentAvatar } from "../threads/components/activity/AgentAvatar";
@@ -47,6 +47,12 @@ export function useExternalRows(
     // Invalidate even for A → B → A before any intervening request resolves.
     set((prior) => (prior?.key === key ? { key, rows: prior.rows } : undefined));
   }, [key, detailKey]);
+  const onPanelVisibility = useRef<((visible: boolean) => void) | undefined>(undefined);
+  const panelIsVisible = useEffectEvent(() => visible);
+  // Run before installing a new subscription, whose initial read already handles opening.
+  useLayoutEffect(() => {
+    onPanelVisibility.current?.(visible);
+  }, [visible]);
   useLayoutEffect(() => {
     if (!enabled || !parentThreadId) {
       set(undefined);
@@ -74,7 +80,7 @@ export function useExternalRows(
           if (id !== generation) return;
           set({ key, detailKey, rows });
           if (
-            visible &&
+            panelIsVisible() &&
             rows.some(
               (r) =>
                 (!delegationId || r.delegationId === delegationId) &&
@@ -95,16 +101,21 @@ export function useExternalRows(
         },
       );
     }
+    onPanelVisibility.current = (open) => {
+      if (open) refresh();
+      else window.clearTimeout(timer);
+    };
     refresh();
     window.addEventListener(changed, refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
+      onPanelVisibility.current = undefined;
       generation++;
       window.clearTimeout(timer);
       window.removeEventListener(changed, refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [enabled, profiles, key, detailKey, workspacePath, parentThreadId, visible, delegationId]);
+  }, [enabled, profiles, key, detailKey, workspacePath, parentThreadId, delegationId]);
   const observation = enabled && value?.key === key ? value : undefined;
   return {
     settings,

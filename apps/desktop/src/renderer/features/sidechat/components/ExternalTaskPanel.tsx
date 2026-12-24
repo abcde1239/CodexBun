@@ -1,6 +1,6 @@
 import { UserMessage } from "@renderer/features/threads/components/messages/UserMessage";
 import { Notification } from "@renderer/features/app/components/Notification";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import type { AgentProfile, AgentRow, AgentScope } from "@shared/conversation/externalAgents";
 import { agentTask } from "@renderer/services/conversations/externalAgents";
 import {
@@ -12,6 +12,7 @@ import {
   type ExternalTaskRoute,
 } from "@renderer/features/externalAgents/ExternalChildren";
 import { InlineDelegationComposer } from "@renderer/features/externalAgents/DelegateDialog";
+import { selectionSnapshot } from "@renderer/interactions/selection/selectionSnapshot";
 import { MessageMarkdown } from "@renderer/features/messages/components/MessageMarkdown";
 import { LoadingSkeleton } from "@renderer/features/app/components/LoadingSkeleton";
 import { AgentAvatar } from "@renderer/features/threads/components/activity/AgentAvatar";
@@ -24,6 +25,7 @@ type Props = {
   blocked?: boolean;
   main?: boolean;
   onReturn?: () => void;
+  onUseAnswer?: (text: string) => boolean;
 };
 
 export function ExternalTaskPanel(props: Props) {
@@ -36,7 +38,7 @@ export function ExternalTaskPanel(props: Props) {
   );
 }
 
-function TaskHistory({ task, active, blocked = false, main, onReturn }: Props) {
+function TaskHistory({ task, active, blocked = false, main, onReturn, onUseAnswer }: Props) {
   const { scope, delegationId: originalId, name } = task;
   const [delegationId, select] = useState(originalId);
   const { settings, rows, phase, detail } = useExternalRows(
@@ -103,6 +105,7 @@ function TaskHistory({ task, active, blocked = false, main, onReturn }: Props) {
         phase={phase}
         disabled={!active || blocked}
         onContinuation={select}
+        onUseAnswer={onUseAnswer}
       />
     </section>
   );
@@ -138,6 +141,7 @@ function TaskDetail({
   phase,
   disabled: inactive,
   onContinuation,
+  onUseAnswer,
 }: {
   header?: { title: ReactNode; history: ReactNode; status?: string; onReturn?: () => void };
   scope: AgentScope;
@@ -147,9 +151,12 @@ function TaskDetail({
   phase: ReturnType<typeof useExternalRows>["phase"];
   disabled: boolean;
   onContinuation: (id: string) => void;
+  onUseAnswer?: Props["onUseAnswer"];
 }) {
   const log = useRef<HTMLDivElement>(null);
   const following = useRef(true);
+  const answer = useRef<HTMLDivElement>(null);
+  const [draftError, setDraftError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const inFlight = useRef(false);
@@ -164,6 +171,11 @@ function TaskDetail({
   const prompt = savedPrompt || (row?.recovered ? messages.recoveredTask : row?.task);
   const output = hideRecoveredContent ? undefined : row?.result?.text || row?.preview;
   const earlier = hideRecoveredContent ? undefined : row?.earlier;
+  // Saved excerpts are readable, but only confirmed results can enter the parent draft.
+  const answerText =
+    row && !saved && !row.recovered && !row.unverified && row.result?.text.trim()
+      ? row.result.text
+      : undefined;
 
   function followTail() {
     const node = log.current;
@@ -260,9 +272,28 @@ function TaskDetail({
                     )}
                   </>
                 )}
-                {output && <TaskOutput text={output} />}
+                {output && <TaskOutput text={output} ref={answer} />}
                 {!hideRecoveredContent && row.result?.truncated && (
                   <p className="sidechat-access">{messages.partialResult}</p>
+                )}
+                {onUseAnswer && answerText && (
+                  <div className="a2a-task-actions">
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onMouseDown={(event) => {
+                        if (answer.current && selectionSnapshot(answer.current))
+                          event.preventDefault();
+                      }}
+                      onClick={() => {
+                        if (disabled || !answer.current) return;
+                        const text = selectionSnapshot(answer.current)?.text ?? answerText;
+                        if (!onUseAnswer(text)) setDraftError(true);
+                      }}
+                    >
+                      {messages.addToParentDraft}
+                    </button>
+                  </div>
                 )}
                 {header &&
                   pending &&
@@ -279,6 +310,11 @@ function TaskDetail({
             </>
           )}
         </div>
+        {draftError && (
+          <Notification type="warning" onClose={() => setDraftError(false)}>
+            {messages.parentDraftUnavailable}
+          </Notification>
+        )}
         {error && (
           <Notification type="error" onClose={() => setError(false)}>
             {messages.operationUnconfirmed}
@@ -369,9 +405,9 @@ function TaskDetail({
   );
 }
 
-function TaskOutput({ text }: { text: string }) {
+function TaskOutput({ text, ref }: { text: string; ref?: Ref<HTMLDivElement> }) {
   return (
-    <div className="a2a-task-output chat-reply">
+    <div className="a2a-task-output chat-reply" ref={ref}>
       <MessageMarkdown text={text} previewOnly />
     </div>
   );

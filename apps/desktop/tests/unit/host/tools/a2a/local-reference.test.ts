@@ -17,6 +17,7 @@ import { resolveContextReference } from "@host/workspace/context/resolveContextR
 import { createExternalAgentSessions } from "@host/workspace/resources/externalAgentSessions.ts";
 import { createExternalDelegations } from "@host/workspace/resources/externalDelegations.ts";
 import { createAgentProfiles } from "@host/workspace/resources/agentProfiles.ts";
+import { externalAgentTool } from "@host/workspace/resources/externalAgentTool.ts";
 
 test("local references bind one Git layer and reject drift without sending source", async () => {
   const dir = mkdtempSync(join(tmpdir(), "a2a-ref-"));
@@ -187,6 +188,88 @@ test("a changed reference consumes the ticket, a fresh preview sends exactly onc
     await confirm(b.ticket!);
     expect(messages).toEqual([b.preview]);
   }));
+
+test.each(["file", "git-diff", "none"] as const)(
+  "mixed references send only the approved pointers; approval-time drift: %s",
+  (change) =>
+    withLocalPeer(async ({ api, scope, profileId, messages }) => {
+      const dir = scope.workspacePath;
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, windowsHide: true });
+      const file = { kind: "file", path: "notes.txt" } as const;
+      const diff = { kind: "git-diff", path: "tracked.txt", group: "unstaged" } as const;
+      const output = { kind: "new-file", path: "result.txt" } as const;
+      git("init", "-q");
+      git("config", "core.autocrlf", "false");
+      writeFileSync(join(dir, diff.path), "old\n");
+      git("add", "--", diff.path);
+      git(
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "-qm",
+        "start",
+      );
+      const head = git("rev-parse", "HEAD").toString().trim();
+      writeFileSync(join(dir, diff.path), "private patch line\n");
+      writeFileSync(join(dir, file.path), "private file body\n");
+
+      const text = "Review these references";
+      const root = realpathSync(dir);
+      const references = [file, diff];
+      if (change === "none") {
+        await expect(
+          api.task({ ...scope, action: "prepare", profileId, text, references }),
+        ).rejects.toThrow();
+      }
+      let sendsAtApproval = -1;
+      const ask = vi.fn(async (_title: string, _details: string) => {
+        sendsAtApproval = messages.length;
+        if (change === "file") writeFileSync(join(dir, file.path), "changed file since approval\n");
+        if (change === "git-diff")
+          writeFileSync(join(dir, diff.path), "changed patch since approval\n");
+        return "once" as const;
+      });
+      const tool = externalAgentTool({ ...api, ask, changed() {} }, dir);
+      const markDispatched = vi.fn();
+      const result = await tool.call(
+        {
+          name: "external_agent",
+          threadId: scope.parentThreadId,
+          turnId: "turn",
+          callId: "call",
+          arguments: { action: "send", profileId, text, references, output },
+          markDispatched,
+        },
+        new AbortController().signal,
+      );
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(sendsAtApproval).toBe(0);
+      const details = ask.mock.calls[0][1];
+      const start = details.indexOf(`${text}\n\n`);
+      expect(start).toBeGreaterThanOrEqual(0);
+      const approved = details.slice(start);
+      expect(JSON.parse(approved.slice(text.length + 2))).toEqual({
+        references: [
+          { root, ...file },
+          { root, ...diff, head },
+        ],
+        output: { root, ...output },
+      });
+      if (change === "none") {
+        expect(result).toMatchObject({ status: "dispatched" });
+        expect(markDispatched).toHaveBeenCalledTimes(1);
+        expect(messages).toEqual([approved]);
+      } else {
+        expect(result).toEqual({ status: "stale-reference" });
+        expect(markDispatched).not.toHaveBeenCalled();
+        expect(messages).toEqual([]);
+      }
+      expect(existsSync(join(dir, output.path))).toBe(false);
+    }),
+  30000,
+);
 
 test("only the approved host call can dispatch a new output pointer, without creating the file", () =>
   withLocalPeer(async ({ api, scope, profileId, messages, outcomes }) => {

@@ -32,6 +32,7 @@ type BridgeOptions = {
   signal: AbortSignal;
   userData: string;
   fullAccessAvailable: () => boolean;
+  readCollaborators?: Parameters<typeof chatBridge>[0]["readCollaborators"];
   readThreadPermission: NonNullable<Parameters<typeof chatBridge>[0]["readThreadPermission"]>;
   publish: (message: DesktopConversationEvent) => void;
   loadModels: NonNullable<Parameters<typeof chatBridge>[5]>;
@@ -72,6 +73,7 @@ export function createDesktopMobileRuntime() {
       signal,
       userData,
       fullAccessAvailable,
+      readCollaborators,
       readThreadPermission,
       publish,
       loadModels,
@@ -92,6 +94,7 @@ export function createDesktopMobileRuntime() {
             attachmentDirectory: join(userData, "composer-attachments"),
             fileIndexDirectory: join(homedir(), ".codexbun", "file-index"),
             fullAccessAvailable,
+            readCollaborators,
             getMobileThreads: (path, repair) =>
               mobileThreads.readManagementThreads(path, undefined, {
                 pool: historyConnections,
@@ -158,6 +161,9 @@ export function createDesktopMobileRuntime() {
     },
     observeStatus(message: DesktopConversationEvent) {
       publisher?.observe(message);
+    },
+    delegated(path: string, thread: string, status: "completed" | "failed" | "question" | "auth") {
+      bridge?.delegated(path, thread, status);
     },
     observeChats(message: DesktopConversationEvent) {
       bridge?.observe(message);

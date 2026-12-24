@@ -733,7 +733,7 @@ it.each(["mobile", "desktop"] as const)(
       finish(a);
       await waitForEvent(owner.requestId, "completed");
     } finally {
-      bridge.close();
+      await bridge.close();
     }
   },
 );
@@ -1191,7 +1191,7 @@ it("preserves the project side turn and its receipt when the concurrent main lan
     await expect(reviewed).resolves.toBe(false);
     expect(confirmDesktopAction).toHaveBeenCalledTimes(1);
   } finally {
-    bridge.close();
+    await bridge.close();
   }
   wire.onNotification({
     method: "item/agentMessage/delta",
@@ -1268,8 +1268,129 @@ it("routes mobile sends to a second thread without moving the displayed or persi
   });
   finish(b);
   await waitForEvent(op + "2", "completed");
-  bridge.close();
+  await bridge.close();
 });
+
+it.each(["mobile", "retained"] as const)(
+  "reads native children on the existing %s lane without switching the desktop, and drops a retired read",
+  async (origin) => {
+    const { window, store, workspacePath, ownerB, start, waitForEvent, finish, transports } =
+      await setup();
+    const childId = "cccccccc-cccc-4ccc-accc-cccccccccccc";
+    const child = {
+      id: childId,
+      cwd: workspacePath,
+      ephemeral: false,
+      parentThreadId: b,
+      source: { subAgent: { thread_spawn: { parent_thread_id: b } } },
+      name: "Background child",
+      status: { type: "active", activeFlags: [] },
+      turns: [],
+    };
+    const lateRead = Promise.withResolvers<{ thread: typeof child }>();
+    const reading = Promise.withResolvers<void>();
+    let defer = false;
+    const open = vi.mocked(openAppServer).getMockImplementation()!;
+    vi.mocked(openAppServer).mockImplementation(async (options) => {
+      const server = await open(options);
+      let resumed: unknown;
+      const request: typeof server.request = (method, params, signal) => {
+        const input = params as Record<string, unknown>;
+        if (method === "thread/resume") resumed = input.threadId;
+        if (resumed === b && method === "thread/read" && input.includeTurns && input.threadId === b)
+          return Promise.resolve({
+            thread: {
+              id: b,
+              cwd: workspacePath,
+              ephemeral: false,
+              turns: [
+                {
+                  id: "turn-1",
+                  items: [
+                    {
+                      id: "spawn-item",
+                      type: "collabAgentToolCall",
+                      tool: "spawnAgent",
+                      status: "completed",
+                      senderThreadId: b,
+                      receiverThreadIds: [childId],
+                    },
+                  ],
+                },
+              ],
+            },
+          });
+        if (resumed === b && method === "thread/list" && Array.isArray(input.includedThreadIds))
+          return Promise.resolve({ data: [child] });
+        if (resumed === b && method === "thread/read" && input.threadId === childId) {
+          if (!defer) return Promise.resolve({ thread: child });
+          reading.resolve();
+          return lateRead.promise;
+        }
+        return server.request(method, params, signal);
+      };
+      return { ...server, request };
+    });
+    vi.mocked(verifyThreadPolicy).mockReset().mockResolvedValue(b);
+    const bridge = chatBridge(window, store, vi.fn());
+    try {
+      const [project] = (await bridge.dispatch({ action: "projects" })) as { id: string }[];
+      const threads = (await bridge.dispatch({ action: "threads", route: project.id })) as {
+        id: string;
+        name: string;
+      }[];
+      const title = store.projectThreads(workspacePath).threads.find((row) => row.id === b)?.title;
+      const route = threads.find((thread) => thread.name === title)!.id;
+      const requestId = "phone-background-native-children";
+      if (origin === "mobile") {
+        await bridge.dispatch({ action: "send", route, op: requestId, text: "start B" });
+      } else {
+        await window.activateWorkspaceThread({ workspacePath, threadId: b });
+        await window.getConversationHistory({ workspacePath });
+        start({ ...ownerB, requestId });
+      }
+      await waitForEvent(requestId, "turn");
+      if (origin === "retained") {
+        await window.activateWorkspaceThread({ workspacePath, threadId: a });
+        await window.getConversationHistory({ workspacePath });
+      }
+      expect(window.mobileSelection().id).toBe(a);
+      bridge.observe({
+        workspacePath,
+        requestId,
+        event: {
+          type: "childThreadsCreated",
+          threadId: b,
+          turnId: "turn-1",
+          childThreadIds: [childId],
+        },
+      });
+      const read = () => bridge.dispatch({ action: "collaborators", route });
+      const engines = vi.mocked(openAppServer).mock.calls.length;
+      await expect(read()).resolves.toMatchObject([
+        { source: "native", name: "Background child", state: "running" },
+      ]);
+      expect(vi.mocked(openAppServer)).toHaveBeenCalledTimes(engines);
+      expect(store.projectThreads(workspacePath).activeThreadId).toBe(a);
+
+      defer = true;
+      const pending = read();
+      await reading.promise;
+      finish(b);
+      await waitForEvent(requestId, "completed");
+      await vi.waitFor(() => expect(transports.get(b)?.close).toHaveBeenCalledOnce());
+      lateRead.resolve({ thread: child });
+      const unknown = [{ source: "native", name: "Agent", state: "unknown" }];
+      await expect(pending).resolves.toEqual(unknown);
+      await expect(read()).resolves.toEqual(unknown);
+      expect(vi.mocked(openAppServer)).toHaveBeenCalledTimes(engines);
+      expect(window.mobileSelection().id).toBe(a);
+    } finally {
+      lateRead.resolve({ thread: child });
+      await bridge.close();
+    }
+  },
+);
 
 it("records a cold mobile resume failure as rejected before sending and lets the same route continue", async () => {
   const { window, store, workspacePath, waitForEvent, events, finish, transports } = await setup();
@@ -1324,7 +1445,7 @@ it("records a cold mobile resume failure as rejected before sending and lets the
     expect(commit).toHaveBeenCalledOnce();
     expect(window.mobileSelection().id).toBe(a);
   } finally {
-    bridge.close();
+    await bridge.close();
   }
 });
 

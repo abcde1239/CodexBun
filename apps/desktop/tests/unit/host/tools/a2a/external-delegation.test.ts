@@ -130,7 +130,9 @@ test.each([true, false])(
     const first = a.prepare(peerId, "Start").confirm();
     await first.done;
     expect(a.list()).toMatchObject([{ state: "waiting-input", canContinue: true }]);
+    const operation = a.operation(first.delegationId);
     const answer = a.prepare(peerId, "Answer", first.delegationId).confirm();
+    expect(a.operation(first.delegationId)).not.toBe(operation);
     expect(answer.delegationId).toBe(first.delegationId);
     await answer.done;
     expect(messages[1]).toMatchObject({ taskId: "remote" });
@@ -398,6 +400,30 @@ test("a lost cancel receipt is reconciled by reads without repeating the cancell
   expect(calls.filter((method) => method === "CancelTask")).toHaveLength(1);
   expect(a.list()).toMatchObject([{ state: "unknown", cancelRequested: true }]);
 });
+test.each(["lost", "conflicting"])(
+  "a nonterminal status read does not rearm a %s cancel receipt",
+  async (receipt) => {
+    const calls = server([working], true, (method) => {
+      if (method === "CancelTask") {
+        if (receipt === "lost") throw Error("receipt lost");
+        return { ...task("CANCELED"), id: "other-task" };
+      }
+      return task("WORKING");
+    });
+    const a = scope();
+    const { peerId } = await a.register(target);
+    const { delegationId, done } = a.prepare(peerId, "review").confirm();
+    await done;
+    expect(await a.control(delegationId, "cancel")).toBe("cancel-requested");
+    await a.control(delegationId, "get");
+    const dispatch = vi.fn();
+    expect(await a.control(delegationId, "cancel", dispatch)).toBe("not-sent");
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(calls.filter((method) => method === "CancelTask")).toHaveLength(1);
+    expect(a.list()).toMatchObject([{ state: "running", cancelRequested: true }]);
+  },
+);
+
 test("a recovered context is remembered once after a matching task query", async () => {
   server([], true, () => ({ ...task("WORKING"), contextId: "ctx" }));
   const a = scope();
@@ -478,6 +504,14 @@ test("failed or conflicting recovery cannot authorize a continuation or cancella
   await a.control("local", "get");
   expect(a.list()[0].canContinue).toBe(true);
   expect(() => prepared.confirm()).toThrow();
+  const missingContext = a.prepare(peerId, "existing offer", "local");
+  context = undefined;
+  await a.control("local", "get");
+  await blocked();
+  expect(() => missingContext.confirm()).toThrow();
+  context = "expected";
+  await a.control("local", "get");
+  expect(a.list()[0].canContinue).toBe(true);
   const prior = a.prepare(peerId, "existing offer", "local");
   remoteId = "different-task";
   await a.control("local", "get");
@@ -486,7 +520,7 @@ test("failed or conflicting recovery cannot authorize a continuation or cancella
   await a.control("local", "get");
   expect(a.list()[0].canContinue).toBe(true);
   expect(() => prior.confirm()).toThrow();
-  expect(calls).toEqual(Array(7).fill("GetTask"));
+  expect(calls).toEqual(Array(9).fill("GetTask"));
 });
 
 test("stopping before the first task receipt cannot claim a remote cancel", async () => {

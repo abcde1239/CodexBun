@@ -6,6 +6,13 @@ import {
   registerMobileExecutionTrace,
   type ExecutionObserver,
 } from "../../orchestration/execution/observation.ts";
+import {
+  childTaskBatchSize,
+  type ChildTask,
+  type ChildTasksRequest,
+} from "@shared/conversation/childThreadStatus.ts";
+import { isCodexThreadId } from "@shared/conversation/codexThreadId.ts";
+import { projectCollaborators } from "./collaborators.ts";
 import { createProgressStreams } from "./progressStreams.ts";
 import { fingerprint, operationReceipts } from "./operationReceipts.ts";
 import { messageFileDestinations } from "@codexbun/presentation/markdown";
@@ -96,6 +103,11 @@ function mobileCatalog(catalog: ComposerResourceList): ResourceCatalog {
 
 type Host = ApprovalHost &
   QuestionHost & {
+    readMobileChildren?(request: ChildTasksRequest, signal: AbortSignal): Promise<ChildTask[]>;
+    readCollaborators?(
+      workspacePath: string,
+      parentThreadId: string,
+    ): import("@shared/conversation/externalAgents.ts").AgentRow[];
     attachmentDirectory?: string;
     fileIndexDirectory?: string;
     fullAccessAvailable?: () => boolean;
@@ -136,6 +148,7 @@ export function chatBridge(
   browseResource = browseComposerResource,
 ) {
   let activities: Activity[] = [];
+  const childReaders = new Set<Route>();
   const responses = responseFeed(store, notificationPreferences);
   const questions = mobileQuestions(host);
   let models: MobileModel[] = [];
@@ -626,11 +639,13 @@ export function chatBridge(
     if (input.action === "notifications") return responses.snapshot(input.text === "events");
     if (input.action === "projects") {
       activities = pruneActivity(activities, Date.now());
+      const requests = approvals.delegationRequests();
       return directory.directory().map((project) => {
         const rows = activities.filter((row) => directory.projectId(row.path) === project.id);
-        if (!rows.length) return project;
+        const reviews = requests.filter((row) => directory.projectId(row.path) === project.id);
+        if (!rows.length && !reviews.length) return project;
         try {
-          const catalog = store.projectThreads(rows[0].path);
+          const catalog = store.projectThreads((rows[0] ?? reviews[0]).path);
           const visible = rows.flatMap((row) => {
             const thread = catalog.threads.find((t) => t.id === row.thread);
             if (!thread || isArchived(catalog, row.thread)) return [];
@@ -643,6 +658,16 @@ export function chatBridge(
               },
             ];
           });
+          for (const review of reviews) {
+            const thread = catalog.threads.find((t) => t.id === review.thread);
+            if (!thread || isArchived(catalog, review.thread)) continue;
+            const id = receipts.identity("thread", project.id, review.thread);
+            const existing = visible.find((row) => row.id === id);
+            if (existing) {
+              existing.status = "approval";
+              existing.at = Math.max(review.at, existing.at);
+            } else visible.push({ id, name: thread.title, status: "approval", at: review.at });
+          }
           return visible.length ? { ...project, activities: visible } : project;
         } catch {
           return project;
@@ -691,6 +716,44 @@ export function chatBridge(
     }
     const cat = store.projectThreads(r.path);
     rejectArchivedRoute(cat, r.id);
+    if (input.action === "collaborators") {
+      const childIds = pruneActivity(activities, Date.now())
+        .filter(
+          (row) =>
+            row.path === r.path &&
+            row.childOf === r.id &&
+            isCodexThreadId(row.thread) &&
+            !isArchived(cat, row.thread),
+        )
+        .slice(0, childTaskBatchSize)
+        .map((row) => row.thread);
+      let children: ChildTask[] = [];
+      if (childIds.length && host.readMobileChildren) {
+        if (childReaders.has(r) || childReaders.size >= 2) throw Error("busy");
+        childReaders.add(r);
+        try {
+          const signal = AbortSignal.any([owner.signal, AbortSignal.timeout(4000)]);
+          children = await host.readMobileChildren(
+            { workspacePath: r.path, parentThreadId: r.id, childIds },
+            signal,
+          );
+          signal.throwIfAborted();
+        } catch {
+          // No live parent connection: retain only an unknown state, never a stale answer.
+          children = [];
+        } finally {
+          childReaders.delete(r);
+        }
+      }
+      assertRoute(route, r);
+      const current = store.projectThreads(r.path);
+      const visible = childIds
+        .filter((id) => !isArchived(current, id))
+        .map(
+          (id) => children.find((child) => child.id === id) ?? { id, state: "unknown" as const },
+        );
+      return projectCollaborators(host.readCollaborators?.(r.path, r.id) ?? [], visible);
+    }
     const commitRoute =
       commit &&
       (async () => {
@@ -1194,6 +1257,10 @@ export function chatBridge(
   }
   return {
     dispatch,
+    delegated(path: string, thread: string, status: "completed" | "failed" | "question" | "auth") {
+      if (owner.signal.aborted) return;
+      responses.delegated(path, thread, status, desktopFocused());
+    },
     observe,
     stream,
     approvals,

@@ -331,6 +331,19 @@ export async function openWorkspaceWindow(
       (request) => rpc.request.reviewHostApproval(request, { maxRequestTime: 65000 }),
       (id) => rpc.send.dismissHostApproval({ id }),
       catalogOwner.signal,
+      (route, title, details, owner, local) => {
+        const approvals = mobile.approvals;
+        if (!approvals) return local();
+        return approvals.reviewDelegation(
+          route.workspacePath,
+          route.threadId,
+          title,
+          details,
+          owner,
+          local,
+          () => !owner.aborted && mobile.approvals === approvals,
+        );
+      },
     );
   function catalogChanged(workspacePath: string, scope?: DesktopCatalogChanged["scope"]) {
     tray?.scheduleRefresh();
@@ -341,7 +354,7 @@ export async function openWorkspaceWindow(
   const composerHandles = createComposerResourceHandles();
   const themeDirectory = join(Utils.paths.userData, "workbench-themes");
   const activityIndex = createActivityIndex();
-  const { forProject, ...agentRequests } = externalAgentRequests(
+  const { forProject, peek, ...agentRequests } = externalAgentRequests(
     {
       bindExternalChildren: (path, parent, lease) =>
         workspace.bindExternalChildren(path, parent, lease),
@@ -354,8 +367,10 @@ export async function openWorkspaceWindow(
         rpc.send.externalAgentChanged({ workspacePath, parentThreadId });
     },
     ({ workspacePath, parentThreadId }, status) => {
-      if (!catalogOwner.signal.aborted && !closing)
+      if (!catalogOwner.signal.aborted && !closing) {
         notices.delegated(workspacePath, parentThreadId, status, notificationFocused);
+        mobile.delegated(workspacePath, parentThreadId, status);
+      }
     },
   );
   const workspace = createConcurrentWindowWorkspace(
@@ -798,6 +813,7 @@ export async function openWorkspaceWindow(
     },
   });
   mobile.attach({
+    readCollaborators: (workspacePath, parentThreadId) => peek({ workspacePath, parentThreadId }),
     workspace,
     store,
     composerHandles,

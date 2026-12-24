@@ -1,5 +1,6 @@
 import { resolveContextReference } from "../context/resolveContextReference.ts";
 import { resolveOutputReference } from "../context/resolveOutputReference.ts";
+import { maxDelegationReferences } from "../../../shared/conversation/delegation.ts";
 import { allowsLocalPathSharing } from "../../../shared/conversation/externalAgents.ts";
 import { randomUUID } from "node:crypto";
 import type {
@@ -19,6 +20,7 @@ type Registry = Pick<
   ReturnType<typeof createExternalDelegations>,
   | "active"
   | "assertCurrent"
+  | "operation"
   | "control"
   | "detach"
   | "forget"
@@ -37,10 +39,46 @@ export type BindExternalChildren = (
 ) => Registry;
 export type ExternalAgentProfiles = ReturnType<typeof createAgentProfiles>;
 
+type PeerBinding = Awaited<ReturnType<Registry["register"]>>;
+type LiveRow = ReturnType<Registry["list"]>[number];
+
+function liveRow(row: LiveRow, profileId: string, detail: boolean, savedTask?: string): AgentRow {
+  const {
+    delegationId,
+    previousId,
+    earlier,
+    name,
+    state,
+    preview,
+    result,
+    task,
+    unverified,
+    canContinue,
+    canCheck,
+    cancelRequested,
+  } = row;
+  return {
+    delegationId,
+    ...(previousId !== undefined && { previousId }),
+    ...(earlier && { earlier }),
+    profileId,
+    name: name ?? "Agent",
+    state,
+    preview,
+    result: detail ? result : undefined,
+    task: savedTask || task,
+    ...(savedTask && { savedExcerpt: true as const }),
+    ...(unverified && { unverified: true }),
+    canContinue,
+    canCheck,
+    cancelRequested,
+  };
+}
+
 type Session = ProposalSlot & {
   owner: AbortController;
   registry: Registry;
-  peers: Map<string, string>;
+  peers: Map<string, PeerBinding>;
   registering: Map<string, Promise<string>>;
   calls: WeakMap<object, ProposalSlot>;
   pending: Map<string, { wake: AbortController; retention?: object }>;
@@ -102,7 +140,7 @@ export function createExternalAgentSessions(
     if (streaming === "history" || streaming === undefined) historyTokens.delete(id);
     if (streaming === "history") return;
     for (const s of sessions.values()) {
-      const peer = s.peers.get(id);
+      const peer = s.peers.get(id)?.peerId;
       // A pending discovery predates this check/removal and cannot install its card.
       s.registering.delete(id);
       if (streaming !== undefined) {
@@ -133,6 +171,36 @@ export function createExternalAgentSessions(
     return profiles.profile(id);
   }
   return {
+    peek(this: void, { workspacePath, parentThreadId }: AgentScope): AgentRow[] {
+      try {
+        signal.throwIfAborted();
+        const session = sessions.get(JSON.stringify([workspacePath, parentThreadId]));
+        if (!session) return [];
+        const config = profiles.read();
+        if (!config.enabled) return [];
+        const rows = session.registry.list().reverse();
+        return rows.map((row) => {
+          const binding = [...session.peers].find(([, peer]) => peer.peerId === row.peerId);
+          if (!binding) throw Error();
+          const [profileId, peer] = binding;
+          const profile = config.profiles.find((p) => p.id === profileId);
+          if (
+            !profile ||
+            profile.address !== peer.endpoint ||
+            profile.name !== peer.name ||
+            profile.protocol !== peer.protocol ||
+            (changing?.action === "remove" && changing.id === profileId)
+          )
+            throw Error();
+          return liveRow(row, profileId, true);
+        });
+      } catch {
+        return [];
+      }
+    },
+    operation(this: void, { workspacePath, parentThreadId }: AgentScope, id: string) {
+      return sessions.get(JSON.stringify([workspacePath, parentThreadId]))?.registry.operation(id);
+    },
     settlement(this: void, { workspacePath, parentThreadId }: AgentScope, id: string) {
       const session = sessions.get(JSON.stringify([workspacePath, parentThreadId]));
       const pending = session?.pending.get(id);
@@ -188,10 +256,12 @@ export function createExternalAgentSessions(
         const scope = scopeHash(key);
         const taskBinding = (profileId: string, taskId: string) =>
           scopeHash(JSON.stringify([scope, profileId, taskId]));
-        const handles = journal
-          .read()
-          .filter((r) => r.scope === scope && config.profiles.some((p) => p.id === r.profileId))
-          .slice(-24);
+        const readHandles = () =>
+          journal
+            .read()
+            .filter((r) => r.scope === scope && config.profiles.some((p) => p.id === r.profileId))
+            .slice(-24);
+        const handles = readHandles();
         function savedRows() {
           const current = profiles.read();
           if (!current.enabled || !current.profiles.some((p) => p.retainHistory)) return [];
@@ -237,10 +307,10 @@ export function createExternalAgentSessions(
           const map = session.peers;
           registry.observe(
             ({ peerId, delegationId, previousId, taskId, contextId }) => {
-              const profileId = Array.from(map).find(([, id]) => id === peerId)?.[0];
+              const profileId = Array.from(map).find(([, peer]) => peer.peerId === peerId)?.[0];
               if (!profileId || owner.signal.aborted) return;
               try {
-                journal.change((r) => r.delegationId === delegationId, {
+                journal.change((r) => r.scope === scope && r.delegationId === delegationId, {
                   scope,
                   profileId,
                   delegationId,
@@ -266,60 +336,34 @@ export function createExternalAgentSessions(
         const { registry, peers, registering, owner } = session;
         for (const [id, peer] of peers)
           if (!config.profiles.some((p) => p.id === id)) {
-            registry.detach(peer);
+            registry.detach(peer.peerId);
             peers.delete(id);
           }
         const rows = (): AgentRow[] => {
+          const handles = readHandles();
           const displayHistory = req.action === "list" || req.action === "forget";
           const archived = displayHistory || req.action === "get" ? savedRows() : [];
           const savedFor = (delegationId: string, profileId: string) =>
             archived.find((r) => r.delegationId === delegationId && r.profileId === profileId);
           const live: AgentRow[] = registry
             .list(req.action === "list" ? req.detailId : undefined)
-            .map(
-              ({
-                peerId,
-                name,
-                delegationId,
-                previousId,
-                earlier,
-                state,
-                preview,
-                result,
-                task,
-                unverified,
-                canContinue,
-                canCheck,
-                cancelRequested,
-              }) => {
-                const profileId = Array.from(peers).find(([, id]) => id === peerId)?.[0];
-                if (!profileId) throw Error();
-                // A queried, restored handle has no live prompt. Only the prompt can
-                // come from the matching saved row; state, result and controls stay live.
-                const savedTask =
-                  !task &&
-                  handles.some((h) => h.delegationId === delegationId && h.profileId === profileId)
-                    ? savedFor(delegationId, profileId)?.turn.task
-                    : undefined;
-                return {
-                  delegationId,
-                  ...(previousId !== undefined && { previousId }),
-                  ...(earlier && { earlier }),
-                  profileId,
-                  name: name ?? "Agent",
-                  state,
-                  preview,
-                  result:
-                    req.action === "list" && req.detailId === delegationId ? result : undefined,
-                  task: savedTask || task,
-                  ...(savedTask && { savedExcerpt: true as const }),
-                  ...(unverified && { unverified: true }),
-                  canContinue,
-                  canCheck,
-                  cancelRequested,
-                };
-              },
-            );
+            .map((row) => {
+              const { peerId, task, delegationId } = row;
+              const profileId = Array.from(peers).find(([, peer]) => peer.peerId === peerId)?.[0];
+              if (!profileId) throw Error();
+              // Only the prompt can come from matching history; controls and results stay live.
+              const savedTask =
+                !task &&
+                handles.some((h) => h.delegationId === delegationId && h.profileId === profileId)
+                  ? savedFor(delegationId, profileId)?.turn.task
+                  : undefined;
+              return liveRow(
+                row,
+                profileId,
+                req.action === "list" && req.detailId === delegationId,
+                savedTask,
+              );
+            });
           const historic = (item: (typeof archived)[number]): AgentRow => {
             const { profileId, delegationId, previousId, state, turn, earlier } = item;
             const detail = req.action === "list" && req.detailId === delegationId;
@@ -377,7 +421,7 @@ export function createExternalAgentSessions(
         };
         async function ensure(profileId: string) {
           const profile = currentProfile(profileId);
-          const peerId = peers.get(profileId);
+          const peerId = peers.get(profileId)?.peerId;
           if (peerId) return peerId;
           const pending = registering.get(profileId);
           if (pending) return pending;
@@ -398,7 +442,7 @@ export function createExternalAgentSessions(
               const live = currentProfile(profileId);
               if (live.streaming !== profile.streaming && live.streaming !== peer.streaming)
                 throw Error();
-              peers.set(profileId, peer.peerId);
+              peers.set(profileId, peer);
               return peer.peerId;
             } catch (error) {
               registry.detach(peer.peerId);
@@ -425,13 +469,20 @@ export function createExternalAgentSessions(
           slot.latestPrepare = version;
           slot.proposal = undefined;
           const address = currentProfile(req.profileId).address;
+          const { context, references } = req;
+          const hasPointers =
+            context !== undefined || references !== undefined || req.output !== undefined;
           if (
             "reference" in req ||
             !req.text.trim() ||
-            ((req.context !== undefined || req.output !== undefined) &&
-              (!allowsLocalPathSharing(address) || req.previousId !== undefined)) ||
-            // Output is only offered through the host tool's explicit approval flow.
-            (req.output !== undefined && !callOwner)
+            (hasPointers && (!allowsLocalPathSharing(address) || req.previousId !== undefined)) ||
+            // Lists and output pointers require the host tool's explicit approval flow.
+            ((references !== undefined || req.output !== undefined) && !callOwner) ||
+            (references !== undefined &&
+              (context !== undefined ||
+                !Array.isArray(references) ||
+                references.length < 1 ||
+                references.length > maxDelegationReferences))
           )
             throw Error();
           const peerId = await ensure(req.profileId);
@@ -444,21 +495,30 @@ export function createExternalAgentSessions(
           )
             throw Error();
           registry.assertCurrent();
-          const reference =
-            req.context === undefined
-              ? undefined
-              : await resolveContextReference(workspacePath, req.context, session.owner.signal);
+          const selected = references ?? (context === undefined ? [] : [context]);
+          const resolved = selected.length
+            ? await Promise.all(
+                Array.from(selected, (reference) =>
+                  resolveContextReference(workspacePath, reference, owner.signal),
+                ),
+              )
+            : [];
           const output =
             req.output === undefined
               ? undefined
               : await resolveOutputReference(workspacePath, req.output, owner.signal);
-          if (slot.latestPrepare !== version || peers.get(req.profileId) !== peerId) throw Error();
+          if (slot.latestPrepare !== version || peers.get(req.profileId)?.peerId !== peerId)
+            throw Error();
           if (currentProfile(req.profileId).address !== address) throw Error();
           // Text-only peers receive a data block, not host-authored task instructions.
-          const hasPointers = !!(reference || output);
-          const text = hasPointers
-            ? `${req.text}\n\n${JSON.stringify({ context: reference?.pointer, output: output?.pointer })}`
-            : req.text;
+          const pointers = {
+            context: context === undefined ? undefined : resolved[0]?.pointer,
+            references:
+              references === undefined ? undefined : resolved.map(({ pointer }) => pointer),
+            output: output?.pointer,
+          };
+          const text = hasPointers ? `${req.text}\n\n${JSON.stringify(pointers)}` : req.text;
+          const checks = output ? [...resolved, output] : resolved;
           const { confirm, preview } = registry.prepare(peerId, text, req.previousId, req.text);
           const ticket = randomUUID();
           if (preview.endpoint !== address) throw Error();
@@ -468,9 +528,9 @@ export function createExternalAgentSessions(
             profileId: req.profileId,
             previousId: req.previousId,
             confirm,
-            valid: hasPointers
+            valid: checks.length
               ? async () =>
-                  (!reference || (await reference.valid())) && (!output || (await output.valid()))
+                  (await Promise.all(checks.map((reference) => reference.valid()))).every(Boolean)
               : undefined,
           };
           return { rows: current, ticket, ...(hasPointers && { preview: preview.text }) };
@@ -519,7 +579,11 @@ export function createExternalAgentSessions(
                   const row = registry
                     .list(delegationId)
                     .find((r) => r.delegationId === delegationId);
-                  if (row && !row.unverified && row.peerId === peers.get(proposal.profileId)) {
+                  if (
+                    row &&
+                    !row.unverified &&
+                    row.peerId === peers.get(proposal.profileId)?.peerId
+                  ) {
                     const taskId = row.canCheck ? registry.taskId(delegationId) : undefined;
                     history.save(
                       scope,
@@ -559,7 +623,7 @@ export function createExternalAgentSessions(
           const attached = registry.list().find((r) => r.delegationId === req.id);
           const h = handles.find((r) => r.delegationId === req.id);
           const queryProfile = attached
-            ? [...peers].find(([, peer]) => peer === attached.peerId)?.[0]
+            ? [...peers].find(([, peer]) => peer.peerId === attached.peerId)?.[0]
             : h?.profileId;
           let pending: ReturnType<typeof history.pending>;
           if (req.action === "get" && queryProfile) {
@@ -575,19 +639,21 @@ export function createExternalAgentSessions(
             const peerId = await ensure(h.profileId);
             currentProfile(h.profileId);
             // Discovery can outlive a forget or another window updating the recovery handle.
-            const current = journal
-              .read()
-              .find((r) => r.scope === scope && r.delegationId === req.id);
-            if (
-              !current ||
-              current.profileId !== h.profileId ||
-              current.taskId !== h.taskId ||
-              current.previousId !== h.previousId ||
-              current.contextId !== h.contextId
-            )
-              throw Error();
+            // Keep the binding for later replies and control, not just the discovery await.
+            const isCurrent = (contextId?: string) => {
+              const current = journal
+                .read()
+                .find((r) => r.scope === scope && r.delegationId === req.id);
+              return (
+                current?.profileId === h.profileId &&
+                current.taskId === h.taskId &&
+                current.previousId === h.previousId &&
+                current.contextId === contextId
+              );
+            };
+            if (!isCurrent(h.contextId)) throw Error();
             if (!registry.list().some((r) => r.delegationId === req.id))
-              registry.restore({ ...current, peerId });
+              registry.restore({ ...h, peerId }, isCurrent);
           }
           const cancelOutcome = await registry.control(
             req.id,
@@ -598,7 +664,7 @@ export function createExternalAgentSessions(
                   try {
                     if (
                       pending &&
-                      peers.get(queryProfile) === peerId &&
+                      peers.get(queryProfile)?.peerId === peerId &&
                       pending.binding === taskBinding(queryProfile, taskId) &&
                       currentProfile(queryProfile).retainHistory
                     )

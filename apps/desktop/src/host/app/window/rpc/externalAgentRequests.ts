@@ -17,7 +17,7 @@ export function externalAgentRequests(
   changed?: (scope: AgentScope) => void,
   outcome?: Parameters<typeof createExternalAgentSessions>[5],
 ) {
-  const { settings, task, settlement } = createExternalAgentSessions(
+  const { settings, task, settlement, operation, peek } = createExternalAgentSessions(
     (path, parent, lease) => workspace.bindExternalChildren(path, parent, lease),
     directory,
     signal,
@@ -31,6 +31,7 @@ export function externalAgentRequests(
   } satisfies Pick<DesktopRequests, "externalAgentSettings" | "externalAgentTask">;
   return {
     ...requests,
+    peek,
     forProject(this: void, workspacePath: string, ask: ReturnType<typeof windowApprovals>["ask"]) {
       try {
         const config = profiles.read();
@@ -40,7 +41,7 @@ export function externalAgentRequests(
         return;
       }
       return externalAgentTool(
-        { settings, task, settlement, ask, changed: (scope) => changed?.(scope) },
+        { settings, task, settlement, operation, ask, changed: (scope) => changed?.(scope) },
         workspacePath,
       );
     },

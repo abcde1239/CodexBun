@@ -8,6 +8,7 @@ import {
   type AgentScope,
   type ExternalAction,
 } from "../../../shared/conversation/externalAgents.ts";
+import { maxDelegationReferences } from "../../../shared/conversation/delegation.ts";
 import type {
   ContextReference,
   OutputFileReference,
@@ -30,7 +31,10 @@ export type ExternalAgentTools = {
   ) => Promise<unknown>;
 };
 
-type Dependencies = Pick<ReturnType<typeof createExternalAgentSessions>, "settings" | "task"> & {
+type Dependencies = Pick<
+  ReturnType<typeof createExternalAgentSessions>,
+  "settings" | "task" | "operation"
+> & {
   ask: ReturnType<typeof windowApprovals>["ask"];
   changed: (scope: AgentScope) => void;
   settlement?: ReturnType<typeof createExternalAgentSessions>["settlement"];
@@ -46,6 +50,7 @@ type Arguments =
       text: string;
       previousId?: string;
       context?: ContextReference;
+      references?: ContextReference[];
       output?: OutputFileReference;
     }
   | ({ action: "get"; id: string } & PageRequest)
@@ -69,12 +74,26 @@ function schema(properties: object, required: string[]) {
   return { type: "object", properties, required, additionalProperties: false };
 }
 
+const referenceSchema = {
+  oneOf: [
+    schema({ kind: { const: "file" }, path: pathSchema }, ["kind", "path"]),
+    schema(
+      {
+        kind: { const: "git-diff" },
+        path: pathSchema,
+        group: { enum: ["staged", "unstaged"] },
+      },
+      ["kind", "path", "group"],
+    ),
+  ],
+};
+
 const specs = [
   {
     name: NAME,
     description:
       "List configured external agents and delegations of this chat. The host prompts the user for one-time approval inside each send or cancel call, before dispatch. No separate approval prompt is needed. " +
-      "Send returns immediately after dispatch; continue independent work until the result is needed. It takes profileId and exact text, and optionally previousId to continue that agent's delegation. A new delegation to a loopback peer may include a local file/git-diff reference and/or a new-file output pointer, each using a project-relative path. An output pointer requests a new file but does not grant access; the host does not read or write the output. " +
+      "Send returns immediately after dispatch; continue independent work until the result is needed. It takes profileId and exact text, and optionally previousId to continue that agent's delegation. A new delegation to a loopback peer may include a list of local file or staged/unstaged Git-diff references (or one legacy context), and/or a new-file output pointer. Use project-relative paths. An output pointer requests a new file but does not grant access; the host does not read or write the output. A stale-reference receipt means no send was dispatched. " +
       "Get reads a delegation and can check a nonterminal remote state once. When historical is true, the returned observation is saved local history, not current status or permission to act. " +
       `Wait observes locally for ${DEFAULT_WAIT_MS / 1000} seconds by default, up to ${MAX_WAIT_MS / 1000} seconds, without querying the peer or sending or canceling a task. ` +
       "If local observation ends while the last observed state is running and a remote task handle is available, wait returns localObservationEnded: true and timedOut: false. This does not establish the current remote state. " +
@@ -91,17 +110,15 @@ const specs = [
         context: {
           description:
             "Optional project pointer for a peer with allowsLocalPathSharing. A relative file path identifies the file; git-diff also identifies the staged or unstaged change and HEAD. The host resolves the project root. No file or patch contents are sent; peer access is not guaranteed.",
-          oneOf: [
-            schema({ kind: { const: "file" }, path: pathSchema }, ["kind", "path"]),
-            schema(
-              {
-                kind: { const: "git-diff" },
-                path: pathSchema,
-                group: { enum: ["staged", "unstaged"] },
-              },
-              ["kind", "path", "group"],
-            ),
-          ],
+          ...referenceSchema,
+        },
+        references: {
+          description:
+            "Ordered project-relative file or Git-diff references for a new loopback delegation. Use references or context, not both. The host resolves the root and Git HEAD. Only pointers are sent; this does not grant file access.",
+          type: "array",
+          minItems: 1,
+          maxItems: maxDelegationReferences,
+          items: referenceSchema,
         },
         output: {
           description:
@@ -174,6 +191,12 @@ function reference(value: unknown): ContextReference {
   return { kind, path, group };
 }
 
+function referenceList(value: unknown): ContextReference[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > maxDelegationReferences)
+    return invalid();
+  return Array.from(value, reference);
+}
+
 function outputReference(value: unknown): OutputFileReference {
   const input = record(value);
   only(input, "kind", "path");
@@ -190,15 +213,18 @@ function parse(value: unknown): Arguments {
     return { action };
   }
   if (action === "send") {
-    only(input, "action", "profileId", "text", "previousId", "context", "output");
+    only(input, "action", "profileId", "text", "previousId", "context", "references", "output");
     const { text } = input;
+    const hasContext = Object.hasOwn(input, "context");
+    const hasReferences = Object.hasOwn(input, "references");
     if (
       typeof text !== "string" ||
       text.length > MAX_TEXT_LENGTH ||
       !text.trim() ||
       text.split(/\r?\n|\t/).some((line) => /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(line)) ||
+      (hasContext && hasReferences) ||
       (Object.hasOwn(input, "previousId") &&
-        (Object.hasOwn(input, "context") || Object.hasOwn(input, "output")))
+        (hasContext || hasReferences || Object.hasOwn(input, "output")))
     )
       return invalid();
     return {
@@ -206,7 +232,8 @@ function parse(value: unknown): Arguments {
       profileId: id(input.profileId),
       text,
       ...(Object.hasOwn(input, "previousId") && { previousId: id(input.previousId) }),
-      ...(Object.hasOwn(input, "context") && { context: reference(input.context) }),
+      ...(hasContext && { context: reference(input.context) }),
+      ...(hasReferences && { references: referenceList(input.references) }),
       ...(Object.hasOwn(input, "output") && { output: outputReference(input.output) }),
     };
   }
@@ -413,9 +440,9 @@ export function externalAgentTool(deps: Dependencies, workspacePath: string): Ex
             return response;
           }
           case "send": {
-            const { profileId, text, previousId, context, output } = input;
+            const { profileId, text, previousId, context, references, output } = input;
             const { address } = await profile(profileId);
-            const hasPointers = !!(context || output);
+            const hasPointers = !!(context || references || output);
             if (hasPointers && !allowsLocalPathSharing(address)) throw unavailable();
             const callOwner = {};
             const { ticket, preview } = await deps.task(
@@ -426,6 +453,7 @@ export function externalAgentTool(deps: Dependencies, workspacePath: string): Ex
                 text,
                 previousId,
                 context,
+                ...(references && { references }),
                 ...(output && { output }),
               },
               undefined,
@@ -449,12 +477,20 @@ export function externalAgentTool(deps: Dependencies, workspacePath: string): Ex
             return { status: "dispatched", delegationId: reply.delegationId };
           }
           case "cancel": {
+            const operation = deps.operation(scope, input.id);
+            if (!operation) throw unavailable();
+            const assertOperation = () => {
+              if (deps.operation(scope, input.id) !== operation) throw unavailable();
+            };
             const row = await read(input.id);
+            assertOperation();
             if (!canCancel(row)) throw unavailable();
             const { address } = await profile(row.profileId);
+            assertOperation();
             const details = `目标地址：${address}\n\n取消请求：${JSON.stringify({ action: "cancel", id: input.id })}`;
             if (!(await approve("允许请求取消外部任务？", details)))
               return { status: "not-approved" };
+            assertOperation();
             const fresh = await read(input.id);
             if (
               fresh.profileId !== row.profileId ||
@@ -464,7 +500,11 @@ export function externalAgentTool(deps: Dependencies, workspacePath: string): Ex
               (await profile(row.profileId)).address !== address
             )
               throw unavailable();
-            const reply = await deps.task({ ...scope, action: "cancel", id: input.id }, guard);
+            assertOperation();
+            const reply = await deps.task({ ...scope, action: "cancel", id: input.id }, () => {
+              assertOperation();
+              guard();
+            });
             cancelOutcome = reply.cancelOutcome;
             current();
             if (cancelOutcome === "not-sent")

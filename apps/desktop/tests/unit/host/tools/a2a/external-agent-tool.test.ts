@@ -80,7 +80,12 @@ function fixture(settlement?: Deps["settlement"]) {
     return "once";
   });
   const changed = vi.fn<Deps["changed"]>(() => events.push("changed"));
-  const tool = externalAgentTool({ settings, task, ask, changed, settlement }, scope.workspacePath);
+  const generation = {};
+  const operation = vi.fn<Deps["operation"]>(() => generation);
+  const tool = externalAgentTool(
+    { settings, task, ask, changed, settlement, operation },
+    scope.workspacePath,
+  );
   function call(
     arguments_: unknown,
     assertCurrent?: Parameters<ExternalAgentTools["call"]>[2],
@@ -104,6 +109,7 @@ function fixture(settlement?: Deps["settlement"]) {
     events,
     owner,
     markDispatched,
+    operation,
     settings,
     task,
     ask,
@@ -153,6 +159,7 @@ test("registers one function and exposes only agent labels, policy and scoped su
 
 test("rejects extra fields, invalid bounds and cross-session impersonation before touching dependencies", async () => {
   const f = fixture();
+  const file = { kind: "file", path: "notes.md" };
   for (const invalid of [
     null,
     [],
@@ -170,6 +177,14 @@ test("rejects extra fields, invalid bounds and cross-session impersonation befor
     { ...send, context: { kind: "file", path: "notes.md", contents: "forged" } },
     { ...send, context: { kind: "git-diff", path: "notes.md", group: "all" } },
     { ...send, previousId: id, context: { kind: "file", path: "notes.md" } },
+    { ...send, references: [] },
+    { ...send, references: { ...file } },
+    { ...send, references: Array.from({ length: 9 }, () => file) },
+    { ...send, references: [file, { ...file, root: scope.workspacePath }] },
+    { ...send, references: [file, { ...file, contents: "forged" }] },
+    { ...send, references: [file, { kind: "git-diff", path: "a.ts", group: "all" }] },
+    { ...send, context: file, references: [file] },
+    { ...send, previousId: id, references: [file] },
     { ...send, previousId: null },
     { action: "get", id: "foreign id", offset: -1 },
     { action: "get", id, offset: 1.5 },
@@ -236,6 +251,19 @@ test.each([
     expect(f.ask).toHaveBeenCalledTimes(1);
   },
 );
+
+test("rejects a reference list for a remote peer before prepare or approval", async () => {
+  const f = fixture();
+  await expect(
+    f.call({
+      ...send,
+      profileId: "second-profile",
+      references: [{ kind: "file", path: "notes.md" }],
+    }),
+  ).rejects.toMatchObject({ code: "unavailable" });
+  expect(f.task).not.toHaveBeenCalled();
+  expect(f.ask).not.toHaveBeenCalled();
+});
 
 const output = { kind: "new-file", path: "reports/result.md" } as const;
 
@@ -370,6 +398,40 @@ test("unverified rows cannot obtain or reuse cancel approval", async () => {
   expect(f.task.mock.calls.every(([request]) => request.action === "list")).toBe(true);
   expect(f.markDispatched).not.toHaveBeenCalled();
 });
+
+test.each(["identical", "same prefix", "at dispatch", "profile lookup"])(
+  "rejects a replaced operation even with matching cancel text: %s",
+  async (when) => {
+    const f = fixture();
+    const task = when === "same prefix" ? "a".repeat(239) + "…" : "same task";
+    f.setRows([{ ...row, task, state: "waiting-input" }]);
+    const replace = () => {
+      f.operation.mockReturnValue({});
+      f.setRows([{ ...row, task }]);
+    };
+    if (when === "profile lookup") {
+      const settings = f.settings.getMockImplementation()!;
+      f.settings.mockImplementationOnce(async (request) => {
+        replace();
+        return settings(request);
+      });
+    } else if (when === "at dispatch") {
+      const original = f.task.getMockImplementation()!;
+      f.task.mockImplementation(async (req, guard) => {
+        if (req.action === "cancel") replace();
+        return original(req, guard);
+      });
+    } else
+      f.ask.mockImplementationOnce(async () => {
+        replace();
+        return "once";
+      });
+    await expect(f.call({ action: "cancel", id })).rejects.toMatchObject({ code: "unavailable" });
+    expect(f.markDispatched).not.toHaveBeenCalled();
+    if (when === "profile lookup") expect(f.ask).not.toHaveBeenCalled();
+    expect(f.events).not.toContain("cancel-requested");
+  },
+);
 
 test("missing or changed task identity cannot obtain or reuse a cancel approval", async () => {
   const f = fixture();

@@ -109,6 +109,18 @@ export function responseFeed(
       });
       if (events.length > 256) events.shift();
     },
+    delegated(
+      path: string,
+      thread: string,
+      event: "completed" | "failed" | "question" | "auth",
+      desktopFocused = false,
+    ) {
+      const status = event === "auth" ? "question" : event;
+      if (!isCodexThreadId(thread) || !shouldNotify(preferences(), status, desktopFocused, true))
+        return;
+      events.push({ path, thread, status, sequence: ++latest, subagent: true });
+      if (events.length > 256) events.shift();
+    },
     snapshot(extended = true): ResponseFeed {
       const paths = new Set(store.savedPaths());
       const catalogs = new Map<string, ThreadCatalog>();
@@ -123,7 +135,7 @@ export function responseFeed(
           }
           if (
             isArchived(catalog, thread) ||
-            (computer && !sharedComputerThread(path, thread, catalog))
+            ((computer || subagent) && !sharedComputerThread(path, thread, catalog))
           )
             continue;
           visible.push({ sequence, status, ...(subagent && { subagent }) });

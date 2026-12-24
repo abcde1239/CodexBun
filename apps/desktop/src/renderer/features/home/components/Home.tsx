@@ -10,7 +10,7 @@ import type {
   ChatDraftHandoff,
   SavedChatDraft,
 } from "@renderer/features/threads/hooks/useChatRouteState";
-import { Chat } from "@renderer/features/threads/components/Chat";
+import { Chat, type ExternalAnswerDraft } from "@renderer/features/threads/components/Chat";
 import type { WindowWorkspace } from "@renderer/features/workspaces/hooks/useWindowWorkspace";
 
 import { HeaderThreadActions } from "./HeaderThreadActions";
@@ -131,6 +131,7 @@ export function Home({
     entries: [],
   }));
   const routeClock = useRef(0);
+  const externalAnswerDraft = useRef<ExternalAnswerDraft>(null);
   const path = workspace?.path;
   const changedPath = routes.path !== path;
   // The workspace changes a render before its navigation hook clears the old snapshot.
@@ -310,6 +311,7 @@ export function Home({
         navigationLock={switching ? switchingThreadLock : navigationLock || projectNavigationLock}
         projectSelectionPending={selecting}
         onOpenUsage={onOpenUsage}
+        onUseExternalAnswer={(scope, text) => externalAnswerDraft.current?.(scope, text) ?? false}
         onProjectNavigationLock={setProjectNavigationLock}
         onOpenRegisteredWorktree={onOpenRegisteredWorktree}
         busy={busy}
@@ -372,6 +374,7 @@ export function Home({
                       : "")
                   }
                   draftHandoff={(foreground && promptHandoff) || route.draftHandoff}
+                  externalAnswerDraft={foreground ? externalAnswerDraft : undefined}
                   verifyingPluginReference={foreground && verifyingPluginReference}
                   onEditPendingDraft={
                     route.pendingText !== undefined

@@ -39,6 +39,7 @@ export function mobileApprovals(host: ApprovalHost, ownerSignal?: AbortSignal) {
       row: MobileApproval;
       scoped?: ComputerApprovalRequest;
       current?: () => boolean;
+      delegationAt?: number;
       decide: (decision: Decision) => unknown;
     }
   >();
@@ -83,6 +84,13 @@ export function mobileApprovals(host: ApprovalHost, ownerSignal?: AbortSignal) {
       unrenderable ||
       details.length > 64000 ||
       (scoped !== undefined && !isComputerApprovalRequest(scoped));
+    const fileOperations = { add: 0, update: 0, move: 0, delete: 0 };
+    if (!command && !desktopOnly) {
+      for (const change of event.changes) {
+        if (change.operation === "update" && change.movePath) fileOperations.move++;
+        else fileOperations[change.operation]++;
+      }
+    }
     const { threadId, turnId, itemId, approvalKey: id } = event;
     pending.set(id, {
       path,
@@ -92,6 +100,7 @@ export function mobileApprovals(host: ApprovalHost, ownerSignal?: AbortSignal) {
       row: {
         id,
         kind: command ? "command" : "file",
+        ...(!command && !desktopOnly && event.changes.length > 0 && { fileOperations }),
         ...(!desktopOnly && commandReview && { commandReview }),
         ...(command &&
           !scoped &&
@@ -122,7 +131,60 @@ export function mobileApprovals(host: ApprovalHost, ownerSignal?: AbortSignal) {
       },
     });
   }
+  async function reviewTool(
+    path: string,
+    thread: string,
+    details: string,
+    signal: AbortSignal,
+    local?: (owner: AbortSignal) => Promise<ToolChoice>,
+    current = () => true,
+    allowSession = false,
+    delegationTitle?: string,
+  ): Promise<ToolChoice> {
+    if (signal.aborted || ownerSignal?.aborted || !current()) return "deny";
+    if (pending.size >= 128) return delegationTitle && local ? local(signal) : "deny";
+    const id = randomUUID(),
+      owner = new AbortController();
+    const lifetime = AbortSignal.any([
+      signal,
+      owner.signal,
+      AbortSignal.timeout(60_000),
+      ...(ownerSignal ? [ownerSignal] : []),
+    ]);
+    const remote = Promise.withResolvers<ToolChoice>();
+    lifetime.addEventListener("abort", () => remote.resolve("deny"), { once: true });
+    pending.set(id, {
+      path,
+      thread,
+      current,
+      ...(delegationTitle && { delegationAt: Date.now() }),
+      row: {
+        id,
+        ...(!delegationTitle && { kind: "plugin" as const }),
+        title: delegationTitle ?? "插件调用",
+        details,
+        allowSession: !delegationTitle && allowSession,
+      },
+      decide(decision) {
+        if (lifetime.aborted || !current()) throw Error("rejected");
+        remote.resolve(
+          decision === "acceptForSession" ? "session" : decision === "accept" ? "once" : "deny",
+        );
+      },
+    });
+    try {
+      return local ? await Promise.race([remote.promise, local(lifetime)]) : await remote.promise;
+    } finally {
+      pending.delete(id);
+      owner.abort();
+    }
+  }
   return {
+    delegationRequests() {
+      return [...pending.values()].flatMap(({ path, thread, delegationAt, current }) =>
+        delegationAt !== undefined && current?.() ? [{ path, thread, at: delegationAt }] : [],
+      );
+    },
     sideApprovalThreads(path: string) {
       return [
         ...new Set(
@@ -233,44 +295,27 @@ export function mobileApprovals(host: ApprovalHost, ownerSignal?: AbortSignal) {
         owner.abort();
       }
     },
-    async reviewPlugin(
+    reviewPlugin(
       path: string,
       thread: string,
       details: string,
       signal: AbortSignal,
       local?: (owner: AbortSignal) => Promise<ToolChoice>,
-      current = () => true,
+      current?: () => boolean,
       allowSession = false,
-    ): Promise<ToolChoice> {
-      if (signal.aborted || ownerSignal?.aborted || pending.size >= 128) return "deny";
-      const id = randomUUID(),
-        owner = new AbortController();
-      const lifetime = AbortSignal.any([
-        signal,
-        owner.signal,
-        AbortSignal.timeout(60_000),
-        ...(ownerSignal ? [ownerSignal] : []),
-      ]);
-      const remote = Promise.withResolvers<ToolChoice>();
-      lifetime.addEventListener("abort", () => remote.resolve("deny"), { once: true });
-      pending.set(id, {
-        path,
-        thread,
-        current,
-        row: { id, kind: "plugin", title: "插件调用", details, allowSession },
-        decide(decision) {
-          if (lifetime.aborted || !current()) throw Error("rejected");
-          remote.resolve(
-            decision === "acceptForSession" ? "session" : decision === "accept" ? "once" : "deny",
-          );
-        },
-      });
-      try {
-        return local ? await Promise.race([remote.promise, local(lifetime)]) : await remote.promise;
-      } finally {
-        pending.delete(id);
-        owner.abort();
-      }
+    ) {
+      return reviewTool(path, thread, details, signal, local, current, allowSession);
+    },
+    reviewDelegation(
+      path: string,
+      thread: string,
+      title: string,
+      details: string,
+      signal: AbortSignal,
+      local: () => Promise<ToolChoice>,
+      current: () => boolean,
+    ) {
+      return reviewTool(path, thread, details, signal, local, current, false, title);
     },
   };
 }

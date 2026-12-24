@@ -39,6 +39,71 @@ export const activityStates = [
   "failed",
   "unknown",
 ] as const;
+// Display-only observations. No peer, task or authorization handles cross this boundary.
+const collaboratorStates = [
+  "running",
+  "completed",
+  "failed",
+  "interrupted",
+  "unknown",
+  "waiting-input",
+  "waiting-auth",
+] as const;
+export type MobileCollaborator = {
+  source?: "native" | "a2a";
+  name: string;
+  state: (typeof collaboratorStates)[number];
+  task?: string;
+  answer?: string;
+  partial?: true;
+  historical?: true;
+  cancelRequested?: true;
+  effects?: { files: number; tools: number; coverage: "complete" | "partial" };
+};
+const collaboratorFields = new Set([
+  "source",
+  "name",
+  "state",
+  "task",
+  "answer",
+  "partial",
+  "historical",
+  "cancelRequested",
+  "effects",
+]);
+function validEffects(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    Object.keys(row).length === 3 &&
+    (row.coverage === "complete" || row.coverage === "partial") &&
+    [row.files, row.tools].every((n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)
+  );
+}
+export function isMobileCollaborators(value: unknown): value is MobileCollaborator[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= 24 &&
+    value.every(
+      (row) =>
+        row &&
+        typeof row === "object" &&
+        Object.keys(row).every((key) => collaboratorFields.has(key)) &&
+        typeof row.name === "string" &&
+        row.name.trim().length > 0 &&
+        row.name.length <= 120 &&
+        collaboratorStates.includes(row.state) &&
+        (row.source === undefined || row.source === "native" || row.source === "a2a") &&
+        (row.effects === undefined || validEffects(row.effects)) &&
+        (row.task === undefined || (typeof row.task === "string" && row.task.length <= 512)) &&
+        (row.answer === undefined ||
+          (typeof row.answer === "string" && row.answer.length <= 2048)) &&
+        [row.partial, row.historical, row.cancelRequested].every(
+          (flag) => flag === undefined || flag === true,
+        ),
+    )
+  );
+}
 export type ChatActivity = ChatEntry & { status: (typeof activityStates)[number]; at: number };
 export type ProjectEntry = ChatEntry & { activities?: ChatActivity[] };
 export type ChatProject = ProjectEntry & { threads: ChatEntry[] };
@@ -611,6 +676,7 @@ export type MobileApproval = {
   details: string;
   desktopOnly?: boolean;
   kind?: "command" | "file" | "plugin";
+  fileOperations?: { add: number; update: number; move: number; delete: number };
   commandReview?: MobileCommandReview;
   allowSession?: boolean;
   computerApproval?: ComputerApprovalRequest;

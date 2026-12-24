@@ -263,6 +263,26 @@ export function createConcurrentWindowWorkspace(
     };
   }
 
+  function existingMobileChildLane(workspacePath: string, parentThreadId: string) {
+    assertOpen();
+    // Unlike a mobile send, a child observation never allocates or resumes a lane.
+    const pinned = retained(workspacePath, parentThreadId);
+    if (pinned) {
+      assertRoutable(pinned);
+      const workspace = pinned.host.getWorkspace();
+      if (workspace?.path === workspacePath && workspace.kind !== "projectless") return pinned;
+      return;
+    }
+    const lane = lanes.selected;
+    if (navigating || lane.closing) return;
+    try {
+      const displayed = lane.host.mobileSelection();
+      if (displayed.path === workspacePath && displayed.id === parentThreadId) return lane;
+    } catch {
+      // The foreground has no current project conversation.
+    }
+  }
+
   async function foregroundEffect<T>(action: (host: WindowWorkspace) => Promise<T>) {
     const { host } = foreground();
     foregroundEffects++;
@@ -460,6 +480,17 @@ export function createConcurrentWindowWorkspace(
     },
     getWorkspaceThreadSnapshot: forward((host) => host.getWorkspaceThreadSnapshot),
     bindExternalChildren: forward((host) => host.bindExternalChildren),
+    async readMobileChildren(request, signal) {
+      signal.throwIfAborted();
+      const { workspacePath, parentThreadId } = request;
+      const lane = existingMobileChildLane(workspacePath, parentThreadId);
+      if (!lane) return [];
+      const tasks = await lane.host.readMobileChildren(request, signal);
+      signal.throwIfAborted();
+      if (existingMobileChildLane(workspacePath, parentThreadId) !== lane)
+        throw new Error("父会话已切换。");
+      return tasks;
+    },
     getChildTasks: forward((host) => host.getChildTasks),
     stopChildTask: (request) => foregroundEffect((host) => host.stopChildTask(request)),
     listWorkspaceThreads: forward((host) => host.listWorkspaceThreads),

@@ -7,6 +7,13 @@ export function windowApprovals(
   present: (request: HostApproval) => Promise<HostChoice>,
   dismiss: (id: string) => void,
   windowSignal: AbortSignal,
+  reviewDelegation?: (
+    route: ApprovalRoute,
+    title: string,
+    details: string,
+    owner: AbortSignal,
+    local: () => Promise<HostChoice>,
+  ) => Promise<HostChoice>,
 ) {
   async function ask(
     title: string,
@@ -33,8 +40,12 @@ export function windowApprovals(
     const cancel = () => cancelled.resolve("deny");
     owner.addEventListener("abort", cancel, { once: true });
     try {
+      const local = () =>
+        present({ type: "hostApproval", id, title, details, allowSession, route });
       const choice = await Promise.race([
-        present({ type: "hostApproval", id, title, details, allowSession, route }),
+        route?.kind === "a2a" && !allowSession && reviewDelegation
+          ? reviewDelegation(route, title, details, owner, local)
+          : local(),
         cancelled.promise,
       ]);
       return !owner.aborted && (choice === "once" || (allowSession && choice === "session"))

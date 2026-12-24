@@ -79,6 +79,7 @@ it("exposes a side approval on its own mobile route and rejects history and send
       >;
     const [main, side] = await list();
     expect(side.name).toBe("侧聊审批");
+    await expect(host.dispatch({ action: "collaborators", route: side.id })).rejects.toThrow();
     await expect(host.dispatch({ action: "history", route: side.id })).resolves.toEqual({
       lines: [],
     });

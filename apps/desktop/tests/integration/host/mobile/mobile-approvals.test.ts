@@ -298,3 +298,28 @@ test("mobile computer reviewer delegation belongs to one live project and chat",
   expect(await waiting).toBe(false);
   expect(inbox.list("project", "phone")).toEqual([]);
 });
+
+test("mobile file counts come from operations, never paths or patch text", () => {
+  const inbox = mobileApprovals({ decideFileApproval: vi.fn() });
+  inbox.observe({
+    workspacePath: "p",
+    requestId: "r",
+    event: {
+      type: "fileApprovalRequested",
+      threadId: "c",
+      turnId: "t",
+      itemId: "i",
+      approvalKey: "a",
+      reason: null,
+      changes: [
+        { operation: "add", path: "删除 fake", diff: "删除 fake" },
+        { operation: "update", path: "old", movePath: "new", diff: "" },
+        { operation: "delete", path: "gone", diff: "" },
+      ],
+    },
+  });
+  expect(inbox.list("p", "c")[0]).toMatchObject({
+    fileOperations: { add: 1, update: 0, move: 1, delete: 1 },
+    details: expect.stringContaining("old → new"),
+  });
+});

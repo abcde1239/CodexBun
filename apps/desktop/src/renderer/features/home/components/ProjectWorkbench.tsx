@@ -1,3 +1,4 @@
+import type { ExternalAnswerDraft } from "@renderer/features/threads/components/Chat";
 import type { ExternalTaskRoute } from "@renderer/features/externalAgents/ExternalChildren";
 import {
   ExternalTaskPanel,
@@ -71,6 +72,7 @@ export function ProjectWorkbench({
   activeThreadId,
   onActivate,
   onOpenUsage,
+  onUseExternalAnswer,
   children,
 }: {
   workspace: Workspace;
@@ -89,6 +91,7 @@ export function ProjectWorkbench({
   activeThreadId: string | null;
   onActivate: WindowWorkspace["onActivate"];
   onOpenUsage?: () => void;
+  onUseExternalAnswer?: ExternalAnswerDraft;
   children: (
     threadSummary: ((turns: ChatState["turns"], onAddSource?: () => void) => ReactNode) | undefined,
     onOpenProjectFile: ((path: string, line?: number, endLine?: number) => void) | undefined,
@@ -305,6 +308,11 @@ export function ProjectWorkbench({
     const target = previous.opener.isConnected ? previous.opener : summaryTrigger.current;
     target?.focus({ preventScroll: true });
   }, [external, summaryRoute]);
+
+  function returnFromExternal() {
+    returningExternal.current = external;
+    setVisit(undefined);
+  }
 
   function openExternal(task: ExternalTaskRoute, opener: HTMLButtonElement) {
     if (
@@ -809,10 +817,24 @@ export function ProjectWorkbench({
               task={external.task}
               active={!expanded}
               blocked={projectSelectionPending || Boolean(navigationLock)}
-              onReturn={() => {
-                returningExternal.current = external;
-                setVisit(undefined);
-              }}
+              onReturn={returnFromExternal}
+              onUseAnswer={
+                onUseExternalAnswer &&
+                ((text) => {
+                  const { scope } = external.task;
+                  if (
+                    expanded ||
+                    projectSelectionPending ||
+                    navigationLock ||
+                    scope.workspacePath !== workspace.path ||
+                    scope.parentThreadId !== activeThreadId ||
+                    !onUseExternalAnswer(scope, text)
+                  )
+                    return false;
+                  returnFromExternal();
+                  return true;
+                })
+              }
             />
           </div>
         )}

@@ -23,6 +23,7 @@ type Entry = {
   busy: boolean;
   checking?: Promise<void>;
   unverified?: boolean;
+  recoveryCurrent?: (contextId?: string) => boolean;
   announced?: ExternalChild["state"];
   earlier?: PriorExchange[];
 };
@@ -73,7 +74,7 @@ export function createExternalDelegations({ parentThreadId, lifetime, assertCurr
       state === "unknown" ||
       state === "interrupted" ||
       entry.announced === state ||
-      tasks.get(delegationId) !== entry
+      !attached(delegationId, entry)
     )
       return;
     try {
@@ -104,10 +105,13 @@ export function createExternalDelegations({ parentThreadId, lifetime, assertCurr
     if (!current) throw Error("Unavailable external agent");
     return current;
   }
+  function attached(id: string, entry: Entry) {
+    return tasks.get(id) === entry && (entry.recoveryCurrent?.(entry.contextId) ?? true);
+  }
   function task(id: string) {
     guard();
     const current = tasks.get(id);
-    if (!current) throw Error("Unavailable delegation");
+    if (!current || !attached(id, current)) throw Error("Unavailable delegation");
     return current;
   }
   function claimed(peerId: string, taskId: string) {
@@ -170,13 +174,19 @@ export function createExternalDelegations({ parentThreadId, lifetime, assertCurr
         busy: true,
         taskId: continuation?.taskId,
         contextId: continuation?.contextId,
+        recoveryCurrent: continuation?.taskId ? previous?.recoveryCurrent : undefined,
         view: externalChild(identity, { state: "submitted", text: "", turnEnded: false }),
       };
       beforeDispatch?.();
+      tasks.delete(delegationId);
       tasks.set(delegationId, entry);
       function update(progress: RemoteProgress | LocalOutcome) {
-        if (lifetime.aborted) return;
-        if (tasks.get(delegationId) !== entry) return;
+        try {
+          guard();
+        } catch {
+          return;
+        }
+        if (!attached(delegationId, entry)) return;
         if (
           entry.unverified ||
           (entry.contextId && progress.contextId && entry.contextId !== progress.contextId) ||
@@ -205,7 +215,7 @@ export function createExternalDelegations({ parentThreadId, lifetime, assertCurr
         .then(update)
         .catch((error: unknown) =>
           error instanceof InvalidReceipt
-            ? quarantine(entry)
+            ? quarantine(entry, stop.signal.aborted)
             : update({
                 state: "unknown",
                 taskId: entry.taskId,
@@ -222,7 +232,7 @@ export function createExternalDelegations({ parentThreadId, lifetime, assertCurr
     }
     return { preview, confirm };
   }
-  function quarantine(entry: Entry) {
+  function quarantine(entry: Entry, cancelDispatched = false) {
     // Replace the view as well: any proposal referencing the old evidence is stale.
     entry.unverified = true;
     const { delegationId, name, task: description, cancelRequested } = entry.view;
@@ -233,7 +243,7 @@ export function createExternalDelegations({ parentThreadId, lifetime, assertCurr
         text: "",
         turnEnded: false,
         confirmation: "unconfirmed",
-        cancelRequested,
+        cancelRequested: cancelRequested || cancelDispatched,
       },
     );
   }
@@ -245,7 +255,10 @@ export function createExternalDelegations({ parentThreadId, lifetime, assertCurr
   ): Promise<"local-stop" | "cancel-requested" | "not-sent"> {
     const entry = task(id);
     const connection = peer(entry.peerId);
-    if (entry.unverified && action === "cancel") throw Error("Unverified delegation");
+    if (action === "cancel") {
+      if (entry.unverified) throw Error("Unverified delegation");
+      if (entry.view.cancelRequested) return "not-sent";
+    }
     if (entry.checking) {
       await entry.checking;
       if (action === "cancel" && !entry.view.cancelRequested) {
@@ -264,32 +277,34 @@ export function createExternalDelegations({ parentThreadId, lifetime, assertCurr
     const taskId = entry.taskId;
     if (!taskId || ["completed", "failed", "interrupted"].includes(entry.view.state))
       return "not-sent";
-    const pendingCancel = entry.view.cancelRequested && entry.view.state === "unknown";
-    if (!pendingCancel || action === "get") recheckDispatch?.();
+    const pendingCancel = entry.view.cancelRequested;
+    recheckDispatch?.();
     entry.busy = true;
     entry.checking = (async () => {
-      // Reconcile an unanswered cancellation before sending another mutation.
       let result: LocalOutcome;
       try {
-        result = await checkLocalTask(connection, taskId, pendingCancel ? "get" : action);
+        result = await checkLocalTask(connection, taskId, action, lifetime);
       } catch (error) {
         if (!(error instanceof InvalidReceipt)) throw error;
-        quarantine(entry);
+        if (attached(id, entry)) quarantine(entry, action === "cancel");
         return;
       }
       guard();
-      if (tasks.get(id) !== entry) return;
+      if (!attached(id, entry)) return;
       const { name, task: description } = entry.view;
-      if (entry.contextId && result.contextId && entry.contextId !== result.contextId) {
-        quarantine(entry);
+      if (
+        entry.contextId &&
+        result.confirmation === "query" &&
+        entry.contextId !== result.contextId
+      ) {
+        quarantine(entry, action === "cancel");
         return;
       }
       if (entry.unverified) {
         if (
           result.confirmation !== "query" ||
           result.state === "unknown" ||
-          result.taskId !== taskId ||
-          (entry.contextId && entry.contextId !== result.contextId)
+          result.taskId !== taskId
         )
           return;
         entry.unverified = false;
@@ -315,7 +330,9 @@ export function createExternalDelegations({ parentThreadId, lifetime, assertCurr
         result.turnEnded
           ? externalChild(identity, result)
           : undefined;
-      if (pendingCancel && result.state === "unknown") result.cancelRequested = true;
+      // A status read that still shows active or unknown work is not a
+      // receipt for the earlier cancellation. Do not dispatch it again.
+      if (pendingCancel && !result.turnEnded) result = { ...result, cancelRequested: true };
       if (
         action === "get" &&
         entry.view.state === "waiting-input" &&
@@ -337,7 +354,7 @@ export function createExternalDelegations({ parentThreadId, lifetime, assertCurr
       if (action === "get") announce(entry);
     });
     await entry.checking;
-    return action === "cancel" && !pendingCancel ? "cancel-requested" : "not-sent";
+    return action === "cancel" ? "cancel-requested" : "not-sent";
   }
   return {
     register,
@@ -358,14 +375,24 @@ export function createExternalDelegations({ parentThreadId, lifetime, assertCurr
     },
     assertCurrent: guard,
     active() {
-      return Array.from(tasks.values()).some((e) => e.busy || e.view.state === "running");
+      return Array.from(tasks).some(
+        ([id, e]) => (e.busy || e.view.state === "running") && attached(id, e),
+      );
     },
     observe(callback: (value: Handle) => void, notify?: typeof onOutcome) {
       onOutcome = notify;
       remember = callback;
     },
-    restore({ delegationId, previousId, peerId, taskId, contextId }: Handle) {
+    restore(
+      { delegationId, previousId, peerId, taskId, contextId }: Handle,
+      recoveryCurrent?: Entry["recoveryCurrent"],
+    ) {
       const connection = peer(peerId);
+      const previous = tasks.get(delegationId);
+      if (previous && !attached(delegationId, previous)) {
+        tasks.delete(delegationId);
+        previous.stop.abort("detached");
+      }
       if (tasks.has(delegationId) || tasks.size >= 24 || claimed(peerId, taskId))
         throw Error("Invalid recovery");
       tasks.set(delegationId, {
@@ -376,6 +403,7 @@ export function createExternalDelegations({ parentThreadId, lifetime, assertCurr
         stop: new AbortController(),
         busy: false,
         unverified: true,
+        recoveryCurrent,
         view: externalChild(
           { delegationId, parentThreadId, name: connection.card.name },
           { state: "unknown", text: "", turnEnded: false, confirmation: "unconfirmed" },
@@ -401,24 +429,30 @@ export function createExternalDelegations({ parentThreadId, lifetime, assertCurr
     },
     prepare,
     control,
+    // Same-task follow-ups replace the entry but keep the public delegation ID.
+    operation(id: string): object {
+      return task(id).stop.signal;
+    },
     taskId(id: string) {
       return task(id).taskId;
     },
     list(detailId?: string) {
       guard();
-      return Array.from(tasks.values(), (entry) => ({
-        ...entry.view,
-        ...(entry.earlier &&
-          detailId === entry.view.delegationId && {
-            earlier: entry.earlier.map((turn) => ({ ...turn })),
-          }),
-        ...(entry.unverified && { unverified: true }),
-        ...(entry.previousId !== undefined && { previousId: entry.previousId }),
-        ...(entry.view.result && { result: { ...entry.view.result } }),
-        canContinue: !!continuationFor(entry),
-        canCheck: !!entry.taskId && !entry.busy,
-        peerId: entry.peerId,
-      }));
+      return Array.from(tasks.values())
+        .filter((entry) => attached(entry.view.delegationId, entry))
+        .map((entry) => ({
+          ...entry.view,
+          ...(entry.earlier &&
+            detailId === entry.view.delegationId && {
+              earlier: entry.earlier.map((turn) => ({ ...turn })),
+            }),
+          ...(entry.unverified && { unverified: true }),
+          ...(entry.previousId !== undefined && { previousId: entry.previousId }),
+          ...(entry.view.result && { result: { ...entry.view.result } }),
+          canContinue: !!continuationFor(entry),
+          canCheck: !!entry.taskId && !entry.busy,
+          peerId: entry.peerId,
+        }));
     },
     forget(id: string) {
       const entry = task(id);

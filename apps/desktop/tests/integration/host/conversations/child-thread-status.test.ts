@@ -369,8 +369,16 @@ test("snapshot generations span review, ordinary and archived-only batches witho
     expect(inspect).toHaveBeenCalledTimes(2);
     expect(openAppServer).toHaveBeenCalledOnce();
 
+    const mobile = new AbortController();
+    const desktop = new AbortController();
+    runtime.state.childStatusRead = desktop;
+    await expect(resources.readMobileChildren(request, mobile.signal)).resolves.toEqual([]);
+    expect(runtime.state.childStatusRead).toBe(desktop);
+    expect(desktop.signal.aborted).toBe(false);
+    const late = resources.readMobileChildren(request, mobile.signal);
     const replacement = { ...live };
     runtime.state.session = replacement;
+    await expect(late).rejects.toThrow(/会话连接已切换/u);
     const replaced = await resources.getChildTasks(archived);
     runtime.retired.add(replacement);
     const retired = await resources.getChildTasks(archived);
