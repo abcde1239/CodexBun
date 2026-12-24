@@ -1,11 +1,12 @@
 {
   "name": "desktop",
-  "version": "0.0.14",
+  "version": "0.0.15",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vp run sdk:prepare && vp dev",
-    "build": "vp run sdk:prepare && tsc -p tsconfig.json && vp build --base ./ && vp run bundle:mobile-server && vp run bundle:installer-inventory && vp run build:office",
+    "build": "vp run sdk:prepare && tsc -p tsconfig.json && vp build --base ./ && vp run bundle:git-worktree && vp run bundle:mobile-server && vp run bundle:installer-inventory && vp run build:office",
+    "bundle:git-worktree": "bun --no-env-file build src/host/tools/git/worktree.worker.ts --target=bun --outfile=build/git-worktree.js",
     "bundle:mobile-server": "bun --no-env-file build ../mobile-server/src/pairing/main.ts --target=bun --outfile=build/mobile-server/pair.js",
     "bundle:installer-inventory": "bun --no-env-file build src/host/app/installer/installerInventory.ts --target=bun --outfile=build/installer-inventory.js",
     "preview": "vp preview",

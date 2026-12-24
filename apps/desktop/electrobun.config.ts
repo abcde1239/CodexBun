@@ -26,6 +26,7 @@ export default {
       "native/chromium/launcher.cmd": "chromium-native/launcher.cmd",
       "native/chromium/install-host.ps1": "chromium-native/install-host.ps1",
       dist: "views/mainview",
+      "build/git-worktree.js": "git-worktree.js",
       "build/mobile-server/pair.js": "mobile-server/pair.js",
       "build/installer-inventory.js": "installer-inventory.js",
       "build/office": "office",
